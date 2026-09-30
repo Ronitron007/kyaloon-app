@@ -1,0 +1,216 @@
+import type { AgentStep } from './agent-steps'
+import { applyAgentStep, stepFromAgentActivity, stepFromToolProgress } from './agent-steps'
+import type { ChatEntry, ChatMessage, ToolUseContent } from '../chat-types'
+import { RENDER_TOOL_MAP } from './history-decode'
+import type { ChatStreamEvent, RenderEvent } from './stream/events'
+import { TRACE_ENABLED } from '../trace-flag'
+
+let localIdCounter = 0
+function localId() {
+  return `local-${Date.now()}-${++localIdCounter}`
+}
+
+function latestAssistantIndex(prev: ChatMessage[], turnId: string, kind: 'text' | 'reasoning'): number {
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const msg = prev[i]
+    if (msg.role === 'assistant' && msg.turn_id === turnId && (msg.kind ?? 'text') === kind && typeof msg.content === 'string') return i
+  }
+  return -1
+}
+
+function indexWithSeq(prev: ChatMessage[], turnId: string, kind: 'text' | 'reasoning', seq: number | undefined): number {
+  if (seq === undefined) return -1
+  for (let i = prev.length - 1; i >= 0; i--) {
+    const msg = prev[i]
+    if (msg.role !== 'assistant' || msg.turn_id !== turnId || (msg.kind ?? 'text') !== kind) continue
+    if (typeof msg.content === 'string' && (msg.sourceSeqs ?? []).includes(seq)) return i
+  }
+  return -1
+}
+
+function bubble(
+  text: string,
+  turnId: string,
+  kind: 'text' | 'reasoning',
+  seq: number | undefined,
+  finalized = false,
+): ChatMessage {
+  return {
+    id: localId(),
+    role: 'assistant',
+    content: text,
+    status: 'sent',
+    created_at: new Date().toISOString(),
+    turn_id: turnId,
+    kind,
+    ...(seq !== undefined ? { sourceSeqs: [seq] } : {}),
+    ...(finalized ? { finalized: true } : {}),
+  }
+}
+
+function rememberSeq(message: ChatMessage, seq: number | undefined): ChatMessage {
+  if (seq === undefined) return message
+  const seqs = message.sourceSeqs ?? []
+  if (seqs.includes(seq)) return message
+  return { ...message, sourceSeqs: [...seqs, seq] }
+}
+
+function replaceAt(prev: ChatMessage[], index: number, text: string, seq: number | undefined): ChatMessage[] {
+  return prev.map((msg, i) => i === index
+    ? rememberSeq({ ...msg, content: text, finalized: true }, seq)
+    : msg)
+}
+
+/**
+ * A delta appends only to an open bubble. block_end finalizes one bubble:
+ * the one already carrying this seq, else the open prefix/same-seq bubble,
+ * else a new finalized bubble. A later block therefore cannot erase the previous one.
+ */
+export function appendAssistantBlock(
+  prev: ChatMessage[],
+  text: string,
+  turnId: string,
+  kind: 'text' | 'reasoning',
+  append: boolean,
+  seq?: number,
+): ChatMessage[] {
+  const index = latestAssistantIndex(prev, turnId, kind)
+  if (append) {
+    if (index === -1 || prev[index]?.finalized) return [...prev, bubble(text, turnId, kind, seq)]
+    return prev.map((msg, i) => i === index
+      ? rememberSeq({ ...msg, content: `${msg.content}${text}` }, seq)
+      : msg)
+  }
+  const bySeq = indexWithSeq(prev, turnId, kind, seq)
+  if (bySeq !== -1) return replaceAt(prev, bySeq, text, seq)
+  if (index !== -1 && !prev[index]?.finalized) {
+    const current = prev[index]
+    const currentText = typeof current.content === 'string' ? current.content : ''
+    const sameSeq = seq !== undefined && (current.sourceSeqs ?? []).includes(seq)
+    if (sameSeq || text.startsWith(currentText)) return replaceAt(prev, index, text, seq)
+  }
+  return [...prev, bubble(text, turnId, kind, seq, true)]
+}
+
+function renderEventToToolUseContent(event: RenderEvent): ToolUseContent {
+  const tool_type = RENDER_TOOL_MAP[event.component] ?? event.component
+  return { tool_type, tool_use_id: event.tool_use_id, ...event.input } as unknown as ToolUseContent
+}
+
+function stampTurnStart(entry: ChatEntry, turnId: string, now: number): ChatEntry {
+  if (entry.turnStartedAt[turnId] !== undefined) return entry
+  return { ...entry, turnStartedAt: { ...entry.turnStartedAt, [turnId]: now } }
+}
+
+function openOrContinueReasoning(entry: ChatEntry, turnId: string, now: number): ChatEntry {
+  const list = entry.reasoningTimings[turnId] ?? []
+  const last = list[list.length - 1]
+  if (last && last.completedAt === undefined) return entry
+  const nextList = [...list, { startedAt: now }]
+  return { ...entry, reasoningTimings: { ...entry.reasoningTimings, [turnId]: nextList } }
+}
+
+function closeOpenReasoning(entry: ChatEntry, turnId: string, now: number): ChatEntry {
+  const list = entry.reasoningTimings[turnId]
+  if (!list || list.length === 0) return entry
+  const lastIdx = list.length - 1
+  const last = list[lastIdx]
+  if (last.completedAt !== undefined) return entry
+  const nextList = list.map((timing, i) => i === lastIdx ? { ...timing, completedAt: now } : timing)
+  return { ...entry, reasoningTimings: { ...entry.reasoningTimings, [turnId]: nextList } }
+}
+
+export function makeEmptyEntry(): ChatEntry {
+  return {
+    messages: [],
+    version: 0,
+    agentSteps: {},
+    turnStartedAt: {},
+    reasoningTimings: {},
+    isStreaming: false,
+    pendingToolUseId: null,
+    chatEnded: false,
+    loadError: null,
+  }
+}
+
+export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: string): ChatEntry {
+  const now = Date.now()
+  let next = stampTurnStart(entry, turnId, now)
+
+  switch (event.type) {
+    case 'text':
+      next = closeOpenReasoning(next, turnId, now)
+      return { ...next, messages: appendAssistantBlock(next.messages, event.text, turnId, 'text', event.append === true, event.seq) }
+    case 'reasoning':
+      if (!TRACE_ENABLED) return next
+      next = event.append === true
+        ? openOrContinueReasoning(next, turnId, now)
+        : closeOpenReasoning(next, turnId, now)
+      return { ...next, messages: appendAssistantBlock(next.messages, event.text, turnId, 'reasoning', event.append === true, event.seq) }
+    case 'render_start': {
+      next = closeOpenReasoning(next, turnId, now)
+      return {
+        ...next,
+        messages: [...next.messages, {
+          id: localId(),
+          role: 'tool_use' as const,
+          content: { tool_type: 'product_render' as const, tool_use_id: event.tool_use_id, products: [], streaming: true },
+          status: 'sent' as const,
+          created_at: new Date().toISOString(),
+          turn_id: turnId,
+        }],
+      }
+    }
+    case 'render': {
+      next = closeOpenReasoning(next, turnId, now)
+      const content = renderEventToToolUseContent(event)
+      const idx = next.messages.findIndex(
+        (message) => message.role === 'tool_use' && typeof message.content !== 'string'
+          && 'tool_use_id' in message.content && message.content.tool_use_id === event.tool_use_id,
+      )
+      const nextMessages = idx === -1
+        ? [...next.messages, {
+            id: localId(),
+            role: 'tool_use' as const,
+            content,
+            status: 'sent' as const,
+            created_at: new Date().toISOString(),
+            turn_id: turnId,
+          }]
+        : next.messages.map((message, i) => i === idx ? { ...message, content } : message)
+      const nextPendingToolUseId = event.component === 'show_multiple_choice_questions' ? event.tool_use_id : next.pendingToolUseId
+      return { ...next, messages: nextMessages, pendingToolUseId: nextPendingToolUseId }
+    }
+    case 'tool_progress':
+      next = closeOpenReasoning(next, turnId, now)
+      return { ...next, agentSteps: applyAgentStep(next.agentSteps, turnId, stepFromToolProgress(event), now) }
+    case 'agent_activity':
+      next = closeOpenReasoning(next, turnId, now)
+      return { ...next, agentSteps: applyAgentStep(next.agentSteps, turnId, stepFromAgentActivity(event), now) }
+    case 'chat_meta':
+      return next
+    case 'done':
+      next = closeOpenReasoning(next, turnId, now)
+      return { ...next, version: event.version }
+    case 'error':
+      next = closeOpenReasoning(next, turnId, now)
+      return {
+        ...next,
+        messages: [...next.messages, {
+          id: localId(),
+          role: 'assistant' as const,
+          content: `⚠ ${event.message}`,
+          status: 'error' as const,
+          created_at: new Date().toISOString(),
+          turn_id: turnId,
+        }],
+      }
+  }
+}
+
+export function stepsForTurn(entry: ChatEntry, turnId: string | undefined, historical: AgentStep[]): AgentStep[] {
+  if (historical.length > 0) return historical
+  if (!turnId) return []
+  return entry.agentSteps[turnId] ?? []
+}
