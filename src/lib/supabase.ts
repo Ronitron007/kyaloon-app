@@ -4,13 +4,13 @@ import { createClient } from '@supabase/supabase-js'
 import { secureStoreAdapter } from './secure-store-adapter'
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? ''
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? ''
+const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? ''
 
-export const supabaseConfigured = supabaseUrl.length > 0 && supabaseAnonKey.length > 0
+export const supabaseConfigured = supabaseUrl.length > 0 && supabasePublishableKey.length > 0
 
 export const supabase = createClient(
   supabaseConfigured ? supabaseUrl : 'https://example.supabase.co',
-  supabaseConfigured ? supabaseAnonKey : 'public-anon-key-not-configured',
+  supabaseConfigured ? supabasePublishableKey : 'publishable-key-not-configured',
   {
     auth: {
       storage: secureStoreAdapter,
