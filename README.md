@@ -33,8 +33,8 @@ Expo generates `ios/` (Continuous Native Generation). Do not edit it. After a ch
 |---|---|---|---|
 | EXPO_PUBLIC_SUPABASE_URL | Supabase auth | https://jcwjehiiilfougysswis.supabase.co | same |
 | EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY | Supabase auth | publishable key (sb_publishable_...) | same |
-| EXPO_PUBLIC_API_URL | RealDose API base, ends with /api | https://api.kyaloon.in/api | https://api.kyaloon.com/api |
-| EXPO_PUBLIC_WS_ORIGIN | Dev builds only: Origin header for a local API | not set | not set |
+| EXPO_PUBLIC_API_URL | RealDose API base, ends with /api | https://api-staging-a14b.up.railway.app/api | https://api.kyaloon.com/api |
+| EXPO_PUBLIC_WS_ORIGIN | Dev builds only: Origin header of the chat socket. Set `http://localhost` in the local `.env` for the staging API. | not set | not set |
 | EXPO_PUBLIC_CHAT_PRECONNECT | 0 turns off the chat preconnect | not set | not set |
 | EXPO_PUBLIC_CLAUDE_TRACE | 1 shows reasoning bubbles | optional | not set |
 
@@ -59,7 +59,9 @@ Each `EXPO_PUBLIC_` value goes into the app bundle, so anyone can read it. Never
 
 - vitest says "Cannot find native binding": delete `node_modules` and run `npm ci`. If the error stays, make `package-lock.json` again on macOS from an empty `node_modules`.
 - The chat socket closes with "unauthenticated requests require temp- user_id": the session came from another Supabase project. Check `EXPO_PUBLIC_SUPABASE_URL`, then sign out and sign in again.
-- The chat socket closes with "origin not allowed": use an API host on kyaloon.in or kyaloon.com. For a local API in a dev build, set `EXPO_PUBLIC_WS_ORIGIN=http://localhost`.
+- The chat socket closes with "origin not allowed": RealDose did not accept the Origin header. iOS sends the API host as the Origin. RealDose accepts kyaloon.in, kyaloon.com, and localhost, but not the Railway staging host.
+  - In a dev build, set `EXPO_PUBLIC_WS_ORIGIN=http://localhost`.
+  - A preview build cannot set the Origin, so its chat fails on the staging API until RealDose accepts the Railway host.
 - Google sign-in does not come back to the app: add `kyaloon://auth/callback` to the Supabase redirect URLs.
 - Apple sign-in fails with an audience error: add `com.kyaloon.chat` to the client IDs of the Supabase Apple provider.
 - The app does not start on iOS 27: check that `expo` is 58 or later, then run `npx expo prebuild --clean`.
