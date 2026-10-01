@@ -67,7 +67,7 @@
 - Fix the most obvious cause first. Be direct. Do not add broad diagnostic logs.
 - The chat socket closes with code 1008: read the close reason.
   - "authentication required": the socket has no valid token. The app refreshes the token once, then shows sign-in.
-  - "origin not allowed": RealDose did not accept the Origin header. iOS sends the API host as the Origin, and RealDose rejects the Railway staging host. A dev build needs `EXPO_PUBLIC_WS_ORIGIN=http://localhost`. A preview build on the staging API fails until RealDose accepts the Railway host.
+  - "origin not allowed": the API host is not on kyaloon.in or kyaloon.com. React Native sends the API host as the Origin. For staging, use `https://api.kyaloon.in/api`, not the Railway host.
 - "Invalid JWT" or an audience error at sign-in: check the Supabase project and the Apple client ids first.
 
 ## Code changes
