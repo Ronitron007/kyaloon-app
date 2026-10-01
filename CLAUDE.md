@@ -1,0 +1,85 @@
+# CLAUDE.md: Kyaloon iOS app
+
+## What this repo is
+
+- The Kyaloon iOS app: chat with the Kyaloon agent, and later the Kyaloon buying agent.
+- Repo `Ronitron007/kyaloon-app`. It started on 2026-09-30 from `midl-journal` at `e539b46`. The old repo keeps the MIDL history.
+- The build plan and the specs are in Notion: "Kyaloon Buying Agent — Build Plan".
+
+## Fixed product rules
+
+- iOS only (iPhone), India market.
+- The agent browser is a WKWebView on the phone. Merchant cookies and sessions never leave the phone.
+- The tool loop of the chat agent runs in the kyaloonAI ChatDO. It drives the phone browser through browser tools.
+- Each browser tool call gets exactly one tool_result.
+- The agent never places an order. The user always taps Pay.
+
+## Stack
+
+- Expo SDK 58 from the npm `next` tag, React Native 0.88 (release candidate), New Architecture, Hermes.
+- The UIKit scene life cycle is on. SDK 58 has it built in.
+- Minimum iOS 17.0 (`ios.deploymentTarget` in `app.json`).
+- Expo Router in `app/`. Shared code in `src/` (import alias `@/`).
+- Auth: Supabase project `jcwjehiiilfougysswis` (Apple and Google). Sessions stay in the Keychain (`src/lib/secure-store-adapter.ts`).
+- Chat: a WebSocket to RealDose Fastify (`/api/chat/ws`). Fastify checks the token and forwards the socket to the kyaloonAI Worker.
+- Tests: vitest, node environment, files `src/**/*.test.ts`.
+
+## Commands
+
+- `npm run typecheck`: TypeScript, strict mode. It must pass before each commit.
+- `npm test`: vitest. It must pass before each commit.
+- `npx expo run:ios`: build and run on a simulator. Add `--device` for an iPhone.
+- `npx expo prebuild --clean`: generate `ios/` again after a config change.
+- `npx expo install <package>`: add an Expo or React Native package at the SDK 58 version.
+- `npx expo install --check`: check the SDK 58 versions.
+
+## Native code and config (CNG)
+
+- Expo generates `ios/`. Git ignores it. Never edit a file in `ios/`.
+- Change native settings only in `app.json` or in a config plugin. Then run prebuild with `--clean`.
+- Some packages apply a config plugin when you install them (for example expo-location and expo-notifications). After each install, check the generated Info.plist and entitlements for new permissions and background modes.
+
+## TypeScript
+
+- Strict mode. No implicit any. No `as any`, no `@ts-ignore`, no type shortcuts.
+- Run the type check before you call a task done.
+
+## Dependencies
+
+- Never use `--legacy-peer-deps` or `--force`. Fix a version conflict at its root.
+- Keep Expo packages at the SDK 58 versions. Do not upgrade one Expo package alone.
+- `typescript` and `@types/react` follow the SDK 58 pins.
+- Make `package-lock.json` again only on macOS, from an empty `node_modules`. The lockfile must keep the rolldown binding entries, or vitest cannot start.
+
+## Env and secrets
+
+- The app reads only 6 env names. `.env.example` lists them.
+- Each `EXPO_PUBLIC_` value goes into the app bundle, so it is public. Never put a secret in the app env, in EAS, or in git.
+- Server keys never go into this repo: no Supabase service-role key, no database password, no model provider key, no log token.
+- Never copy the `.env` file of the old `midl-journal` checkout. It holds server secrets and points at the old Supabase project.
+- Never log an access token, a refresh token, an Apple identity token, or an OAuth code.
+- Local builds read `.env`. EAS builds read the EAS environment that the build profile names.
+
+## Debugging
+
+- Fix the most obvious cause first. Be direct. Do not add broad diagnostic logs.
+- The chat socket closes with code 1008: read the close reason.
+  - "unauthenticated requests require temp- user_id": the token came from another Supabase project.
+  - "origin not allowed": the API host is not on kyaloon.in or kyaloon.com.
+- "Invalid JWT" or an audience error at sign-in: check the Supabase project and the Apple client ids first.
+
+## Code changes
+
+- When you rename a type, a route, or a schema, update every consumer before you commit. Search the whole repo first.
+- Confirm the scope before you start: exploration, or a full build. Do not build a full feature unless the task says so.
+- Treat all data from the owner as important, unless the owner says otherwise.
+
+## Git
+
+- Branch names start with `rohan/`. One branch per task. Never commit to `main`.
+- Commit, push, and open a PR with `gh pr create`. The owner reviews and merges.
+- Before each push, scan the diff for secrets.
+
+## Writing
+
+- Write docs, PR text, and code comments in ASD-STE100 Simplified Technical English: active voice, one idea per sentence, short sentences.

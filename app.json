@@ -6,8 +6,6 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
-    "jsEngine": "hermes",
     "plugins": [
       "expo-router",
       "expo-secure-store",
@@ -22,6 +20,8 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.kyaloon.chat",
+      "appleTeamId": "CPZSPGH2U2",
+      "deploymentTarget": "17.0",
       "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
