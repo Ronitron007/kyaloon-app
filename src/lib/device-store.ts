@@ -94,3 +94,19 @@ export async function writeLocalProfile(data: UserProfile): Promise<void> {
   const stored: StoredUserProfile = { data, updated_at: new Date().toISOString() }
   await writeStored(PROFILE_KEY, JSON.stringify(stored))
 }
+
+/**
+ * Removes the device state of a signed-in account that left, and starts a new guest id.
+ * The profile holds health data. The next guest and the next account must not get it.
+ * The old guest id can still own chats that did not move to the account.
+ */
+export async function clearAccountDeviceState(): Promise<void> {
+  memoryGuestId = formatGuestUserId(Crypto.randomUUID())
+  await Promise.all([
+    writeDeviceValue(GUEST_ID_STORAGE_KEY, memoryGuestId),
+    removeStored(PROFILE_KEY),
+    removeStored(LAST_ACTIVE_KEY),
+    removeStored(GUEST_LAST_ACTIVE_KEY),
+    removeStored(CHAT_RETURN_INTENT_KEY),
+  ])
+}

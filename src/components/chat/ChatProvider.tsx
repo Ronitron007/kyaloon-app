@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { chatInitKey } from '../../lib/auth-user'
+import { chatInitKey, leavesSignedInAccount } from '../../lib/auth-user'
 import * as Crypto from 'expo-crypto'
 import { useAuth } from '../../lib/auth-context'
 import { chatApi } from '../../lib/chat-api'
 import { resolveChatUserId } from '../../lib/guest-id'
 import {
+  clearAccountDeviceState,
   clearGuestUserId,
   getGuestUserId,
   hydrateGuestId,
@@ -18,7 +19,8 @@ import {
   writeLocalProfile,
   writeStored,
 } from '../../lib/device-store'
-import { getProfile, putProfile } from '../../lib/profile-api'
+import { putProfile } from '../../lib/profile-api'
+import { syncProfileAfterSignIn } from '../../lib/profile-sync'
 import type {
   ChatEntry,
   ChatMessage,
@@ -154,6 +156,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (guestId && token) {
         try {
           const association = await chatApi.associate(guestId, user.id, token)
+          if (cancelled) return
           adoptedActiveChatId = findAssociatedChatId(association, returnIntent?.guestChatId ?? guestLastActiveId)
           await clearGuestUserId()
           await removeStored(GUEST_LAST_ACTIVE_KEY)
@@ -166,14 +169,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       if (token) {
         try {
-          const server = await getProfile(token)
-          const local = await readLocalProfile()
-          if (server.profile && server.updated_at) {
-            if (!local || server.updated_at >= local.updated_at) await writeLocalProfile(server.profile)
-            else putProfile(token, local.data).catch(() => {})
-          } else if (local) {
-            putProfile(token, local.data).catch(() => {})
-          }
+          await syncProfileAfterSignIn(token, () => cancelled)
         } catch {
           // Profile is not required to open chat.
         }
@@ -227,6 +223,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       return
     }
     if (seenAuthId.current === nextId) return
+    const previousId = seenAuthId.current
     seenAuthId.current = nextId
     chatApi.closeAllSessions()
     setChats(new Map())
@@ -236,7 +233,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     draftChatIdRef.current = null
     preconnectUserIdRef.current = null
     setIsHistoryOpen(false)
-    if (!nextId) void removeStored(LAST_ACTIVE_KEY)
+    if (leavesSignedInAccount(previousId, nextId)) void clearAccountDeviceState()
   }, [user?.id, authLoading])
 
   useEffect(() => {
