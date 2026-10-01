@@ -6,14 +6,12 @@ import { useAuth } from '../../lib/auth-context'
 import { chatApi, setChatAuthFailedHandler } from '../../lib/chat-api'
 import {
   clearAccountDeviceState,
-  LAST_ACTIVE_KEY,
-  readStored,
-  removeStored,
-  writeLocalProfile,
-  writeStored,
+  forgetLastActiveChat,
+  readLastActiveChat,
+  removeLegacyDeviceProfile,
+  writeLastActiveChat,
 } from '../../lib/device-store'
 import { putProfile } from '../../lib/profile-api'
-import { syncProfileAfterSignIn } from '../../lib/profile-sync'
 import type {
   ChatEntry,
   ChatMessage,
@@ -22,7 +20,6 @@ import type {
   MultipleChoiceQuestionsContent,
   SendMessageOpts,
   ToolUseContent,
-  UserProfile,
 } from '../../lib/chat-types'
 import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
@@ -102,6 +99,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return () => setChatAuthFailedHandler(null)
   }, [])
 
+  useEffect(() => { void removeLegacyDeviceProfile() }, [])
+
   const currentUserId = useCallback((): string | null => user?.id ?? null, [user?.id])
 
   const updateEntry = useCallback((chatId: string, mut: (entry: ChatEntry) => ChatEntry) => {
@@ -134,19 +133,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       if (token) {
         try {
-          await syncProfileAfterSignIn(token, () => cancelled)
-        } catch {
-          // Profile is not required to open chat.
-        }
-
-        try {
           const { conversations: next } = await chatApi.history(token)
           if (!cancelled) setConversations(next)
         } catch {
           // An empty history list still leaves the composer usable.
         }
 
-        const lastId = await readStored(LAST_ACTIVE_KEY)
+        const lastId = await readLastActiveChat(user.id)
         if (lastId) {
           try {
             const envelope = await chatApi.get(lastId, user.id, 0, token) as unknown as ChatHistoryEnvelope
@@ -168,7 +161,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               setActiveChatId(lastId)
             }
           } catch {
-            await removeStored(LAST_ACTIVE_KEY)
+            await forgetLastActiveChat()
           }
         }
       }
@@ -214,7 +207,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user || !activeChatId) return
-    void writeStored(LAST_ACTIVE_KEY, activeChatId)
+    void writeLastActiveChat(user.id, activeChatId)
   }, [user, activeChatId])
 
   const preconnectActive = useCallback(() => {
@@ -242,7 +235,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     outboundMessages: ChatMessage[],
     versionAtSend: number,
     uiTurnId: string,
-    opts: { emitChatMeta: boolean; userContext?: UserProfile; category?: string },
+    opts: { emitChatMeta: boolean; category?: string },
   ): Promise<{ chatId: string; ok: boolean }> => {
     let expectedChatId = chatId
     const session = chatApi.getSession(chatId, userId, getToken())
@@ -251,7 +244,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         messages: outboundMessages,
         lastSeq: versionAtSend,
         emitChatMeta: opts.emitChatMeta,
-        ...(opts.userContext && { user_context: opts.userContext }),
         ...(opts.category && { category: opts.category }),
       }, (event: ChatStreamEvent) => {
         if (event.type === 'chat_meta') {
@@ -352,7 +344,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (!entry || entry.isStreaming) return { ok: false }
 
     if (content.tool_type === 'user_profile_form_submission') {
-      await writeLocalProfile(content.data)
       if (user) {
         const token = getToken()
         if (token) putProfile(token, content.data).catch(() => {})

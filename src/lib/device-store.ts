@@ -1,45 +1,45 @@
 import { readDeviceValue, removeDeviceValue, writeDeviceValue } from './secure-store-adapter'
-import type { StoredUserProfile, UserProfile } from './chat-types'
 
-const PROFILE_KEY = 'kyaloon_user_profile'
-export const LAST_ACTIVE_KEY = 'kyaloon_last_active_chat_id'
+const LAST_ACTIVE_KEY = 'kyaloon_last_active_chat_id'
 
-export async function readStored(key: string): Promise<string | null> {
-  return readDeviceValue(key)
+/** Older builds kept a copy of the profile (health data) on the phone. The server copy is now the only copy. */
+const LEGACY_PROFILE_KEY = 'kyaloon_user_profile'
+
+interface LastActiveChat {
+  user_id: string
+  chat_id: string
 }
 
-export async function writeStored(key: string, value: string): Promise<void> {
-  await writeDeviceValue(key, value)
-}
-
-export async function removeStored(key: string): Promise<void> {
-  await removeDeviceValue(key)
-}
-
-export async function readLocalProfile(): Promise<StoredUserProfile | null> {
-  const raw = await readStored(PROFILE_KEY)
+/** The chat that the app opens at launch. A different account does not get it. */
+export async function readLastActiveChat(userId: string): Promise<string | null> {
+  const raw = await readDeviceValue(LAST_ACTIVE_KEY)
   if (!raw) return null
   try {
-    const parsed = JSON.parse(raw) as StoredUserProfile
-    if (!parsed?.data) return null
-    return parsed
+    const parsed = JSON.parse(raw) as Partial<LastActiveChat> | null
+    return parsed?.user_id === userId && typeof parsed.chat_id === 'string' ? parsed.chat_id : null
   } catch {
     return null
   }
 }
 
-export async function writeLocalProfile(data: UserProfile): Promise<void> {
-  const stored: StoredUserProfile = { data, updated_at: new Date().toISOString() }
-  await writeStored(PROFILE_KEY, JSON.stringify(stored))
+export async function writeLastActiveChat(userId: string, chatId: string): Promise<void> {
+  const value: LastActiveChat = { user_id: userId, chat_id: chatId }
+  await writeDeviceValue(LAST_ACTIVE_KEY, JSON.stringify(value))
+}
+
+export async function forgetLastActiveChat(): Promise<void> {
+  await removeDeviceValue(LAST_ACTIVE_KEY)
 }
 
 /**
  * Removes the device state of a signed-in account that left.
- * The profile holds health data. The next account must not get it.
+ * Add each new per-account key here. If you do not, the key survives a sign-out.
  */
 export async function clearAccountDeviceState(): Promise<void> {
-  await Promise.all([
-    removeStored(PROFILE_KEY),
-    removeStored(LAST_ACTIVE_KEY),
-  ])
+  await forgetLastActiveChat()
+}
+
+/** The app calls this at each start, with or without a session, so an old copy cannot outlive a lost session. */
+export async function removeLegacyDeviceProfile(): Promise<void> {
+  await removeDeviceValue(LEGACY_PROFILE_KEY)
 }
