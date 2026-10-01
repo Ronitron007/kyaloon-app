@@ -66,7 +66,7 @@
 
 - Fix the most obvious cause first. Be direct. Do not add broad diagnostic logs.
 - The chat socket closes with code 1008: read the close reason.
-  - "unauthenticated requests require temp- user_id": the token came from another Supabase project.
+  - "authentication required": the socket has no valid token. The app refreshes the token once, then shows sign-in.
   - "origin not allowed": the API host is not on kyaloon.in or kyaloon.com.
 - "Invalid JWT" or an audience error at sign-in: check the Supabase project and the Apple client ids first.
 
