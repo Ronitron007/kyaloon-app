@@ -5,7 +5,6 @@ export interface ChatTransportSendRequest {
   messages: ChatMessage[]
   lastSeq: number
   emitChatMeta?: boolean
-  user_context?: import('../../chat-types').UserProfile
   category?: string
 }
 

@@ -36,15 +36,9 @@ export function buildWorkerChatWsUrl(apiBase: string, userId: string, chatId: st
 }
 
 /**
- * Build a Worker DO turn frame. ChatTransportSendRequest may carry
- * `user_context` and `category` for older transports, but the Worker WS
- * transport does NOT include them in the frame:
- * - Signed-in users: the proxy server-side reads user_profiles from Supabase
- *   and the Worker DO injects context per-turn via that path.
- * - Guests on worker_ws: profile data flows server-side via the same
- *   Supabase-backed path; per-frame guest context is currently NOT
- *   transmitted on this transport. If guest profile injection becomes a
- *   correctness gap, extend the worker user_msg frame schema.
+ * Build a Worker DO turn frame. The frame carries only the messages.
+ * It does not include `category` from ChatTransportSendRequest.
+ * The proxy reads the profile of the signed-in user from Supabase, and the Worker DO adds it to each turn.
  */
 export function buildWorkerTurnFrame(params: {
   turnId: string

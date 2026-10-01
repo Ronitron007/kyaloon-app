@@ -53,12 +53,12 @@ Each `EXPO_PUBLIC_` value goes into the app bundle, so anyone can read it. Never
 1. The user signs in with Apple or Google. Supabase (`jcwjehiiilfougysswis`) issues the session.
 2. The app opens a WebSocket to `/api/chat/ws` on the RealDose API. The access token goes in the WebSocket subprotocol.
 3. The API checks the token and forwards the socket to the kyaloonAI Worker.
-4. A guest uses a `temp-` user id. After sign-in, the app moves the guest chats to the account.
+4. Chat needs a session. With no session, the app shows the sign-in screen and opens no socket.
 
 ## Troubleshooting
 
 - vitest says "Cannot find native binding": delete `node_modules` and run `npm ci`. If the error stays, make `package-lock.json` again on macOS from an empty `node_modules`.
-- The chat socket closes with "unauthenticated requests require temp- user_id": the session came from another Supabase project. Check `EXPO_PUBLIC_SUPABASE_URL`, then sign out and sign in again.
+- The chat socket closes with "authentication required": the socket has no valid token. The app refreshes the token once, then shows sign-in. If a new sign-in does not help, check `EXPO_PUBLIC_SUPABASE_URL`. A token from another Supabase project is not valid.
 - The chat socket closes with "origin not allowed": RealDose did not accept the Origin header. React Native sends the API host as the Origin, and RealDose accepts only kyaloon.in, kyaloon.com, and localhost.
   - Use an API host on kyaloon.in or kyaloon.com. Do not use the Railway host `api-staging-a14b.up.railway.app`.
   - For an API on localhost or a LAN address, set `EXPO_PUBLIC_WS_ORIGIN=http://localhost` in a dev build.

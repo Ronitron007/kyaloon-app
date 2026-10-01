@@ -45,7 +45,7 @@ function makeSession(overrides: Partial<ConstructorParameters<typeof ChatSession
   return new ChatSession({
     apiBase: 'https://api.example.com/api',
     chatId: CHAT_ID,
-    userId: 'temp-guest',
+    userId: 'user-1',
     createWebSocket: (url, protocols) => new FakeWebSocket(url, protocols) as unknown as WebSocket,
     makeTurnId: () => 'turn-1',
     ...overrides,
@@ -65,7 +65,7 @@ describe('resume sentinel before user_msg', () => {
     )
     const socket = FakeWebSocket.instances[0]
     expect(socket.url).toBe(
-      `wss://api.example.com/api/chat/ws?user_id=temp-guest&chat_id=${CHAT_ID}`,
+      `wss://api.example.com/api/chat/ws?user_id=user-1&chat_id=${CHAT_ID}`,
     )
 
     socket.open()
@@ -208,7 +208,6 @@ describe('socket auth protocol', () => {
     const authedSocket = FakeWebSocket.instances[0]
     expect(authedSocket.protocols).toEqual(['kyaloon-auth', 'jwt.token.value'])
     expect(authedSocket.url).toContain('user_id=auth-user-1')
-    expect(authedSocket.url).not.toContain('user_id=temp-')
     authedSocket.open()
     authedSocket.emit({ type: 'turn_end' })
     authedSocket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 1 })
