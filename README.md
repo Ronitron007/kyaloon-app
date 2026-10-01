@@ -15,7 +15,7 @@ The app uses Expo SDK 58 (npm `next` tag), React Native 0.88, and the New Archit
 
 1. Clone the repo.
 2. Copy `.env.example` to `.env`. Do not copy an `.env` from another checkout.
-3. In `.env`, set `EXPO_PUBLIC_SUPABASE_ANON_KEY` to the anon or publishable key of Supabase project `jcwjehiiilfougysswis`.
+3. In `.env`, set `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the publishable key (`sb_publishable_...`) of Supabase project `jcwjehiiilfougysswis`.
 4. Run `npm ci`.
 
 ## Run
@@ -32,7 +32,7 @@ Expo generates `ios/` (Continuous Native Generation). Do not edit it. After a ch
 | Name | Use | Development and preview | Production |
 |---|---|---|---|
 | EXPO_PUBLIC_SUPABASE_URL | Supabase auth | https://jcwjehiiilfougysswis.supabase.co | same |
-| EXPO_PUBLIC_SUPABASE_ANON_KEY | Supabase auth | anon or publishable key | same |
+| EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY | Supabase auth | publishable key (sb_publishable_...) | same |
 | EXPO_PUBLIC_API_URL | RealDose API base, ends with /api | https://api.kyaloon.in/api | https://api.kyaloon.com/api |
 | EXPO_PUBLIC_WS_ORIGIN | Dev builds only: Origin header for a local API | not set | not set |
 | EXPO_PUBLIC_CHAT_PRECONNECT | 0 turns off the chat preconnect | not set | not set |

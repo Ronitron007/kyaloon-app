@@ -27,7 +27,7 @@ export default function SignInScreen() {
 
   const handleAppleSignIn = async () => {
     if (!supabaseConfigured) {
-      Alert.alert('Sign-in unavailable', 'Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY.')
+      Alert.alert('Sign-in unavailable', 'Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY.')
       return
     }
     setBusy(true)
@@ -59,7 +59,7 @@ export default function SignInScreen() {
 
   const handleGoogleSignIn = async () => {
     if (!supabaseConfigured) {
-      Alert.alert('Sign-in unavailable', 'Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY.')
+      Alert.alert('Sign-in unavailable', 'Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY.')
       return
     }
     setBusy(true)
@@ -120,7 +120,7 @@ export default function SignInScreen() {
       </Pressable>
       {!supabaseConfigured ? (
         <Text style={{ color: colors.faint, fontSize: 13 }}>
-          Supabase env is empty, so Apple and Google stay on this screen until the project URL and anon key are set. Guest chat still opens.
+          Supabase env is empty, so Apple and Google stay on this screen until the project URL and publishable key are set. Guest chat still opens.
         </Text>
       ) : null}
     </View>
