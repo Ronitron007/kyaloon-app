@@ -27,7 +27,7 @@ function makeSession() {
   return new ChatSession({
     apiBase: 'https://api.example.com/api',
     chatId: CHAT_ID,
-    userId: 'temp-guest',
+    userId: 'user-1',
     createWebSocket: (url, protocols) => new FakeWebSocket(url, protocols) as unknown as WebSocket,
     makeTurnId: () => 'turn-1',
   })

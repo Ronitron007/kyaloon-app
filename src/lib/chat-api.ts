@@ -6,9 +6,11 @@ import { createChatSocket } from './chat/socket'
 import { ChatSession } from './chat/stream/ChatSession'
 import type { ChatTransportSession } from './chat/stream/ChatTransportSession'
 
-export interface ChatAssociationResponse {
-  migrated: number
-  chats?: Array<{ old_chat_id: string; new_chat_id: string }>
+let onChatAuthFailed: (() => void) | null = null
+
+/** The chat screen registers this. A failed auth retry shows sign-in. */
+export function setChatAuthFailedHandler(handler: (() => void) | null): void {
+  onChatAuthFailed = handler
 }
 
 async function chatPost<T>(path: string, body: unknown, token?: string): Promise<T> {
@@ -61,6 +63,12 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       const { data } = await supabase.auth.getSession()
       return data.session?.access_token ?? null
     },
+    forceRefreshAuthToken: async () => {
+      const { data, error } = await supabase.auth.refreshSession()
+      if (error || !data.session) return null
+      return data.session.access_token
+    },
+    onAuthFailed: () => { onChatAuthFailed?.() },
     onChatIdChange: (oldId, newId) => {
       const oldKey = sessionKey(userId, oldId)
       const newKey = sessionKey(userId, newId)
@@ -107,16 +115,9 @@ export const chatApi = {
     sessions.clear()
   },
 
-  /**
-   * POST /chat/get. The web client omits the bearer. This app sends it when a
-   * session exists. The route forwards Authorization. Guests have no token.
-   * The Worker still trusts user_id on this route; that is a server issue.
-   */
+  /** POST /chat/get. The route forwards the bearer token. */
   get: (chat_id: string, user_id: string, _version?: number, token?: string | null) =>
     chatPost<ChatHistoryResponse>('/chat/get', { chat_id, user_id }, token || undefined),
-
-  associate: (old_user_id: string, new_user_id: string, token: string) =>
-    chatPost<ChatAssociationResponse>('/chat/associate', { old_user_id, new_user_id }, token),
 
   history: (token: string) =>
     chatGet<HistoryResponse>('/chat/history', token),

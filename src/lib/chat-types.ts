@@ -207,11 +207,6 @@ export interface HistoryResponse {
   conversations: ChatMetadata[]
 }
 
-export interface StoredUserProfile {
-  data: UserProfile
-  updated_at: string
-}
-
 export interface SendMessageOpts {
   mentions?: MentionData[]
   category?: string

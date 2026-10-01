@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native'
 import type { ScrollViewInstance } from 'react-native'
-import { router } from 'expo-router'
+import { Redirect } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '../../lib/auth-context'
 import type { AgentStep } from '../../lib/chat/agent-steps'
@@ -88,7 +88,6 @@ export function ChatScreen() {
     activeEntry,
     conversations,
     isInitialized,
-    isGuest,
     isHistoryOpen,
     toggleHistory,
     sendMessage,
@@ -96,7 +95,6 @@ export function ChatScreen() {
     switchConversation,
     createConversation,
     endActiveChat,
-    preserveChatReturnAfterSignIn,
   } = useChatContext()
   const [draft, setDraft] = useState('')
   const scroller = useRef<ScrollViewInstance>(null)
@@ -132,6 +130,8 @@ export function ChatScreen() {
     return () => sub.remove()
   }, [])
 
+  if (!loading && !user) return <Redirect href="/sign-in" />
+
   const submit = () => {
     const text = draft.trim()
     if (!text || composerDisabled) return
@@ -149,24 +149,12 @@ export function ChatScreen() {
         <Text style={{ fontSize: 22, fontWeight: '600', color: colors.brand }}>Kyaloon</Text>
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Pressable onPress={createConversation}><Text style={{ color: colors.brand }}>New</Text></Pressable>
-          {user ? <Pressable onPress={toggleHistory}><Text style={{ color: colors.brand }}>History</Text></Pressable> : null}
-          {user ? (
-            <Pressable onPress={() => { void signOut() }}><Text style={{ color: colors.muted }}>Sign out</Text></Pressable>
-          ) : (
-            <Pressable onPress={() => { preserveChatReturnAfterSignIn(); router.push('/sign-in') }}>
-              <Text style={{ color: colors.brand, fontWeight: '700' }}>Sign in</Text>
-            </Pressable>
-          )}
+          <Pressable onPress={toggleHistory}><Text style={{ color: colors.brand }}>History</Text></Pressable>
+          <Pressable onPress={() => { void signOut() }}><Text style={{ color: colors.muted }}>Sign out</Text></Pressable>
         </View>
       </View>
 
-      {isGuest ? (
-        <Pressable onPress={() => { preserveChatReturnAfterSignIn(); router.push('/sign-in') }} style={{ marginHorizontal: 16, marginBottom: 8, padding: 10, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line }}>
-          <Text style={{ color: colors.muted }}>Sign in to save this conversation</Text>
-        </Pressable>
-      ) : null}
-
-      {isHistoryOpen && user ? (
+      {isHistoryOpen ? (
         <View style={{ marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, gap: 8 }}>
           {conversations.length === 0 ? <Text style={{ color: colors.faint }}>No saved conversations yet.</Text> : conversations.map(conversation => (
             <Pressable key={conversation.chat_id} onPress={() => { void switchConversation(conversation.chat_id) }}>

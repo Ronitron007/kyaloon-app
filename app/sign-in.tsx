@@ -4,7 +4,6 @@ import { router } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { makeRedirectUri } from 'expo-auth-session'
 import { supabase, supabaseConfigured } from '../src/lib/supabase'
-import { useChatContext } from '../src/components/chat/ChatProvider'
 import { colors } from '../src/components/chat/theme'
 
 WebBrowser.maybeCompleteAuthSession()
@@ -12,7 +11,6 @@ WebBrowser.maybeCompleteAuthSession()
 const redirectTo = makeRedirectUri({ scheme: 'kyaloon', path: 'auth/callback' })
 
 export default function SignInScreen() {
-  const { preserveChatReturnAfterSignIn } = useChatContext()
   const [appleAvailable, setAppleAvailable] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -64,7 +62,6 @@ export default function SignInScreen() {
     }
     setBusy(true)
     try {
-      preserveChatReturnAfterSignIn()
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -106,7 +103,7 @@ export default function SignInScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.cream, justifyContent: 'center', padding: 28, gap: 16 }}>
       <Text style={{ fontSize: 36, color: colors.brand, fontWeight: '600' }}>Kyaloon</Text>
-      <Text style={{ color: colors.muted, fontSize: 16 }}>Sign in to keep this conversation. You can also keep chatting as a guest.</Text>
+      <Text style={{ color: colors.muted, fontSize: 16 }}>Sign in to chat.</Text>
       {appleAvailable ? (
         <Pressable disabled={busy} onPress={() => { void handleAppleSignIn() }} style={{ backgroundColor: '#000', borderRadius: 12, paddingVertical: 14, alignItems: 'center' }}>
           <Text style={{ color: '#fff', fontWeight: '600' }}>Sign in with Apple</Text>
@@ -115,12 +112,9 @@ export default function SignInScreen() {
       <Pressable disabled={busy} onPress={() => { void handleGoogleSignIn() }} style={{ backgroundColor: colors.card, borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: colors.line }}>
         <Text style={{ color: colors.ink, fontWeight: '600' }}>Continue with Google</Text>
       </Pressable>
-      <Pressable onPress={goToChat} style={{ alignItems: 'center', paddingVertical: 8 }}>
-        <Text style={{ color: colors.brand, fontWeight: '600' }}>Continue as guest</Text>
-      </Pressable>
       {!supabaseConfigured ? (
         <Text style={{ color: colors.faint, fontSize: 13 }}>
-          Supabase env is empty, so Apple and Google stay on this screen until the project URL and publishable key are set. Guest chat still opens.
+          Supabase env is empty, so Apple and Google stay on this screen until the project URL and publishable key are set.
         </Text>
       ) : null}
     </View>

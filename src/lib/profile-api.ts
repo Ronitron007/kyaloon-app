@@ -1,20 +1,6 @@
 import { apiBase } from './api-base'
 import type { UserProfile } from './chat-types'
 
-export interface GetProfileResponse {
-  profile: UserProfile | null
-  updated_at?: string
-}
-
-export async function getProfile(token: string): Promise<GetProfileResponse> {
-  const res = await fetch(`${apiBase()}/user/profile`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!res.ok) throw Object.assign(new Error(`getProfile failed: ${res.status}`), { status: res.status })
-  return res.json() as Promise<GetProfileResponse>
-}
-
 export async function putProfile(token: string, profile: UserProfile): Promise<void> {
   const res = await fetch(`${apiBase()}/user/profile`, {
     method: 'PUT',
