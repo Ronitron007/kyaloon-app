@@ -10,8 +10,8 @@ export function chatInitKey(userId: string | null | undefined): string | null {
 }
 
 /**
- * A signed-in account leaves when the next key is a guest (null) or a different account.
- * A guest that signs in does not leave, so its profile can move to the account.
+ * A signed-in account leaves when the next key is no account (null) or a different account.
+ * A sign-in from the signed-out state does not leave.
  * The previous key is undefined at app start.
  */
 export function leavesSignedInAccount(previousKey: string | null | undefined, nextKey: string | null): boolean {

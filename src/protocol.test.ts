@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatSession } from './lib/chat/stream/ChatSession'
 import { reduceEntry, makeEmptyEntry } from './lib/chat/reduce-entry'
-import { formatGuestUserId, resolveChatUserId } from './lib/guest-id'
-
 class FakeWebSocket {
   static instances: FakeWebSocket[] = []
   readonly sent: string[] = []
@@ -188,32 +186,19 @@ describe('reconnect resume does not resend user_msg', () => {
   })
 })
 
-describe('guest vs authed user id rules', () => {
-  it('builds a temp- guest id from uuid.slice(5) and keeps a signed-in id unchanged', () => {
-    const uuid = '12345678-9abc-4def-8123-456789abcdef'
-    const guestId = formatGuestUserId(uuid)
-    expect(guestId).toBe('temp-678-9abc-4def-8123-456789abcdef')
-    expect(guestId.startsWith('temp-')).toBe(true)
-    expect(guestId).not.toBe(uuid)
-
-    expect(resolveChatUserId(null, guestId)).toBe(guestId)
-    expect(resolveChatUserId(undefined, guestId)).toBe(guestId)
-    expect(resolveChatUserId('auth-user-1', guestId)).toBe('auth-user-1')
-  })
-
-  it('opens a guest socket with no protocols and an authed socket with kyaloon-auth plus the token', async () => {
-    const guest = makeSession({ userId: formatGuestUserId('12345678-9abc-4def-8123-456789abcdef') })
-    const guestDone = guest.send(
+describe('socket auth protocol', () => {
+  it('sends no protocols without a token, and kyaloon-auth with a token', async () => {
+    const open = makeSession()
+    const openDone = open.send(
       { messages: [{ role: 'user', content: 'hi' }], lastSeq: 0 },
       () => {},
     )
-    const guestSocket = FakeWebSocket.instances[0]
-    expect(guestSocket.protocols).toBeUndefined()
-    expect(guestSocket.url).toContain('user_id=temp-678-9abc-4def-8123-456789abcdef')
-    guestSocket.open()
-    guestSocket.emit({ type: 'turn_end' })
-    guestSocket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 1 })
-    await guestDone
+    const openSocket = FakeWebSocket.instances[0]
+    expect(openSocket.protocols).toBeUndefined()
+    openSocket.open()
+    openSocket.emit({ type: 'turn_end' })
+    openSocket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 1 })
+    await openDone
 
     const authed = makeSession({ userId: 'auth-user-1', authToken: 'jwt.token.value' })
     const authedDone = authed.send(
@@ -330,6 +315,45 @@ describe('fresh token and auth mismatch', () => {
     expect(frames(socket2).some(frame => frame.type === 'user_msg')).toBe(true)
     socket2.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 1 })
     await done
+  })
+
+  it('refreshes once on authentication required, then reports failure', async () => {
+    const onAuthFailed = vi.fn()
+    let refreshed = false
+    const session = makeSession({
+      userId: 'auth-user-1',
+      authToken: 'stale-jwt',
+      refreshAuthToken: async () => refreshed ? 'refreshed-jwt' : 'still-stale',
+      forceRefreshAuthToken: async () => {
+        refreshed = true
+        return 'refreshed-jwt'
+      },
+      onAuthFailed,
+    })
+    const done = session.send(
+      { messages: [{ role: 'user', content: 'hi' }], lastSeq: 0 },
+      () => {},
+    ).then(() => null, (error: unknown) => error)
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1))
+    FakeWebSocket.instances[0].open()
+    FakeWebSocket.instances[0].emit({
+      type: 'error',
+      code: 'proxy_error',
+      message: 'authentication required',
+    })
+    await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2))
+    expect(FakeWebSocket.instances[1].protocols).toEqual(['kyaloon-auth', 'refreshed-jwt'])
+    expect(onAuthFailed).not.toHaveBeenCalled()
+    FakeWebSocket.instances[1].open()
+    FakeWebSocket.instances[1].emit({
+      type: 'error',
+      code: 'proxy_error',
+      message: 'authentication required',
+    })
+    const error = await done
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toBe('authentication required')
+    expect(onAuthFailed).toHaveBeenCalledOnce()
   })
 })
 

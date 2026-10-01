@@ -3,34 +3,21 @@ import { leavesSignedInAccount } from './lib/auth-user'
 import type { UserProfile } from './lib/chat-types'
 import {
   clearAccountDeviceState,
-  clearGuestUserId,
-  getGuestUserId,
-  GUEST_LAST_ACTIVE_KEY,
-  hydrateGuestId,
   LAST_ACTIVE_KEY,
-  readChatReturnIntent,
   readLocalProfile,
   readStored,
-  writeChatReturnIntent,
   writeLocalProfile,
   writeStored,
 } from './lib/device-store'
 import { syncProfileAfterSignIn } from './lib/profile-sync'
 
 // The Keychain is the only native part. A map takes its place.
-const { keychain, uuids } = vi.hoisted(() => ({
-  keychain: new Map<string, string>(),
-  uuids: { count: 0 },
-}))
+const { keychain } = vi.hoisted(() => ({ keychain: new Map<string, string>() }))
 
 vi.mock('./lib/secure-store-adapter', () => ({
   readDeviceValue: async (key: string) => keychain.get(key) ?? null,
   writeDeviceValue: async (key: string, value: string) => { keychain.set(key, value) },
   removeDeviceValue: async (key: string) => { keychain.delete(key) },
-}))
-
-vi.mock('expo-crypto', () => ({
-  randomUUID: () => `00000000-0000-4000-8000-${String(++uuids.count).padStart(12, '0')}`,
 }))
 
 const accountProfile: UserProfile = {
@@ -41,14 +28,6 @@ const accountProfile: UserProfile = {
   activity_level: 'light',
   medications: 'metformin',
   medical_conditions: 'type 2 diabetes',
-}
-
-const guestProfile: UserProfile = {
-  name: 'Ravi',
-  age: 29,
-  gender: 'male',
-  goals: ['more energy'],
-  activity_level: 'moderate',
 }
 
 const nextAccountServerProfile: UserProfile = {
@@ -90,10 +69,9 @@ function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 }
 
-beforeEach(async () => {
+beforeEach(() => {
   keychain.clear()
   sent = []
-  await clearGuestUserId()
   vi.stubEnv('EXPO_PUBLIC_API_URL', 'https://api.test/api')
 })
 
@@ -104,9 +82,9 @@ afterEach(() => {
 
 describe('which auth changes clear the account state', () => {
   it.each([
-    { change: 'app start as a guest', previous: undefined, next: null, clears: false },
+    { change: 'app start with no session', previous: undefined, next: null, clears: false },
     { change: 'app start with a session', previous: undefined, next: 'user-a', clears: false },
-    { change: 'a guest signs in', previous: null, next: 'user-a', clears: false },
+    { change: 'a sign-in from the signed-out state', previous: null, next: 'user-a', clears: false },
     { change: 'a token refresh', previous: 'user-a', next: 'user-a', clears: false },
     { change: 'sign-out', previous: 'user-a', next: null, clears: true },
     { change: 'a switch to another account', previous: 'user-a', next: 'user-b', clears: true },
@@ -116,7 +94,7 @@ describe('which auth changes clear the account state', () => {
 })
 
 describe('sign-out clears the device state of the account', () => {
-  it('leaves no profile for the next guest turn', async () => {
+  it('leaves no profile on the device', async () => {
     await writeLocalProfile(accountProfile)
     await clearAccountDeviceState()
     expect(await readLocalProfile()).toBeNull()
@@ -128,36 +106,16 @@ describe('sign-out clears the device state of the account', () => {
     expect(await readStored(LAST_ACTIVE_KEY)).toBeNull()
   })
 
-  it('drops the chat return intent', async () => {
-    await writeChatReturnIntent('guest-chat-1')
-    await clearAccountDeviceState()
-    expect(await readChatReturnIntent()).toBeNull()
-  })
-
-  it('forgets the last chat of the guest from before the sign-in', async () => {
-    await writeStored(GUEST_LAST_ACTIVE_KEY, 'guest-chat-1')
-    await clearAccountDeviceState()
-    expect(await readStored(GUEST_LAST_ACTIVE_KEY)).toBeNull()
-  })
-
-  it('starts a new guest id and stores it', async () => {
-    const before = await hydrateGuestId()
-    await clearAccountDeviceState()
-    const after = getGuestUserId()
-    expect(after).not.toBe(before)
-    expect(after).toMatch(/^temp-/)
-    expect(await readStored('guest_user_id')).toBe(after)
-  })
 })
 
 describe('profile sync at sign-in', () => {
-  it('moves the guest profile to an account that has no server profile', async () => {
-    await writeLocalProfile(guestProfile)
+  it('uploads the device profile to an account that has no server profile', async () => {
+    await writeLocalProfile(accountProfile)
     stubProfileServer(async () => jsonResponse({ profile: null }))
 
     await syncProfileAfterSignIn('token-a', notCancelled)
 
-    expect(sent).toContainEqual({ method: 'PUT', url: profileUrl, authorization: 'Bearer token-a', body: guestProfile })
+    expect(sent).toContainEqual({ method: 'PUT', url: profileUrl, authorization: 'Bearer token-a', body: accountProfile })
   })
 
   it('does not give the profile of a signed-out account to the next account', async () => {

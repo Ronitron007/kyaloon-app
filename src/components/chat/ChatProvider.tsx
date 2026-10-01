@@ -1,21 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { router } from 'expo-router'
 import { chatInitKey, leavesSignedInAccount } from '../../lib/auth-user'
 import * as Crypto from 'expo-crypto'
 import { useAuth } from '../../lib/auth-context'
-import { chatApi } from '../../lib/chat-api'
-import { resolveChatUserId } from '../../lib/guest-id'
+import { chatApi, setChatAuthFailedHandler } from '../../lib/chat-api'
 import {
   clearAccountDeviceState,
-  clearGuestUserId,
-  getGuestUserId,
-  hydrateGuestId,
-  GUEST_LAST_ACTIVE_KEY,
   LAST_ACTIVE_KEY,
-  readChatReturnIntent,
-  readLocalProfile,
   readStored,
   removeStored,
-  writeChatReturnIntent,
   writeLocalProfile,
   writeStored,
 } from '../../lib/device-store'
@@ -39,14 +32,6 @@ import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
 let localIdCounter = 0
 function localId() {
   return `local-${Date.now()}-${++localIdCounter}`
-}
-
-function findAssociatedChatId(
-  response: { chats?: Array<{ old_chat_id: string; new_chat_id: string }> },
-  oldChatId: string | null,
-): string | null {
-  if (!oldChatId) return null
-  return response.chats?.find(chat => chat.old_chat_id === oldChatId)?.new_chat_id ?? null
 }
 
 async function resyncOn409(
@@ -74,7 +59,6 @@ interface ChatContextType {
   activeEntry: ChatEntry
   conversations: ChatMetadata[]
   isInitialized: boolean
-  isGuest: boolean
   isHistoryOpen: boolean
   toggleHistory: () => void
   sendMessage: (content: string, opts?: SendMessageOpts) => Promise<void>
@@ -83,7 +67,6 @@ interface ChatContextType {
   switchConversation: (chatId: string) => Promise<void>
   createConversation: () => void
   endActiveChat: () => void
-  preserveChatReturnAfterSignIn: () => void
 }
 
 const ChatContext = createContext<ChatContextType | null>(null)
@@ -104,7 +87,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [conversations, setConversations] = useState<ChatMetadata[]>([])
   const [isInitialized, setIsInitialized] = useState(false)
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
-  const isGuest = !user
   const seenAuthId = useRef<string | null | undefined>(undefined)
   const getTokenRef = useRef(getToken)
   getTokenRef.current = getToken
@@ -115,9 +97,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { activeChatIdRef.current = activeChatId }, [activeChatId])
 
-  const currentUserId = useCallback(() => {
-    return resolveChatUserId(user?.id, getGuestUserId())
-  }, [user?.id])
+  useEffect(() => {
+    setChatAuthFailedHandler(() => { router.replace('/sign-in') })
+    return () => setChatAuthFailedHandler(null)
+  }, [])
+
+  const currentUserId = useCallback((): string | null => user?.id ?? null, [user?.id])
 
   const updateEntry = useCallback((chatId: string, mut: (entry: ChatEntry) => ChatEntry) => {
     setChats(prev => {
@@ -140,32 +125,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     let cancelled = false
 
     const init = async () => {
-      await hydrateGuestId()
-      if (cancelled) return
       if (!user) {
-        setIsInitialized(true)
+        if (!cancelled) setIsInitialized(true)
         return
       }
 
       const token = getTokenRef.current()
-      const guestId = await readStored('guest_user_id')
-      const guestLastActiveId = await readStored(GUEST_LAST_ACTIVE_KEY)
-      const returnIntent = await readChatReturnIntent()
-      let adoptedActiveChatId: string | null = null
-
-      if (guestId && token) {
-        try {
-          const association = await chatApi.associate(guestId, user.id, token)
-          if (cancelled) return
-          adoptedActiveChatId = findAssociatedChatId(association, returnIntent?.guestChatId ?? guestLastActiveId)
-          await clearGuestUserId()
-          await removeStored(GUEST_LAST_ACTIVE_KEY)
-          await removeStored('kyaloon_chat_return_intent')
-          if (adoptedActiveChatId) await writeStored(LAST_ACTIVE_KEY, adoptedActiveChatId)
-        } catch {
-          // Association is best-effort. History still loads for the signed-in id.
-        }
-      }
 
       if (token) {
         try {
@@ -181,7 +146,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           // An empty history list still leaves the composer usable.
         }
 
-        const lastId = adoptedActiveChatId ?? await readStored(LAST_ACTIVE_KEY)
+        const lastId = await readStored(LAST_ACTIVE_KEY)
         if (lastId) {
           try {
             const envelope = await chatApi.get(lastId, user.id, 0, token) as unknown as ChatHistoryEnvelope
@@ -255,6 +220,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const preconnectActive = useCallback(() => {
     if (!PRECONNECT_ENABLED || authLoading) return
     const userId = currentUserId()
+    if (!userId) return
     const chatId = activeChatIdRef.current ?? (draftChatIdRef.current ??= Crypto.randomUUID())
     preconnectUserIdRef.current = userId
     const version = chatsRef.current.get(chatId)?.version ?? 0
@@ -310,7 +276,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             })
             if (activeChatIdRef.current === expectedChatId) {
               setActiveChatId(event.chat_id)
-              if (!user) void writeStored(GUEST_LAST_ACTIVE_KEY, event.chat_id)
             }
             expectedChatId = event.chat_id
           }
@@ -333,6 +298,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     opts: SendMessageOpts | undefined,
     mode: { emitChatMeta: boolean; activate: boolean },
   ) => {
+    const userId = currentUserId()
+    if (!userId) return
     const existing = chats.get(chatId)
     if (existing?.isStreaming && existing.messages.length > 0) return
 
@@ -351,14 +318,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (mode.activate) {
       activeChatIdRef.current = chatId
       setActiveChatId(chatId)
-      if (!user) void writeStored(GUEST_LAST_ACTIVE_KEY, chatId)
     }
 
-    const userId = currentUserId()
-    const localProfile = !user ? await readLocalProfile() : null
     const { chatId: finalChatId, ok } = await runTurn(chatId, userId, [{ role: 'user', content, ...(opts?.mentions && { mentions: opts.mentions }) }], versionAtSend, uiTurnId, {
       emitChatMeta: mode.emitChatMeta,
-      userContext: localProfile?.data,
       category: opts?.category,
     })
     updateEntry(finalChatId, entry => ({
@@ -370,7 +333,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const sendMessage = useCallback(async (content: string, opts?: SendMessageOpts) => {
     const trimmed = content.trim()
-    if (!trimmed || sendGuard.current) return
+    if (!trimmed || sendGuard.current || !user) return
     sendGuard.current = true
     try {
       const isCreating = !activeChatId
@@ -380,7 +343,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     } finally {
       sendGuard.current = false
     }
-  }, [activeChatId, sendMessageToChat])
+  }, [activeChatId, sendMessageToChat, user])
 
   const submitToolUse = useCallback(async (content: ToolUseContent): Promise<{ ok: boolean }> => {
     const chatId = activeChatId
@@ -406,10 +369,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       turn_id: uiTurnId,
     }
     updateEntry(chatId, current => ({ ...current, isStreaming: true, messages: [...current.messages, localMsg] }))
-    const localProfile = !user ? await readLocalProfile() : null
-    const { ok } = await runTurn(chatId, currentUserId(), [{ role: 'tool_use', content }], entry.version, uiTurnId, {
+    const userId = currentUserId()
+    if (!userId) return { ok: false }
+    const { ok } = await runTurn(chatId, userId, [{ role: 'tool_use', content }], entry.version, uiTurnId, {
       emitChatMeta: false,
-      userContext: localProfile?.data,
     })
     updateEntry(chatId, current => ({
       ...current,
@@ -464,11 +427,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     draftChatIdRef.current = null
     activeChatIdRef.current = chatId
     setActiveChatId(chatId)
-    if (!user) void writeStored(GUEST_LAST_ACTIVE_KEY, chatId)
     setIsHistoryOpen(false)
     if (chats.has(chatId)) return
 
     const userId = currentUserId()
+    if (!userId) return
     try {
       const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
       const decoded = decodeChatHistory(envelope)
@@ -499,23 +462,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     activeChatIdRef.current = null
     setActiveChatId(null)
     setIsHistoryOpen(false)
-    void removeStored(GUEST_LAST_ACTIVE_KEY)
     preconnectActive()
   }, [preconnectActive])
 
   const endActiveChat = useCallback(() => {
     if (!activeChatId) return
-    chatApi.closeSession(activeChatId, currentUserId())
+    const userId = currentUserId()
+    if (!userId) return
+    chatApi.closeSession(activeChatId, userId)
     updateEntry(activeChatId, entry => ({ ...entry, isStreaming: false, pendingToolUseId: null, chatEnded: true }))
   }, [activeChatId, currentUserId, updateEntry])
-
-  const preserveChatReturnAfterSignIn = useCallback(() => {
-    if (user) return
-    const chatId = activeChatIdRef.current
-    if (!chatId) return
-    void writeStored(GUEST_LAST_ACTIVE_KEY, chatId)
-    void writeChatReturnIntent(chatId)
-  }, [user])
 
   const activeEntry = useMemo(
     () => (activeChatId ? chats.get(activeChatId) ?? makeEmptyEntry() : makeEmptyEntry()),
@@ -528,7 +484,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     activeEntry,
     conversations,
     isInitialized,
-    isGuest,
     isHistoryOpen,
     toggleHistory: () => setIsHistoryOpen(open => !open),
     sendMessage,
@@ -537,14 +492,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     switchConversation,
     createConversation,
     endActiveChat,
-    preserveChatReturnAfterSignIn,
   }), [
     chats,
     activeChatId,
     activeEntry,
     conversations,
     isInitialized,
-    isGuest,
     isHistoryOpen,
     sendMessage,
     submitToolUse,
@@ -552,7 +505,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     switchConversation,
     createConversation,
     endActiveChat,
-    preserveChatReturnAfterSignIn,
   ])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>

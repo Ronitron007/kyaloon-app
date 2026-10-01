@@ -21,11 +21,15 @@ export interface ChatSessionDeps {
   makeTurnId?: () => string
   /** Called before every new socket, including reconnect. Return the current access token. */
   refreshAuthToken?: () => Promise<string | null | undefined>
+  /** Called once, before the auth retry. Return a newly issued access token. */
+  forceRefreshAuthToken?: () => Promise<string | null | undefined>
+  /** Called when the auth retry also fails. The app shows the sign-in screen. */
+  onAuthFailed?: () => void
   socketOptions?: ChatSocketOptions
 }
 
 const AUTH_MISMATCH_MESSAGES = new Set([
-  'unauthenticated requests require temp- user_id',
+  'authentication required',
   'user_id does not match authenticated user',
 ])
 
@@ -38,6 +42,8 @@ export class ChatSession implements ChatTransportSession {
   private readonly createWebSocketFn: (url: string, protocols?: string | string[], options?: ChatSocketOptions) => WebSocket
   private readonly makeTurnIdFn: () => string
   private readonly refreshAuthToken?: () => Promise<string | null | undefined>
+  private readonly forceRefreshAuthToken?: () => Promise<string | null | undefined>
+  private readonly onAuthFailed?: () => void
   private readonly socketOptions?: ChatSocketOptions
 
   private socket: WebSocket | null = null
@@ -77,6 +83,8 @@ export class ChatSession implements ChatTransportSession {
       throw new Error('ChatSession requires makeTurnId from expo-crypto')
     })
     this.refreshAuthToken = deps.refreshAuthToken
+    this.forceRefreshAuthToken = deps.forceRefreshAuthToken
+    this.onAuthFailed = deps.onAuthFailed
     this.socketOptions = deps.socketOptions
     this.sessionOpenedAtMs = Date.now()
     console.info('chat_ws.session_open', { chat_id: this.chatId, user_id: this.userId })
@@ -99,6 +107,19 @@ export class ChatSession implements ChatTransportSession {
     if (!this.refreshAuthToken) return
     const token = await this.refreshAuthToken()
     this.setAuthToken(token)
+  }
+
+  /** Issue a new access token, then close so the one auth retry opens with it. */
+  private async refreshForAuthRetry(closeSocket: () => void): Promise<void> {
+    try {
+      if (this.forceRefreshAuthToken) {
+        const token = await this.forceRefreshAuthToken()
+        this.setAuthToken(token)
+      }
+    } catch {
+      this.setAuthToken(null)
+    }
+    closeSocket()
   }
 
   private openSocket(): WebSocket {
@@ -304,9 +325,16 @@ export class ChatSession implements ChatTransportSession {
           if (raw.type === 'block_end' || raw.type === 'tool_use') this.noteConfirmed(raw)
           if (raw.type === 'turn_begin' && raw.turn_id === turnId) currentTurnStarted = true
 
-          if (this.isAuthMismatch(raw) && !this.authMismatchRetryUsed) {
-            this.authMismatchRetryUsed = true
-            try { socket.close() } catch { /* onclose retries */ }
+          if (this.isAuthMismatch(raw)) {
+            if (!this.authMismatchRetryUsed) {
+              this.authMismatchRetryUsed = true
+              void this.refreshForAuthRetry(() => {
+                try { socket.close() } catch { /* onclose retries once */ }
+              })
+              return
+            }
+            this.onAuthFailed?.()
+            failTurnPermanently(new Error('authentication required'))
             return
           }
 
@@ -489,10 +517,18 @@ export class ChatSession implements ChatTransportSession {
           this.chatId = raw.chat_id
           this.onChatIdChange?.(oldId, raw.chat_id)
         }
-        if (this.isAuthMismatch(raw) && !this.authMismatchRetryUsed) {
-          this.authMismatchRetryUsed = true
-          this.preconnectAuthRetry = true
-          try { socket.close() } catch { /* onclose reopens once */ }
+        if (this.isAuthMismatch(raw)) {
+          if (!this.authMismatchRetryUsed) {
+            this.authMismatchRetryUsed = true
+            this.preconnectAuthRetry = true
+            void this.refreshForAuthRetry(() => {
+              try { socket.close() } catch { /* onclose reopens once */ }
+            })
+            return
+          }
+          this.preconnectAuthRetry = false
+          this.onAuthFailed?.()
+          try { socket.close() } catch { /* stay closed */ }
           return
         }
         if (this.isResumeSentinel(raw)) this.resumeCompleteOnSocket = true

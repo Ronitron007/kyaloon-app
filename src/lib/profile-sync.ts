@@ -3,7 +3,6 @@ import { getProfile, putProfile } from './profile-api'
 
 /**
  * Makes the device profile and the server profile the same after a sign-in. The newer copy wins.
- * A guest profile on the device moves to an account that has no server profile.
  * If the account leaves during the requests, `isCancelled` returns true and the function writes nothing.
  */
 export async function syncProfileAfterSignIn(token: string, isCancelled: () => boolean): Promise<void> {
