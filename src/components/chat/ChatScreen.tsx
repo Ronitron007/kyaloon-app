@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import type { ScrollViewInstance } from 'react-native'
 import { router } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '../../lib/auth-context'
@@ -98,7 +99,7 @@ export function ChatScreen() {
     preserveChatReturnAfterSignIn,
   } = useChatContext()
   const [draft, setDraft] = useState('')
-  const scroller = useRef<ScrollView>(null)
+  const scroller = useRef<ScrollViewInstance>(null)
   const pinned = useRef(true)
   const messages = activeEntry.messages
   const pending = messages.find(message => {
