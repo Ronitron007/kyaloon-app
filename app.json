@@ -4,6 +4,9 @@
     "slug": "kyaloon",
     "scheme": "kyaloon",
     "version": "1.0.0",
+    "platforms": [
+      "ios"
+    ],
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "plugins": [
@@ -12,13 +15,32 @@
       "expo-web-browser",
       "expo-dev-client",
       "expo-apple-authentication",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Kyaloon uses your location to place the delivery pin for your address. Kyaloon also uses the pin to check delivery options and to give store pages your delivery location when it shops for you.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "isIosBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.kyaloon.chat",
       "appleTeamId": "CPZSPGH2U2",
       "deploymentTarget": "17.0",
@@ -26,13 +48,6 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
-    },
-    "android": {
-      "package": "com.kyaloon.chat"
-    },
-    "web": {
-      "bundler": "metro",
-      "output": "single"
     },
     "extra": {
       "router": {},

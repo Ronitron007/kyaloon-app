@@ -11,3 +11,4 @@ android/
 *.log
 .DS_Store
 expo-env.d.ts
+.cursor/hooks/state/

@@ -50,6 +50,7 @@
 - Keep Expo packages at the SDK 58 versions. Do not upgrade one Expo package alone.
 - `typescript` and `@types/react` follow the SDK 58 pins.
 - Make `package-lock.json` again only on macOS, from an empty `node_modules`. The lockfile must keep the rolldown binding entries, or vitest cannot start.
+- `npx expo install` and `npm uninstall` can drop the rolldown binding entries (npm bug npm/cli#4828). After either one, delete `node_modules` and `package-lock.json`, run `npm install`, and check that `grep -c '"node_modules/@rolldown/binding-' package-lock.json` prints 15.
 - `package.json` has one temporary `overrides` entry: `"react-native": "$react-native"`. React Native 0.88.0-rc.3 is a pre-release, and without the entry `npm ci` fails on peer ranges. Remove the entry when Expo SDK 58 bundles React Native 0.88.0 final. Add no other override without the owner's approval.
 
 ## Env and secrets
