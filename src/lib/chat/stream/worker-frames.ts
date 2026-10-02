@@ -1,9 +1,11 @@
-import type { ChatMessage, ToolUseContent } from '../../chat-types'
+import type { ChatMessage, MentionData, ToolUseContent } from '../../chat-types'
+import { validMentionItems } from '../../mentions/items'
 import { isRenderTool } from '../history-decode'
 import type { ChatStreamEvent } from './events'
 
 export type WorkerContentBlock =
   | { type: 'text'; text: string }
+  | { type: 'mentions'; v: 1; items: MentionData[] }
   | { type: 'thinking'; thinking: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
   | { type: 'tool_result'; tool_use_id: string; content: WorkerContentBlock[]; is_error?: boolean }
@@ -69,11 +71,17 @@ export function buildWorkerTurnFrame(params: {
     if (message.role !== 'user' || typeof message.content !== 'string') return []
     return [{ type: 'text' as const, text: message.content }]
   })
+  const items = params.messages.flatMap(message => {
+    if (message.role !== 'user') return []
+    return validMentionItems(message.mentions)
+  })
 
   return {
     type: 'user_msg',
     turn_id: params.turnId,
-    content: textBlocks,
+    content: items.length > 0
+      ? [...textBlocks, { type: 'mentions' as const, v: 1 as const, items }]
+      : textBlocks,
   }
 }
 

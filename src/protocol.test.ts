@@ -372,3 +372,33 @@ describe('block_end reconciliation', () => {
     expect(entry.messages.map(message => message.content)).toEqual(['Hello', 'Next paragraph'])
   })
 })
+
+describe('mentions block', () => {
+  it('sends text and then a mentions block with items', async () => {
+    const session = makeSession()
+    const done = session.send(
+      {
+        messages: [{
+          role: 'user',
+          content: 'Hi @Whey',
+          mentions: [{ id: 'p1', type: 'product', label: 'Whey' }],
+        }],
+        lastSeq: 0,
+      },
+      () => {},
+    )
+    const socket = FakeWebSocket.instances[0]
+    socket.open()
+    socket.emit({ type: 'turn_end', seq: 0 })
+    expect(frames(socket)[1]).toEqual({
+      type: 'user_msg',
+      turn_id: 'turn-1',
+      content: [
+        { type: 'text', text: 'Hi @Whey' },
+        { type: 'mentions', v: 1, items: [{ id: 'p1', type: 'product', label: 'Whey' }] },
+      ],
+    })
+    socket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 1 })
+    await done
+  })
+})

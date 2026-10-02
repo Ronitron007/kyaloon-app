@@ -1,4 +1,5 @@
 import type { ChatMessage, ToolUseContent } from '../chat-types'
+import { mentionItemsFromBlocks } from '../mentions/items'
 import { TRACE_ENABLED } from '../trace-flag'
 import { labelForProxyTool, PROXY_DATA_TOOLS, type AgentStep } from './agent-steps'
 
@@ -151,6 +152,8 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
 
     const decodedForMessage: ChatMessage[] = []
     let steps: AgentStep[] = []
+    const storedMentions = msg.role === 'user' ? mentionItemsFromBlocks(msg.content) : []
+    let mentionsAttached = false
     const pairedErrorIds = collectErrorToolResults(msg.content, historyMessages[msgIndex + 1]?.content)
 
     for (const block of msg.content) {
@@ -168,13 +171,18 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
       }
 
       if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
-        decodedForMessage.push({
+        const row: ChatMessage = {
           id: decodedId(),
           role: msg.role,
           content: block.text,
           status: 'sent',
           created_at: new Date().toISOString(),
-        })
+        }
+        if (storedMentions.length > 0 && !mentionsAttached) {
+          row.mentions = storedMentions
+          mentionsAttached = true
+        }
+        decodedForMessage.push(row)
         continue
       }
 
