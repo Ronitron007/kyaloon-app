@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { scaleFor, scoreColor, scoreOutOf } from './score-scale'
+import { scaleFor, scoreOutOf, scoreTone } from './score-scale'
 
 describe('score scale', () => {
   it('uses 10 for rubric v3 and 5 for every other rubric', () => {
@@ -10,11 +10,13 @@ describe('score scale', () => {
     expect(scoreOutOf(4, null)).toBe('4.0 out of 5')
   })
 
-  it('colors a score by its fraction of the scale', () => {
-    expect(scoreColor(7, 'v3')).toBe('#769B37')
-    expect(scoreColor(6, 'v3')).toBe('#d4a843')
-    expect(scoreColor(5, 'v3')).toBe('#EA7A0D')
-    expect(scoreColor(4, 'v3')).toBe('#B42625')
-    expect(scoreColor(3.5, null)).toBe('#769B37')
+  it('names the tone of a score by its fraction of the scale', () => {
+    expect(scoreTone(7, 'v3')).toBe('green')
+    expect(scoreTone(6, 'v3')).toBe('gold')
+    expect(scoreTone(5, 'v3')).toBe('orange')
+    expect(scoreTone(4, 'v3')).toBe('red')
+    expect(scoreTone(3.5, null)).toBe('green')
+    expect(scoreTone(3.4, 'v2')).toBe('gold')
+    expect(scoreTone(2.4, null)).toBe('red')
   })
 })

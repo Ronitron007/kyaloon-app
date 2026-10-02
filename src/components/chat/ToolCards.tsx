@@ -18,7 +18,7 @@ import type {
   UserProfileFormContent,
 } from '../../lib/chat-types'
 import { apiBase } from '../../lib/api-base'
-import { fetchProductContext } from '../../lib/profile-api'
+import { fetchProductSheet } from '../../lib/catalog-api'
 
 function Shell({ title, children }: { title?: string; children: ReactNode }) {
   return (
@@ -67,15 +67,15 @@ function RemoteProduct({ id, verdict }: { id: string; verdict?: string }) {
   const [product, setProduct] = useState<ChatProductContext | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     setFailed(false)
     setProduct(null)
-    fetchProductContext(id).then(next => {
-      if (cancelled) return
-      if (!next) setFailed(true)
-      else setProduct(next)
-    }).catch(() => { if (!cancelled) setFailed(true) })
-    return () => { cancelled = true }
+    void fetchProductSheet(id, controller.signal).then(result => {
+      if (controller.signal.aborted) return
+      if (result.ok) setProduct(result.data)
+      else setFailed(true)
+    })
+    return () => controller.abort()
   }, [id])
   if (failed) return <Text className="text-field-placeholder">Couldn't load this product.</Text>
   if (!product) return <Skeleton className="h-[72px] rounded-lg" />

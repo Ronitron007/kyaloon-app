@@ -7,11 +7,16 @@ export function scoreOutOf(score: number, rubricVersion: string | null | undefin
   return `${score.toFixed(1)} out of ${scaleFor(rubricVersion)}`
 }
 
-/** Badge color from the score as a fraction of its scale. */
-export function scoreColor(score: number, rubricVersion: string | null | undefined): string {
+export type ScoreTone = 'green' | 'gold' | 'orange' | 'red'
+
+/**
+ * Color band from the score as a fraction of its scale. Same bands as RealDose.
+ * The theme classes score-<tone> and score-<tone>-ink hold the colors (spec 04c R8).
+ */
+export function scoreTone(score: number, rubricVersion: string | null | undefined): ScoreTone {
   const fraction = score / scaleFor(rubricVersion)
-  if (fraction >= 0.7) return '#769B37'
-  if (fraction >= 0.6) return '#d4a843'
-  if (fraction >= 0.5) return '#EA7A0D'
-  return '#B42625'
+  if (fraction >= 0.7) return 'green'
+  if (fraction >= 0.6) return 'gold'
+  if (fraction >= 0.5) return 'orange'
+  return 'red'
 }

@@ -12,9 +12,3 @@ export async function putProfile(token: string, profile: UserProfile): Promise<v
   })
   if (!res.ok) throw Object.assign(new Error(`putProfile failed: ${res.status}`), { status: res.status })
 }
-
-export async function fetchProductContext(id: string) {
-  const res = await fetch(`${apiBase()}/product/${encodeURIComponent(id)}/chat-context`)
-  if (!res.ok) return null
-  return res.json() as Promise<import('./chat-types').ChatProductContext>
-}
