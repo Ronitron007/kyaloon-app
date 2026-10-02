@@ -6,7 +6,9 @@ import chatMarkdown from './components/chat/ChatMarkdown.tsx?raw'
 import chatScreen from './components/chat/ChatScreen.tsx?raw'
 import chatComposer from './components/chat/composer/ChatComposer.tsx?raw'
 import mentionPickList from './components/chat/composer/MentionPickList.tsx?raw'
+import productSheet from './components/chat/ProductSheet.tsx?raw'
 import toolCards from './components/chat/ToolCards.tsx?raw'
+import userMessageText from './components/chat/UserMessageText.tsx?raw'
 
 /**
  * Spec 04c R11 and R12: these files use kit components and theme classes only.
@@ -22,6 +24,8 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'src/components/chat/ChatMarkdown.tsx', source: chatMarkdown, styles: 0 },
   { file: 'src/components/chat/composer/ChatComposer.tsx', source: chatComposer, styles: 1 },
   { file: 'src/components/chat/composer/MentionPickList.tsx', source: mentionPickList, styles: 0 },
+  { file: 'src/components/chat/UserMessageText.tsx', source: userMessageText, styles: 1 },
+  { file: 'src/components/chat/ProductSheet.tsx', source: productSheet, styles: 0 },
 ]
 
 describe('04c UI guard', () => {
