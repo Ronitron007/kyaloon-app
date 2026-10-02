@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Alert, Platform, Pressable, Text, View } from 'react-native'
+import { Alert, Platform, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
+import { Button } from 'heroui-native'
 import { makeRedirectUri } from 'expo-auth-session'
 import { supabase, supabaseConfigured } from '../src/lib/supabase'
-import { colors } from '../src/components/chat/theme'
 
 WebBrowser.maybeCompleteAuthSession()
 
@@ -101,19 +101,19 @@ export default function SignInScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.cream, justifyContent: 'center', padding: 28, gap: 16 }}>
-      <Text style={{ fontSize: 36, color: colors.brand, fontWeight: '600' }}>Kyaloon</Text>
-      <Text style={{ color: colors.muted, fontSize: 16 }}>Sign in to chat.</Text>
+    <View className="flex-1 bg-background justify-center p-7 gap-4">
+      <Text className="text-4xl font-semibold text-accent">Kyaloon</Text>
+      <Text className="text-base text-muted">Sign in to chat.</Text>
       {appleAvailable ? (
-        <Pressable disabled={busy} onPress={() => { void handleAppleSignIn() }} style={{ backgroundColor: '#000', borderRadius: 12, paddingVertical: 14, alignItems: 'center' }}>
-          <Text style={{ color: '#fff', fontWeight: '600' }}>Sign in with Apple</Text>
-        </Pressable>
+        <Button isDisabled={busy} onPress={() => { void handleAppleSignIn() }} className="bg-black">
+          <Button.Label className="text-white">Sign in with Apple</Button.Label>
+        </Button>
       ) : null}
-      <Pressable disabled={busy} onPress={() => { void handleGoogleSignIn() }} style={{ backgroundColor: colors.card, borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: colors.line }}>
-        <Text style={{ color: colors.ink, fontWeight: '600' }}>Continue with Google</Text>
-      </Pressable>
+      <Button isDisabled={busy} onPress={() => { void handleGoogleSignIn() }}>
+        <Button.Label>Continue with Google</Button.Label>
+      </Button>
       {!supabaseConfigured ? (
-        <Text style={{ color: colors.faint, fontSize: 13 }}>
+        <Text className="text-[13px] text-field-placeholder">
           Supabase env is empty, so Apple and Google stay on this screen until the project URL and publishable key are set.
         </Text>
       ) : null}

@@ -1,10 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   Text,
   TextInput,
@@ -12,7 +10,10 @@ import {
 } from 'react-native'
 import type { ScrollViewInstance } from 'react-native'
 import { Redirect } from 'expo-router'
+import { Button, ListGroup, Spinner } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useCSSVariable } from 'uniwind'
+import { cssColor } from '../../lib/css-color'
 import { useAuth } from '../../lib/auth-context'
 import type { AgentStep } from '../../lib/chat/agent-steps'
 import type { ChatMessage, ToolUseContent, UserProfile } from '../../lib/chat-types'
@@ -29,8 +30,6 @@ import {
   SafetyVerdictCard,
   SupplementSuggestionsCard,
 } from './ToolCards'
-import { colors } from './theme'
-import { useState } from 'react'
 
 function toolContent(message: ChatMessage): ToolUseContent | null {
   if (message.role !== 'tool_use' || typeof message.content === 'string' || !('tool_type' in message.content)) return null
@@ -70,7 +69,7 @@ function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendin
         />
       )
     default:
-      return <Text style={{ color: colors.faint }}>Unsupported content type.</Text>
+      return <Text className="text-field-placeholder">Unsupported content type.</Text>
   }
 }
 
@@ -97,6 +96,7 @@ export function ChatScreen() {
     endActiveChat,
   } = useChatContext()
   const [draft, setDraft] = useState('')
+  const placeholderColor = cssColor(useCSSVariable('--color-field-placeholder'))
   const scroller = useRef<ScrollViewInstance>(null)
   const pinned = useRef(true)
   const messages = activeEntry.messages
@@ -141,38 +141,53 @@ export function ChatScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.cream, paddingTop: insets.top }}
+      className="flex-1 bg-background"
+      style={{ paddingTop: insets.top }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={insets.top}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 }}>
-        <Text style={{ fontSize: 22, fontWeight: '600', color: colors.brand }}>Kyaloon</Text>
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <Pressable onPress={createConversation}><Text style={{ color: colors.brand }}>New</Text></Pressable>
-          <Pressable onPress={toggleHistory}><Text style={{ color: colors.brand }}>History</Text></Pressable>
-          <Pressable onPress={() => { void signOut() }}><Text style={{ color: colors.muted }}>Sign out</Text></Pressable>
+      <View className="flex-row items-center justify-between px-4 py-3">
+        <Text className="text-[22px] font-semibold text-accent">Kyaloon</Text>
+        <View className="flex-row gap-1">
+          <Button variant="ghost" size="sm" onPress={createConversation}>
+            <Button.Label>New</Button.Label>
+          </Button>
+          <Button variant="ghost" size="sm" onPress={toggleHistory}>
+            <Button.Label>History</Button.Label>
+          </Button>
+          <Button variant="ghost" size="sm" onPress={() => { void signOut() }}>
+            <Button.Label>Sign out</Button.Label>
+          </Button>
         </View>
       </View>
 
       {isHistoryOpen ? (
-        <View style={{ marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, gap: 8 }}>
-          {conversations.length === 0 ? <Text style={{ color: colors.faint }}>No saved conversations yet.</Text> : conversations.map(conversation => (
-            <Pressable key={conversation.chat_id} onPress={() => { void switchConversation(conversation.chat_id) }}>
-              <Text style={{ color: colors.ink }}>{conversation.title || 'Untitled chat'}</Text>
-            </Pressable>
-          ))}
-        </View>
+        conversations.length === 0 ? (
+          <View className="mx-4 mb-2 p-3 rounded-xl bg-surface border border-border">
+            <Text className="text-field-placeholder">No saved conversations yet.</Text>
+          </View>
+        ) : (
+          <ListGroup className="mx-4 mb-2">
+            {conversations.map(conversation => (
+              <ListGroup.Item key={conversation.chat_id} onPress={() => { void switchConversation(conversation.chat_id) }}>
+                <ListGroup.ItemContent>
+                  <ListGroup.ItemTitle>{conversation.title || 'Untitled chat'}</ListGroup.ItemTitle>
+                </ListGroup.ItemContent>
+              </ListGroup.Item>
+            ))}
+          </ListGroup>
+        )
       ) : null}
 
       {!isInitialized || loading ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={colors.brand} />
+        <View className="flex-1 items-center justify-center">
+          <Spinner />
         </View>
       ) : (
         <ScrollView
           ref={scroller}
-          style={{ flex: 1 }}
-          contentContainerStyle={{ padding: 16, paddingBottom: 24, flexGrow: 1 }}
+          className="flex-1"
+          contentContainerClassName="p-4 pb-6 grow"
           onScroll={event => {
             const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent
             pinned.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 80
@@ -183,26 +198,25 @@ export function ChatScreen() {
           }}
         >
           {activeEntry.loadError ? (
-            <Text style={{ color: colors.danger }}>
+            <Text className="text-danger">
               {activeEntry.loadError === 'forbidden' ? 'You don’t have access to this conversation.' : 'This conversation could not be found.'}
             </Text>
           ) : null}
           {messages.length === 0 && !activeEntry.isStreaming && !activeEntry.loadError ? (
-            <View style={{ flex: 1, justifyContent: 'center', paddingVertical: 48 }}>
-              <Text style={{ fontSize: 28, color: colors.ink }}>What can we help with?</Text>
+            <View className="flex-1 justify-center py-12">
+              <Text className="text-[28px] text-foreground">What can we help with?</Text>
             </View>
           ) : null}
           {messages.map((message, index) => {
             if (message.role === 'user' && typeof message.content === 'string') {
               return (
-                <View key={message.id ?? index} style={{ alignSelf: 'flex-end', maxWidth: '82%', marginBottom: 12, backgroundColor: colors.card, borderRadius: 16, padding: 12, borderWidth: 1, borderColor: colors.line }}>
-                  <Text style={{ color: colors.ink }}>{message.content}</Text>
-                  {message.status === 'error' ? <Text style={{ color: colors.danger, marginTop: 4 }}>Failed to send</Text> : null}
+                <View key={message.id ?? index} className="self-end max-w-[82%] mb-3 bg-surface rounded-2xl p-3 border border-border">
+                  <Text className="text-foreground">{message.content}</Text>
+                  {message.status === 'error' ? <Text className="text-danger mt-1">Failed to send</Text> : null}
                 </View>
               )
             }
             if (message.role === 'user') return null
-            const next = messages[index + 1]
             const group = [message]
             let cursor = index + 1
             while (cursor < messages.length && messages[cursor].role !== 'user' && messages[cursor].turn_id === message.turn_id) {
@@ -214,12 +228,12 @@ export function ChatScreen() {
             const liveSteps = message.turn_id ? activeEntry.agentSteps[message.turn_id] ?? [] : []
             const shownSteps = steps.length > 0 ? steps : liveSteps
             return (
-              <View key={message.id ?? index} style={{ marginBottom: 16, gap: 6 }}>
-                <Text style={{ fontSize: 11, letterSpacing: 1, color: colors.brand }}>KYALOON</Text>
+              <View key={message.id ?? index} className="mb-4 gap-1.5">
+                <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
                 {shownSteps.length > 0 ? (
-                  <View style={{ gap: 2 }}>
+                  <View className="gap-0.5">
                     {shownSteps.map(step => (
-                      <Text key={step.tool_use_id} style={{ color: colors.faint }}>{step.label} · {step.status}</Text>
+                      <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
                     ))}
                   </View>
                 ) : null}
@@ -230,27 +244,26 @@ export function ChatScreen() {
                   }
                   return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={text => { void sendMessage(text) }} />
                 })}
-                {next ? null : null}
               </View>
             )
           })}
           {awaitingResponse ? (
-            <View style={{ marginBottom: 16, gap: 6 }}>
-              <Text style={{ fontSize: 11, letterSpacing: 1, color: colors.brand }}>KYALOON</Text>
+            <View className="mb-4 gap-1.5">
+              <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
               {pendingSteps.map(step => (
-                <Text key={step.tool_use_id} style={{ color: colors.faint }}>{step.label} · {step.status}</Text>
+                <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
               ))}
-              {pendingSteps.length === 0 ? <Text style={{ color: colors.faint }}>Thinking…</Text> : <ActivityIndicator color={colors.brand} />}
+              {pendingSteps.length === 0 ? <Text className="text-field-placeholder">Thinking…</Text> : <Spinner />}
             </View>
           ) : null}
           {lastUserFailed ? (
-            <Text style={{ color: colors.danger }}>Couldn't reach the advisor. Check your connection and try again.</Text>
+            <Text className="text-danger">Couldn't reach the advisor. Check your connection and try again.</Text>
           ) : null}
         </ScrollView>
       )}
 
       {pendingContent && pendingContent.tool_type === 'multiple_choice_questions' ? (
-        <View style={{ paddingHorizontal: 16 }}>
+        <View className="px-4">
           <MultipleChoiceCard
             content={pendingContent}
             onSubmit={answers => { void submitMcqAnswers(pendingContent.tool_use_id, answers) }}
@@ -259,27 +272,27 @@ export function ChatScreen() {
       ) : null}
 
       {activeEntry.chatEnded ? (
-        <Pressable onPress={createConversation} style={{ margin: 16, padding: 14, alignItems: 'center' }}>
-          <Text style={{ color: colors.brand, fontWeight: '700' }}>Start a new chat</Text>
-        </Pressable>
+        <Button variant="ghost" className="m-4" onPress={createConversation}>
+          <Button.Label>Start a new chat</Button.Label>
+        </Button>
       ) : (
-        <View style={{ flexDirection: 'row', gap: 8, padding: 12, paddingBottom: insets.bottom + 12, alignItems: 'flex-end' }}>
+        <View className="flex-row gap-2 p-3 items-end" style={{ paddingBottom: insets.bottom + 12 }}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
             editable={!composerDisabled}
             multiline
             placeholder="Ask anything"
-            placeholderTextColor={colors.faint}
-            style={{ flex: 1, minHeight: 44, maxHeight: 120, borderWidth: 1, borderColor: colors.line, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: colors.card, color: colors.ink }}
+            placeholderTextColor={placeholderColor}
+            className="flex-1 min-h-11 max-h-[120px] border border-border rounded-2xl px-3.5 py-2.5 bg-surface text-foreground"
           />
-          <Pressable onPress={submit} disabled={composerDisabled || draft.trim().length === 0} style={{ backgroundColor: colors.brand, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12, opacity: composerDisabled || draft.trim().length === 0 ? 0.4 : 1 }}>
-            <Text style={{ color: '#fff', fontWeight: '700' }}>Send</Text>
-          </Pressable>
+          <Button onPress={submit} isDisabled={composerDisabled || draft.trim().length === 0}>
+            <Button.Label>Send</Button.Label>
+          </Button>
           {messages.length > 0 && !activeEntry.isStreaming ? (
-            <Pressable onPress={endActiveChat} style={{ paddingVertical: 12 }}>
-              <Text style={{ color: colors.faint }}>End</Text>
-            </Pressable>
+            <Button variant="ghost" size="sm" onPress={endActiveChat}>
+              <Button.Label>End</Button.Label>
+            </Button>
           ) : null}
         </View>
       )}

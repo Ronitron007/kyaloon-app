@@ -1,19 +1,32 @@
+import '../global.css'
+
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { HeroUINativeProvider } from 'heroui-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
-import { AuthProvider } from '../src/lib/auth-context'
+import { Uniwind, useCSSVariable } from 'uniwind'
 import { ChatProvider } from '../src/components/chat/ChatProvider'
-import { colors } from '../src/components/chat/theme'
+import { cssColor } from '../src/lib/css-color'
+import { AuthProvider } from '../src/lib/auth-context'
+
+// The app is light only (spec 04c R9).
+Uniwind.setTheme('light')
 
 export default function RootLayout() {
+  const background = cssColor(useCSSVariable('--color-background'))
   return (
-    <SafeAreaProvider>
-      <AuthProvider>
-        <ChatProvider>
-          <StatusBar style="dark" />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.cream } }} />
-        </ChatProvider>
-      </AuthProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <HeroUINativeProvider>
+          <AuthProvider>
+            <ChatProvider>
+              <StatusBar style="dark" />
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
+            </ChatProvider>
+          </AuthProvider>
+        </HeroUINativeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   )
 }

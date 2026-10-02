@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import layout from '../app/_layout.tsx?raw'
+import callback from '../app/auth/callback.tsx?raw'
+import signIn from '../app/sign-in.tsx?raw'
+import chatMarkdown from './components/chat/ChatMarkdown.tsx?raw'
+import chatScreen from './components/chat/ChatScreen.tsx?raw'
+import toolCards from './components/chat/ToolCards.tsx?raw'
+
+/**
+ * Spec 04c R11 and R12: these files use kit components and theme classes only.
+ * styles = how many style={{ … }} blocks the file may keep. Each one holds a safe-area inset or flex: 1 only.
+ */
+const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
+  { file: 'app/_layout.tsx', source: layout, styles: 1 },
+  { file: 'app/sign-in.tsx', source: signIn, styles: 0 },
+  { file: 'app/auth/callback.tsx', source: callback, styles: 0 },
+  { file: 'src/components/chat/ChatScreen.tsx', source: chatScreen, styles: 2 },
+  { file: 'src/components/chat/ToolCards.tsx', source: toolCards, styles: 0 },
+  { file: 'src/components/chat/ChatMarkdown.tsx', source: chatMarkdown, styles: 0 },
+]
+
+describe('04c UI guard', () => {
+  for (const { file, source, styles } of MIGRATED) {
+    it(`${file} uses kit components and theme classes`, () => {
+      expect(source).not.toMatch(/\/theme['"]/)
+      expect(source).not.toMatch(/\bcolors\./)
+      expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+      expect(source).not.toMatch(/\bActivityIndicator\b/)
+      // Spec 04c R18: gesture-handler 3 has no TextInput, so this component fails when it renders.
+      expect(source).not.toMatch(/\bBottomSheetTextInput\b/)
+      expect(source.match(/style=\{\{/g)?.length ?? 0).toBe(styles)
+    })
+  }
+})

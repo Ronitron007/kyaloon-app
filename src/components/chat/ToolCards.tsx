@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Image, Linking, Pressable, Text, TextInput, View } from 'react-native'
+import { Image, Linking, Pressable, Text, View } from 'react-native'
+import { Button, Card, Input, Skeleton, TextField } from 'heroui-native'
 import type {
   ActivityLevel,
   ChatProductContext,
@@ -18,39 +19,45 @@ import type {
 } from '../../lib/chat-types'
 import { apiBase } from '../../lib/api-base'
 import { fetchProductContext } from '../../lib/profile-api'
-import { colors } from './theme'
 
 function Shell({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <View style={{ marginTop: 8, padding: 14, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, gap: 8 }}>
-      {title ? <Text style={{ fontSize: 16, fontWeight: '600', color: colors.ink }}>{title}</Text> : null}
-      {children}
-    </View>
+    <Card className="mt-2">
+      {title ? (
+        <Card.Header>
+          <Card.Title>{title}</Card.Title>
+        </Card.Header>
+      ) : null}
+      <Card.Body className="gap-2">{children}</Card.Body>
+    </Card>
   )
 }
 
 function ProductBody({ product, verdict }: { product: ChatProductContext; verdict?: string }) {
   const price = product.primary_buy_link?.price_inr
+  const facts = [
+    product.final_score != null ? `Score ${product.final_score}` : null,
+    product.safety_status,
+    price != null ? `₹${price}` : null,
+  ].filter(Boolean).join(' · ')
   return (
     <Pressable
       onPress={() => {
         const url = product.primary_buy_link?.url
         if (url) void Linking.openURL(url)
       }}
-      style={{ flexDirection: 'row', gap: 12 }}
+      className="flex-row gap-3"
     >
       {product.image_url ? (
-        <Image source={{ uri: product.image_url }} style={{ width: 64, height: 64, borderRadius: 8, backgroundColor: colors.cream }} />
+        <Image source={{ uri: product.image_url }} className="w-16 h-16 rounded-lg bg-background" />
       ) : (
-        <View style={{ width: 64, height: 64, borderRadius: 8, backgroundColor: colors.cream }} />
+        <View className="w-16 h-16 rounded-lg bg-background" />
       )}
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ fontSize: 12, color: colors.faint }}>{product.brand}</Text>
-        <Text style={{ fontSize: 15, fontWeight: '600', color: colors.ink }}>{product.product_name}</Text>
-        <Text style={{ fontSize: 12, color: colors.muted }}>
-          {[product.final_score != null ? `Score ${product.final_score}` : null, product.safety_status, price != null ? `₹${price}` : null].filter(Boolean).join(' · ')}
-        </Text>
-        {verdict ? <Text style={{ fontSize: 13, color: colors.muted }}>{verdict}</Text> : null}
+      <View className="flex-1 gap-0.5">
+        <Text className="text-xs text-field-placeholder">{product.brand}</Text>
+        <Text className="text-[15px] font-semibold text-foreground">{product.product_name}</Text>
+        <Text className="text-xs text-muted">{facts}</Text>
+        {verdict ? <Text className="text-[13px] text-muted">{verdict}</Text> : null}
       </View>
     </Pressable>
   )
@@ -70,8 +77,8 @@ function RemoteProduct({ id, verdict }: { id: string; verdict?: string }) {
     }).catch(() => { if (!cancelled) setFailed(true) })
     return () => { cancelled = true }
   }, [id])
-  if (failed) return <Text style={{ color: colors.faint }}>Couldn't load this product.</Text>
-  if (!product) return <View style={{ height: 72, borderRadius: 8, backgroundColor: colors.cream }} />
+  if (failed) return <Text className="text-field-placeholder">Couldn't load this product.</Text>
+  if (!product) return <Skeleton className="h-[72px] rounded-lg" />
   return <ProductBody product={product} verdict={verdict} />
 }
 
@@ -80,10 +87,10 @@ export function ProductRenderCard({ content }: { content: ProductRenderContent }
   const skeleton = content.streaming || products.length === 0
   return (
     <Shell title={content.heading}>
-      {skeleton ? [0, 1, 2].map(i => <View key={i} style={{ height: 72, borderRadius: 8, backgroundColor: colors.cream }} />) : products.map(product => (
+      {skeleton ? [0, 1, 2].map(i => <Skeleton key={i} className="h-[72px] rounded-lg" />) : products.map(product => (
         <RemoteProduct key={product.id} id={product.id} verdict={product.verdict} />
       ))}
-      {!skeleton && content.note ? <Text style={{ fontStyle: 'italic', color: colors.muted }}>{content.note}</Text> : null}
+      {!skeleton && content.note ? <Text className="italic text-muted">{content.note}</Text> : null}
     </Shell>
   )
 }
@@ -91,7 +98,7 @@ export function ProductRenderCard({ content }: { content: ProductRenderContent }
 export function ProductRecommendationsCard({ content }: { content: ProductRecommendationsContent }) {
   return (
     <Shell title={content.heading}>
-      {content.reasoning ? <Text style={{ color: colors.muted }}>{content.reasoning}</Text> : null}
+      {content.reasoning ? <Text className="text-muted">{content.reasoning}</Text> : null}
       {(content.products ?? []).map(product => (
         <RemoteProduct key={product.id} id={product.id} verdict={product.verdict} />
       ))}
@@ -104,7 +111,7 @@ export function ProductDetailCard({ content }: { content: ProductDetailInlineCon
     <Shell title="Product detail">
       <RemoteProduct id={content.id} verdict={content.answer_context} />
       {(content.highlights ?? []).map(highlight => (
-        <Text key={highlight.label} style={{ color: colors.muted }}>
+        <Text key={highlight.label} className="text-muted">
           {highlight.label}: {highlight.value ?? (highlight.score != null ? `${highlight.score}/${highlight.max ?? 5}` : '')} {highlight.note}
         </Text>
       ))}
@@ -116,12 +123,12 @@ export function ProductComparisonCard({ products, verdict }: { products: Compari
   return (
     <Shell title="Comparison">
       {products.map(product => (
-        <View key={product.id} style={{ gap: 2 }}>
-          <Text style={{ fontWeight: '600', color: colors.ink }}>{product.product_name}</Text>
-          <Text style={{ color: colors.muted }}>{product.brand}{product.final_score != null ? ` · ${product.final_score}` : ''}</Text>
+        <View key={product.id} className="gap-0.5">
+          <Text className="font-semibold text-foreground">{product.product_name}</Text>
+          <Text className="text-muted">{product.brand}{product.final_score != null ? ` · ${product.final_score}` : ''}</Text>
         </View>
       ))}
-      {verdict ? <Text style={{ color: colors.ink }}>{verdict}</Text> : null}
+      {verdict ? <Text className="text-foreground">{verdict}</Text> : null}
     </Shell>
   )
 }
@@ -151,11 +158,11 @@ function SupplementBlock({ slug, explanation }: { slug: string; explanation: str
   }, [slug])
   const parsed = footnotes(explanation)
   return (
-    <View style={{ gap: 4 }}>
-      <Text style={{ fontWeight: '700', color: colors.ink }}>{title}</Text>
-      <Text style={{ color: colors.muted }}>{parsed.body}</Text>
+    <View className="gap-1">
+      <Text className="font-bold text-foreground">{title}</Text>
+      <Text className="text-muted">{parsed.body}</Text>
       {parsed.notes.map(note => (
-        <Text key={note.num} style={{ fontSize: 12, color: colors.faint }}>[{note.num}] {note.text}</Text>
+        <Text key={note.num} className="text-xs text-field-placeholder">[{note.num}] {note.text}</Text>
       ))}
     </View>
   )
@@ -165,7 +172,7 @@ export function SupplementSuggestionsCard({ content }: { content: SupplementSugg
   const entries = Object.entries(content.supplements ?? {})
   return (
     <Shell title="Suggested for you">
-      {content.ailments?.length ? <Text style={{ color: colors.faint }}>{content.ailments.join(', ')}</Text> : null}
+      {content.ailments?.length ? <Text className="text-field-placeholder">{content.ailments.join(', ')}</Text> : null}
       {entries.map(([slug, explanation]) => (
         <SupplementBlock key={slug} slug={slug} explanation={explanation} />
       ))}
@@ -173,15 +180,19 @@ export function SupplementSuggestionsCard({ content }: { content: SupplementSugg
   )
 }
 
-const STATUS_COLOR = { pass: colors.brand, caution: colors.caution, avoid: colors.danger }
+const STATUS_CLASS: Record<SafetyVerdictContent['status'], string> = {
+  pass: 'text-accent',
+  caution: 'text-warning',
+  avoid: 'text-danger',
+}
 
 export function SafetyVerdictCard({ content }: { content: SafetyVerdictContent }) {
   return (
     <Shell title={`${content.supplement} · ${content.status}`}>
-      <Text style={{ color: STATUS_COLOR[content.status] ?? colors.ink, fontWeight: '700' }}>{content.drug_or_condition}</Text>
-      <Text style={{ color: colors.muted }}>{content.summary}</Text>
-      <Text style={{ color: colors.faint }}>Evidence: {content.evidence_level}</Text>
-      {content.recommendation ? <Text style={{ color: colors.ink }}>{content.recommendation}</Text> : null}
+      <Text className={`${STATUS_CLASS[content.status] ?? 'text-foreground'} font-bold`}>{content.drug_or_condition}</Text>
+      <Text className="text-muted">{content.summary}</Text>
+      <Text className="text-field-placeholder">Evidence: {content.evidence_level}</Text>
+      {content.recommendation ? <Text className="text-foreground">{content.recommendation}</Text> : null}
     </Shell>
   )
 }
@@ -189,13 +200,21 @@ export function SafetyVerdictCard({ content }: { content: SafetyVerdictContent }
 export function ConversationStartersCard({ content, onPick }: { content: ConversationStartersContent; onPick: (chip: string) => void }) {
   if (!content.chips?.length) return null
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+    <View className="flex-row flex-wrap gap-2 mt-2">
       {content.chips.map(chip => (
-        <Pressable key={chip} onPress={() => onPick(chip)} style={{ borderRadius: 999, borderWidth: 1, borderColor: colors.brand, paddingHorizontal: 12, paddingVertical: 8 }}>
-          <Text style={{ color: colors.brand, fontWeight: '600' }}>{chip}</Text>
-        </Pressable>
+        <Button key={chip} variant="outline" size="sm" onPress={() => onPick(chip)}>
+          <Button.Label>{chip}</Button.Label>
+        </Button>
       ))}
     </View>
+  )
+}
+
+function Choice({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Button variant={selected ? 'primary' : 'secondary'} size="sm" onPress={onPress}>
+      <Button.Label>{label}</Button.Label>
+    </Button>
   )
 }
 
@@ -211,7 +230,7 @@ export function MultipleChoiceCard({
     return (
       <Shell title={content.title}>
         {content.questions.map((question, index) => (
-          <Text key={question.question_text} style={{ color: colors.muted }}>
+          <Text key={question.question_text} className="text-muted">
             {question.question_text}: {(content.submitted?.[index]?.selected ?? []).join(', ') || 'Skipped'}
           </Text>
         ))}
@@ -221,14 +240,16 @@ export function MultipleChoiceCard({
   return (
     <Shell title={content.title}>
       {content.questions.map((question, index) => (
-        <View key={question.question_text} style={{ gap: 6 }}>
-          <Text style={{ fontWeight: '600', color: colors.ink }}>{question.question_text}</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        <View key={question.question_text} className="gap-1.5">
+          <Text className="font-semibold text-foreground">{question.question_text}</Text>
+          <View className="flex-row flex-wrap gap-1.5">
             {question.options.map(option => {
               const selected = (picked[index] ?? []).includes(option)
               return (
-                <Pressable
+                <Choice
                   key={option}
+                  label={option}
+                  selected={selected}
                   onPress={() => {
                     setPicked(prev => {
                       const current = prev[index] ?? []
@@ -238,40 +259,33 @@ export function MultipleChoiceCard({
                       return { ...prev, [index]: next }
                     })
                   }}
-                  style={{
-                    borderRadius: 999,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    backgroundColor: selected ? colors.brand : colors.cream,
-                  }}
-                >
-                  <Text style={{ color: selected ? '#fff' : colors.ink }}>{option}</Text>
-                </Pressable>
+                />
               )
             })}
           </View>
         </View>
       ))}
       {onSubmit ? (
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Pressable
+        <View className="flex-row gap-2">
+          <Button
+            variant="outline"
+            className="flex-1"
             onPress={() => onSubmit(content.questions.map(question => ({
               question_text: question.question_text,
               selected: [],
             })))}
-            style={{ flex: 1, borderRadius: 10, paddingVertical: 10, alignItems: 'center', borderWidth: 1, borderColor: colors.line }}
           >
-            <Text style={{ color: colors.muted, fontWeight: '700' }}>Skip</Text>
-          </Pressable>
-          <Pressable
+            <Button.Label>Skip</Button.Label>
+          </Button>
+          <Button
+            className="flex-1"
             onPress={() => onSubmit(content.questions.map((question, index) => ({
               question_text: question.question_text,
               selected: picked[index] ?? [],
             })))}
-            style={{ flex: 1, backgroundColor: colors.brand, borderRadius: 10, paddingVertical: 10, alignItems: 'center' }}
           >
-            <Text style={{ color: '#fff', fontWeight: '700' }}>Submit</Text>
-          </Pressable>
+            <Button.Label>Submit</Button.Label>
+          </Button>
         </View>
       ) : null}
     </Shell>
@@ -303,15 +317,10 @@ function ChoiceRow({
   onChange: (value: string) => void
 }) {
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-      {options.map(option => {
-        const selected = value === option
-        return (
-          <Pressable key={option} onPress={() => onChange(option)} style={{ borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: selected ? colors.brand : colors.cream }}>
-            <Text style={{ color: selected ? '#fff' : colors.ink }}>{option.replace('_', ' ')}</Text>
-          </Pressable>
-        )
-      })}
+    <View className="flex-row flex-wrap gap-1.5">
+      {options.map(option => (
+        <Choice key={option} label={option.replace('_', ' ')} selected={value === option} onPress={() => onChange(option)} />
+      ))}
     </View>
   )
 }
@@ -355,33 +364,40 @@ export function ProfileFormCard({
 
   return (
     <Shell title="Your profile">
-      <TextInput value={name} onChangeText={setName} placeholder="Name" style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: 8, color: colors.ink }} />
-      <TextInput value={age} onChangeText={setAge} placeholder="Age" keyboardType="number-pad" style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: 8, color: colors.ink }} />
-      <Text style={{ color: colors.muted }}>Gender</Text>
+      <TextField>
+        <Input value={name} onChangeText={setName} placeholder="Name" />
+      </TextField>
+      <TextField>
+        <Input value={age} onChangeText={setAge} placeholder="Age" keyboardType="number-pad" />
+      </TextField>
+      <Text className="text-muted">Gender</Text>
       <ChoiceRow options={GENDERS} value={gender} onChange={value => setGender(value as Gender)} />
-      <Text style={{ color: colors.muted }}>Activity</Text>
+      <Text className="text-muted">Activity</Text>
       <ChoiceRow options={ACTIVITIES} value={activity} onChange={value => setActivity(value as ActivityLevel)} />
-      <Text style={{ color: colors.muted }}>Goals</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      <Text className="text-muted">Goals</Text>
+      <View className="flex-row flex-wrap gap-1.5">
         {PROFILE_GOALS.map(goal => {
           const selected = goals.includes(goal)
           return (
-            <Pressable
+            <Choice
               key={goal}
+              label={goal}
+              selected={selected}
               onPress={() => setGoals(current => selected ? current.filter(item => item !== goal) : [...current, goal])}
-              style={{ borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: selected ? colors.brand : colors.cream }}
-            >
-              <Text style={{ color: selected ? '#fff' : colors.ink }}>{goal}</Text>
-            </Pressable>
+            />
           )
         })}
       </View>
-      <TextInput value={medications} onChangeText={setMedications} placeholder="Medications (optional)" style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: 8, color: colors.ink }} />
-      <TextInput value={conditions} onChangeText={setConditions} placeholder="Conditions (optional)" style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: 8, color: colors.ink }} />
-      {error ? <Text style={{ color: colors.danger }}>{error}</Text> : null}
-      <Pressable onPress={save} style={{ backgroundColor: colors.brand, borderRadius: 10, paddingVertical: 10, alignItems: 'center' }}>
-        <Text style={{ color: '#fff', fontWeight: '700' }}>Save</Text>
-      </Pressable>
+      <TextField>
+        <Input value={medications} onChangeText={setMedications} placeholder="Medications (optional)" />
+      </TextField>
+      <TextField>
+        <Input value={conditions} onChangeText={setConditions} placeholder="Conditions (optional)" />
+      </TextField>
+      {error ? <Text className="text-danger">{error}</Text> : null}
+      <Button onPress={save}>
+        <Button.Label>Save</Button.Label>
+      </Button>
     </Shell>
   )
 }
