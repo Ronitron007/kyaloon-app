@@ -4,6 +4,7 @@ import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { HeroUINativeProvider } from 'heroui-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { Uniwind, useCSSVariable } from 'uniwind'
 import { ChatProvider } from '../src/components/chat/ChatProvider'
@@ -18,14 +19,16 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <HeroUINativeProvider>
-          <AuthProvider>
-            <ChatProvider>
-              <StatusBar style="dark" />
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
-            </ChatProvider>
-          </AuthProvider>
-        </HeroUINativeProvider>
+        <KeyboardProvider>
+          <HeroUINativeProvider>
+            <AuthProvider>
+              <ChatProvider>
+                <StatusBar style="dark" />
+                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
+              </ChatProvider>
+            </AuthProvider>
+          </HeroUINativeProvider>
+        </KeyboardProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   )
