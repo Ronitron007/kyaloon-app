@@ -4,11 +4,14 @@ import callback from '../app/auth/callback.tsx?raw'
 import signIn from '../app/sign-in.tsx?raw'
 import chatMarkdown from './components/chat/ChatMarkdown.tsx?raw'
 import chatScreen from './components/chat/ChatScreen.tsx?raw'
+import chatComposer from './components/chat/composer/ChatComposer.tsx?raw'
+import mentionPickList from './components/chat/composer/MentionPickList.tsx?raw'
 import toolCards from './components/chat/ToolCards.tsx?raw'
 
 /**
  * Spec 04c R11 and R12: these files use kit components and theme classes only.
- * styles = how many style={{ … }} blocks the file may keep. Each one holds a safe-area inset or flex: 1 only.
+ * styles = how many style={{ … }} blocks the file may keep. Each one holds a safe-area inset or flex: 1,
+ * or styles an enriched-html view, which takes no className. Colors in a style come from CSS variables.
  */
 const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'app/_layout.tsx', source: layout, styles: 1 },
@@ -17,6 +20,8 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'src/components/chat/ChatScreen.tsx', source: chatScreen, styles: 2 },
   { file: 'src/components/chat/ToolCards.tsx', source: toolCards, styles: 0 },
   { file: 'src/components/chat/ChatMarkdown.tsx', source: chatMarkdown, styles: 0 },
+  { file: 'src/components/chat/composer/ChatComposer.tsx', source: chatComposer, styles: 1 },
+  { file: 'src/components/chat/composer/MentionPickList.tsx', source: mentionPickList, styles: 0 },
 ]
 
 describe('04c UI guard', () => {
