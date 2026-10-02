@@ -46,11 +46,11 @@
 4. The user taps mention A, closes the sheet, and taps mention B. Expected: the sheet never shows A as B. Pinned by the keyed sheet state (Task 7) and a simulator step (Task 8).
 5. A draft of exactly 8,000 characters. Expected: it sends, and a draft of 8,001 characters does not. Pinned by the test "blocks a draft over 8,000 characters" (Task 5).
 
-## Branches and merge order
+## Branch and PR
 
-- Start after the 04c PR exists (plan `docs/superpowers/plans/2026-10-02-04c-heroui-kit.md`).
-- Branch `rohan/04b-chat-ui` from `origin/rohan/04c-heroui-kit`. PR base: `rohan/04c-heroui-kit`. Merge order: PR #9, PR #10, the 04c PR, then this PR.
-- Task 1 fixes the review findings of PR #10 on this branch. The owner's Cursor worktree has the PR #10 branch with files that are not committed. So this plan does not push to PR #10. No screen uses the mention logic before Task 8, so the order is safe.
+- Owner decision (2026-10-02): all code goes on PR #10 (branch `rohan/04b-mention-logic`). Do not open a new PR.
+- Start after plan 04c (`docs/superpowers/plans/2026-10-02-04c-heroui-kit.md`). Use its work branch `rohan/pr10-work`, and push to the PR #10 branch.
+- Task 1 fixes the review findings of PR #10. They become commits on PR #10.
 
 ## File structure
 
@@ -103,15 +103,14 @@
 | 7. The frame merges mentions with no dedupe and no limit. | `uniqueMentions(…, MAX_MENTIONS)` in `worker-frames.ts`. | "sends one item per product across the messages of a turn", "sends at most 10 items" |
 | 8. An empty id or label passes. | `validMentionItems` drops it. | "keeps a product and a category and drops a bad row, an empty id, and an empty label" |
 
-- [ ] **Step 1: Make the branch**
+- [ ] **Step 1: Check the branch**
 
 ```bash
 git fetch origin
-git switch -c rohan/04b-chat-ui origin/rohan/04c-heroui-kit
-npm ci
+git status --short --branch
 ```
 
-Expected: `npm ci` ends with no error.
+Expected: the branch is `rohan/pr10-work`. It has the plan 04c commits, and no file has changes.
 
 - [ ] **Step 2: Write the tests**
 
@@ -2028,50 +2027,49 @@ git commit -m "Use the composer, mention bubbles, product sheet, and chat keyboa
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
-### Task 9: Open the PR and hand the device checks to the owner
+### Task 9: Push to PR #10 and hand the device checks to the owner
 
 **Files:** none.
 
 **Interfaces:**
 - Consumes: Tasks 1 to 8.
-- Produces: the 04b PR with the owner checklist for R19 to R21.
+- Produces: the 04b commits on PR #10, and a PR #10 description with the owner checklist for R19 to R21.
 
-- [ ] **Step 1: Push and open the PR**
+- [ ] **Step 1: Push to PR #10 and update its description**
 
 ```bash
-git diff origin/rohan/04c-heroui-kit...HEAD | grep -inE "service_role|secret|BEGIN (RSA|EC) PRIVATE KEY|sk-[a-z0-9]" || echo "no secrets found"
-git push -u origin rohan/04b-chat-ui
-cat > /tmp/04b-pr.md <<'BODY'
-## Summary
+git fetch origin
+git diff origin/rohan/04b-mention-logic...HEAD | grep -inE "service_role|secret|BEGIN (RSA|EC) PRIVATE KEY|sk-[a-z0-9]" || echo "no secrets found"
+git push origin HEAD:rohan/04b-mention-logic
+gh pr view 10 --json body -q .body > /tmp/pr10.md
+cat >> /tmp/pr10.md <<'BODY'
 
-- Fixes the 8 review findings of PR #10.
-- Adds the composer with `@` mentions: `react-native-enriched-html` (nightly), a HeroUI pick list, a counter, and the data warning (spec 04b R1 to R8, R17, R18).
-- Shows mentions in sent messages and opens the product sheet (spec R15, R16).
-- Uses `react-native-keyboard-controller` for the chat layout (spec R9 to R12).
+## Added on 2026-10-02: 04c kit, review fixes, and 04b UI
 
-## Checks
+- 04c: HeroUI Native 1.0.10 with Uniwind 1.12.1 and Tailwind 4, the Kyaloon palette in `global.css`, and the 6 UI files on kit components. `theme.ts` is deleted.
+- Fixes for the 8 review findings of this PR.
+- 04b UI: the composer with `@` mentions (`react-native-enriched-html` nightly), a HeroUI pick list, a counter, the data warning, mentions in sent messages, the product sheet, and the `react-native-keyboard-controller` layout.
+- Plans: `docs/superpowers/plans/2026-10-02-04c-heroui-kit.md` and `docs/superpowers/plans/2026-10-02-04b-chat-input-ui.md`.
+
+### Checks
 
 - `npm run typecheck`: 0 errors.
 - `npm test`: all tests pass.
-- Simulator: AC1 to AC10, and the 8,001-character paste.
+- Simulator: the 04c R15 kit check, dark mode, Larger Text, the Accessibility Inspector, and 04b AC1 to AC10.
 
-## Owner checks on iPhones (R19 to R21)
+### Owner checks on iPhones (04b R19 to R21)
 
 - [ ] iPhone with iOS 17 and iPhone with the latest iOS: English with autocorrect, dictation, Hindi (Devanagari), Hindi (Transliteration), Japanese (Romaji), emoji, and a paste of 2,000 characters (AC11).
 - [ ] VoiceOver reads the field, the pick-list rows, and the mentions in sent messages (AC12).
 - [ ] Release build, chat with 50 messages: typing drops no frames (AC13).
 
-If the field fails R19, the fallback is `react-native-controlled-mentions` 3.1.0 (spec section 6.3).
-
-Merge this PR after the 04c PR. Spec: `docs/superpowers/specs/2026-10-02-04b-chat-text-input-v3.md`.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+If the field fails R19, the fallback is `react-native-controlled-mentions` 3.1.0 (spec 04b section 6.3).
 BODY
-gh pr create --base rohan/04c-heroui-kit --head rohan/04b-chat-ui --title "04b: chat text input with @ mentions" --body-file /tmp/04b-pr.md
+gh pr edit 10 --body-file /tmp/pr10.md
 gh pr list --state open
 ```
 
-Expected: the secret scan prints "no secrets found". If it prints lines, read each one, and stop if a line holds a key or a token. `gh pr create` prints the PR URL. Tell the owner the URL and the number of open PRs.
+Expected: the secret scan prints "no secrets found". If it prints lines, read each one, and stop if a line holds a key or a token. The push ends with no error. `gh pr edit` prints the PR #10 URL. Tell the owner the URL and the number of open PRs.
 
 - [ ] **Step 2: Give the owner the phone build command**
 
@@ -2087,18 +2085,16 @@ Expected: the app installs on the iPhone. The owner then does the 3 checks in th
 
 ## Plan decisions
 
-- **P1. The PR #10 fixes go on this branch, not on PR #10.** The owner's Cursor worktree holds the PR #10 branch with files that are not committed. No screen uses the mention logic before Task 8.
-- **P2. `scoreColor` goes away.** It held hex values that `global.css` now holds. `scoreTone` names the band, and theme classes give the color (spec 04c R8).
-- **P3. `fetchProductContext` goes away.** `RemoteProduct` uses `fetchProductSheet`, which aborts on unmount. One route has one fetch function.
-- **P4. A drag on the list uses the native iOS `keyboardDismissMode="interactive"`.** iOS blurs the field when the keyboard closes. A tap on the list calls `KeyboardController.dismiss()` (spec R11).
-- **P5. The field and the sent-message text keep one `style` block each.** An enriched-html view takes no `className`. Their colors come from `useCSSVariable`, so the code has no hex color.
-- **P6. The question card and "Start a new chat" go into the `KeyboardStickyView` with the composer.** All bottom controls then move together.
-- **P7. The search controller is our code.** `use-debounce` gives only the pause. `@tanstack/react-query` needs a provider and has no pause and no time limit.
-- **P8. The sheet state has a key of the product id and the attempt.** This prevents a flash of the last product.
-- **P9. `ChatComposer` takes `onSend(text, opts: SendMessageOpts)` and a `trailing` slot.** `SendMessageOpts` is the type that `sendMessage` takes. The composer always sends `{ mentions }`, as spec section 5 shows. The End button goes in `trailing`.
+- **P1. `scoreColor` goes away.** It held hex values that `global.css` now holds. `scoreTone` names the band, and theme classes give the color (spec 04c R8).
+- **P2. `fetchProductContext` goes away.** `RemoteProduct` uses `fetchProductSheet`, which aborts on unmount. One route has one fetch function.
+- **P3. A drag on the list uses the native iOS `keyboardDismissMode="interactive"`.** iOS blurs the field when the keyboard closes. A tap on the list calls `KeyboardController.dismiss()` (spec R11).
+- **P4. The field and the sent-message text keep one `style` block each.** An enriched-html view takes no `className`. Their colors come from `useCSSVariable`, so the code has no hex color.
+- **P5. The question card and "Start a new chat" go into the `KeyboardStickyView` with the composer.** All bottom controls then move together.
+- **P6. The search controller is our code.** `use-debounce` gives only the pause. `@tanstack/react-query` needs a provider and has no pause and no time limit.
+- **P7. The sheet state has a key of the product id and the attempt.** This prevents a flash of the last product.
+- **P8. `ChatComposer` takes `onSend(text, opts: SendMessageOpts)` and a `trailing` slot.** `SendMessageOpts` is the type that `sendMessage` takes. The composer always sends `{ mentions }`, as spec section 5 shows. The End button goes in `trailing`.
 
 ## Unresolved questions
 
-- PR #10 fixes on the 04b branch, not on PR #10: OK?
 - R11 drag: native interactive dismiss OK?
 - R19 phones (iOS 17 + latest): when?
