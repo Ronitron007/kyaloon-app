@@ -1,24 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
-import type { ScrollViewInstance } from 'react-native'
+import { useRef, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
 import { Redirect } from 'expo-router'
 import { Button, ListGroup, Spinner } from 'heroui-native'
+import {
+  KeyboardChatScrollView,
+  KeyboardController,
+  KeyboardStickyView,
+  type KeyboardChatScrollViewRef,
+} from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useCSSVariable } from 'uniwind'
-import { cssColor } from '../../lib/css-color'
 import { useAuth } from '../../lib/auth-context'
 import type { AgentStep } from '../../lib/chat/agent-steps'
 import type { ChatMessage, ToolUseContent, UserProfile } from '../../lib/chat-types'
 import { ChatMarkdown } from './ChatMarkdown'
 import { useChatContext } from './ChatProvider'
+import { ChatComposer } from './composer/ChatComposer'
+import { ProductSheet } from './ProductSheet'
 import {
   ConversationStartersCard,
   MultipleChoiceCard,
@@ -30,6 +27,10 @@ import {
   SafetyVerdictCard,
   SupplementSuggestionsCard,
 } from './ToolCards'
+import { UserMessageText } from './UserMessageText'
+
+// Spec 04b R10: the gap between the composer and the keyboard.
+const KEYBOARD_GAP = 8
 
 function toolContent(message: ChatMessage): ToolUseContent | null {
   if (message.role !== 'tool_use' || typeof message.content === 'string' || !('tool_type' in message.content)) return null
@@ -95,9 +96,8 @@ export function ChatScreen() {
     createConversation,
     endActiveChat,
   } = useChatContext()
-  const [draft, setDraft] = useState('')
-  const placeholderColor = cssColor(useCSSVariable('--color-field-placeholder'))
-  const scroller = useRef<ScrollViewInstance>(null)
+  const [sheetProductId, setSheetProductId] = useState<string | null>(null)
+  const scroller = useRef<KeyboardChatScrollViewRef>(null)
   const pinned = useRef(true)
   const messages = activeEntry.messages
   const pending = messages.find(message => {
@@ -123,29 +123,15 @@ export function ChatScreen() {
   const pendingTurnId = lastMessage?.turn_id
   const pendingSteps = pendingTurnId ? activeEntry.agentSteps[pendingTurnId] ?? [] : []
 
-  useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidShow', () => {
-      if (pinned.current) scroller.current?.scrollToEnd({ animated: true })
-    })
-    return () => sub.remove()
-  }, [])
-
   if (!loading && !user) return <Redirect href="/sign-in" />
 
-  const submit = () => {
-    const text = draft.trim()
-    if (!text || composerDisabled) return
-    setDraft('')
-    void sendMessage(text)
-  }
+  // KeyboardController.dismiss() blurs the enriched field. Keyboard.dismiss() does not (spec 04b R11).
+  const dismissKeyboard = () => { void KeyboardController.dismiss() }
+  // The composer moves up by the keyboard height less this value, so the gap above the keyboard is KEYBOARD_GAP.
+  const keyboardOffset = insets.bottom - KEYBOARD_GAP
 
   return (
-    <KeyboardAvoidingView
-      className="flex-1 bg-background"
-      style={{ paddingTop: insets.top }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={insets.top}
-    >
+    <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
       <View className="flex-row items-center justify-between px-4 py-3">
         <Text className="text-[22px] font-semibold text-accent">Kyaloon</Text>
         <View className="flex-row gap-1">
@@ -184,10 +170,13 @@ export function ChatScreen() {
           <Spinner />
         </View>
       ) : (
-        <ScrollView
+        <KeyboardChatScrollView
           ref={scroller}
           className="flex-1"
           contentContainerClassName="p-4 pb-6 grow"
+          offset={keyboardOffset}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
           onScroll={event => {
             const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent
             pinned.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 80
@@ -197,105 +186,104 @@ export function ChatScreen() {
             if (pinned.current) scroller.current?.scrollToEnd({ animated: true })
           }}
         >
-          {activeEntry.loadError ? (
-            <Text className="text-danger">
-              {activeEntry.loadError === 'forbidden' ? 'You don’t have access to this conversation.' : 'This conversation could not be found.'}
-            </Text>
-          ) : null}
-          {messages.length === 0 && !activeEntry.isStreaming && !activeEntry.loadError ? (
-            <View className="flex-1 justify-center py-12">
-              <Text className="text-[28px] text-foreground">What can we help with?</Text>
-            </View>
-          ) : null}
-          {messages.map((message, index) => {
-            if (message.role === 'user' && typeof message.content === 'string') {
+          <Pressable accessible={false} className="grow" onPress={dismissKeyboard}>
+            {activeEntry.loadError ? (
+              <Text className="text-danger">
+                {activeEntry.loadError === 'forbidden' ? 'You don’t have access to this conversation.' : 'This conversation could not be found.'}
+              </Text>
+            ) : null}
+            {messages.length === 0 && !activeEntry.isStreaming && !activeEntry.loadError ? (
+              <View className="flex-1 justify-center py-12">
+                <Text className="text-[28px] text-foreground">What can we help with?</Text>
+              </View>
+            ) : null}
+            {messages.map((message, index) => {
+              if (message.role === 'user' && typeof message.content === 'string') {
+                return (
+                  <View key={message.id ?? index} className="self-end max-w-[82%] mb-3 bg-surface rounded-2xl p-3 border border-border">
+                    <UserMessageText text={message.content} mentions={message.mentions} onOpenProduct={setSheetProductId} />
+                    {message.status === 'error' ? <Text className="text-danger mt-1">Failed to send</Text> : null}
+                  </View>
+                )
+              }
+              if (message.role === 'user') return null
+              const group = [message]
+              let cursor = index + 1
+              while (cursor < messages.length && messages[cursor].role !== 'user' && messages[cursor].turn_id === message.turn_id) {
+                group.push(messages[cursor])
+                cursor++
+              }
+              if (index > 0 && messages[index - 1].role !== 'user' && messages[index - 1].turn_id === message.turn_id) return null
+              const steps = stepsFrom(group)
+              const liveSteps = message.turn_id ? activeEntry.agentSteps[message.turn_id] ?? [] : []
+              const shownSteps = steps.length > 0 ? steps : liveSteps
               return (
-                <View key={message.id ?? index} className="self-end max-w-[82%] mb-3 bg-surface rounded-2xl p-3 border border-border">
-                  <Text className="text-foreground">{message.content}</Text>
-                  {message.status === 'error' ? <Text className="text-danger mt-1">Failed to send</Text> : null}
+                <View key={message.id ?? index} className="mb-4 gap-1.5">
+                  <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
+                  {shownSteps.length > 0 ? (
+                    <View className="gap-0.5">
+                      {shownSteps.map(step => (
+                        <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
+                      ))}
+                    </View>
+                  ) : null}
+                  {group.map((part, partIndex) => {
+                    if (typeof part.content === 'string' && part.role === 'assistant') {
+                      if (part.kind === 'reasoning') return null
+                      return <ChatMarkdown key={part.id ?? partIndex} content={part.content} />
+                    }
+                    return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={text => { void sendMessage(text) }} />
+                  })}
                 </View>
               )
-            }
-            if (message.role === 'user') return null
-            const group = [message]
-            let cursor = index + 1
-            while (cursor < messages.length && messages[cursor].role !== 'user' && messages[cursor].turn_id === message.turn_id) {
-              group.push(messages[cursor])
-              cursor++
-            }
-            if (index > 0 && messages[index - 1].role !== 'user' && messages[index - 1].turn_id === message.turn_id) return null
-            const steps = stepsFrom(group)
-            const liveSteps = message.turn_id ? activeEntry.agentSteps[message.turn_id] ?? [] : []
-            const shownSteps = steps.length > 0 ? steps : liveSteps
-            return (
-              <View key={message.id ?? index} className="mb-4 gap-1.5">
+            })}
+            {awaitingResponse ? (
+              <View className="mb-4 gap-1.5">
                 <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
-                {shownSteps.length > 0 ? (
-                  <View className="gap-0.5">
-                    {shownSteps.map(step => (
-                      <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
-                    ))}
-                  </View>
-                ) : null}
-                {group.map((part, partIndex) => {
-                  if (typeof part.content === 'string' && part.role === 'assistant') {
-                    if (part.kind === 'reasoning') return null
-                    return <ChatMarkdown key={part.id ?? partIndex} content={part.content} />
-                  }
-                  return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={text => { void sendMessage(text) }} />
-                })}
+                {pendingSteps.map(step => (
+                  <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
+                ))}
+                {pendingSteps.length === 0 ? <Text className="text-field-placeholder">Thinking…</Text> : <Spinner />}
               </View>
-            )
-          })}
-          {awaitingResponse ? (
-            <View className="mb-4 gap-1.5">
-              <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
-              {pendingSteps.map(step => (
-                <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
-              ))}
-              {pendingSteps.length === 0 ? <Text className="text-field-placeholder">Thinking…</Text> : <Spinner />}
+            ) : null}
+            {lastUserFailed ? (
+              <Text className="text-danger">Couldn't reach the advisor. Check your connection and try again.</Text>
+            ) : null}
+          </Pressable>
+        </KeyboardChatScrollView>
+      )}
+
+      <KeyboardStickyView offset={{ closed: 0, opened: keyboardOffset }}>
+        <View style={{ paddingBottom: insets.bottom }}>
+          {pendingContent && pendingContent.tool_type === 'multiple_choice_questions' ? (
+            <View className="px-4">
+              <MultipleChoiceCard
+                content={pendingContent}
+                onSubmit={answers => { void submitMcqAnswers(pendingContent.tool_use_id, answers) }}
+              />
             </View>
           ) : null}
-          {lastUserFailed ? (
-            <Text className="text-danger">Couldn't reach the advisor. Check your connection and try again.</Text>
-          ) : null}
-        </ScrollView>
-      )}
 
-      {pendingContent && pendingContent.tool_type === 'multiple_choice_questions' ? (
-        <View className="px-4">
-          <MultipleChoiceCard
-            content={pendingContent}
-            onSubmit={answers => { void submitMcqAnswers(pendingContent.tool_use_id, answers) }}
-          />
-        </View>
-      ) : null}
-
-      {activeEntry.chatEnded ? (
-        <Button variant="ghost" className="m-4" onPress={createConversation}>
-          <Button.Label>Start a new chat</Button.Label>
-        </Button>
-      ) : (
-        <View className="flex-row gap-2 p-3 items-end" style={{ paddingBottom: insets.bottom + 12 }}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            editable={!composerDisabled}
-            multiline
-            placeholder="Ask anything"
-            placeholderTextColor={placeholderColor}
-            className="flex-1 min-h-11 max-h-[120px] border border-border rounded-2xl px-3.5 py-2.5 bg-surface text-foreground"
-          />
-          <Button onPress={submit} isDisabled={composerDisabled || draft.trim().length === 0}>
-            <Button.Label>Send</Button.Label>
-          </Button>
-          {messages.length > 0 && !activeEntry.isStreaming ? (
-            <Button variant="ghost" size="sm" onPress={endActiveChat}>
-              <Button.Label>End</Button.Label>
+          {activeEntry.chatEnded ? (
+            <Button variant="ghost" className="m-4" onPress={createConversation}>
+              <Button.Label>Start a new chat</Button.Label>
             </Button>
-          ) : null}
+          ) : (
+            <ChatComposer
+              disabled={composerDisabled}
+              placeholder="Ask anything"
+              onSend={(text, opts) => { void sendMessage(text, opts) }}
+              trailing={messages.length > 0 && !activeEntry.isStreaming ? (
+                <Button variant="ghost" size="sm" onPress={endActiveChat}>
+                  <Button.Label>End</Button.Label>
+                </Button>
+              ) : null}
+            />
+          )}
         </View>
-      )}
-    </KeyboardAvoidingView>
+      </KeyboardStickyView>
+
+      <ProductSheet productId={sheetProductId} onClose={() => setSheetProductId(null)} />
+    </View>
   )
 }
