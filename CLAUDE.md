@@ -23,6 +23,7 @@
 - Auth: Supabase project `jcwjehiiilfougysswis` (Apple and Google). Sessions stay in the Keychain (`src/lib/secure-store-adapter.ts`).
 - Chat: a WebSocket to RealDose Fastify (`/api/chat/ws`). Fastify checks the token and forwards the socket to the kyaloonAI Worker.
 - Tests: vitest, node environment, files `src/**/*.test.ts`.
+- UI kit (owner decision, 2026-10-02): HeroUI Native with Uniwind (Tailwind 4). Do not add a second component kit. Spec: `docs/superpowers/specs/2026-10-02-04c-component-library-v2.md`.
 
 ## Commands
 
@@ -75,6 +76,7 @@
 - When you rename a type, a route, or a schema, update every consumer before you commit. Search the whole repo first.
 - Confirm the scope before you start: exploration, or a full build. Do not build a full feature unless the task says so.
 - Treat all data from the owner as important, unless the owner says otherwise.
+- React Native only (owner, 2026-10-02). Do not port web (React DOM) code into the app, and do not run web code in a web view. From RealDose web, copy only values, such as colors and API routes.
 
 ## Git
 

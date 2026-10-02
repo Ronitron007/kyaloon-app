@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import layout from '../app/_layout.tsx?raw'
+import callback from '../app/auth/callback.tsx?raw'
+import signIn from '../app/sign-in.tsx?raw'
+import chatMarkdown from './components/chat/ChatMarkdown.tsx?raw'
+import chatScreen from './components/chat/ChatScreen.tsx?raw'
+import chatComposer from './components/chat/composer/ChatComposer.tsx?raw'
+import mentionPickList from './components/chat/composer/MentionPickList.tsx?raw'
+import productSheet from './components/chat/ProductSheet.tsx?raw'
+import toolCards from './components/chat/ToolCards.tsx?raw'
+import userMessageText from './components/chat/UserMessageText.tsx?raw'
+
+/**
+ * Spec 04c R11 and R12: these files use kit components and theme classes only.
+ * styles = how many style={{ … }} blocks the file may keep. Each one holds a safe-area inset or flex: 1,
+ * or styles an enriched-html view, which takes no className. Colors in a style come from CSS variables.
+ */
+const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
+  { file: 'app/_layout.tsx', source: layout, styles: 1 },
+  { file: 'app/sign-in.tsx', source: signIn, styles: 0 },
+  { file: 'app/auth/callback.tsx', source: callback, styles: 0 },
+  { file: 'src/components/chat/ChatScreen.tsx', source: chatScreen, styles: 2 },
+  { file: 'src/components/chat/ToolCards.tsx', source: toolCards, styles: 0 },
+  { file: 'src/components/chat/ChatMarkdown.tsx', source: chatMarkdown, styles: 0 },
+  { file: 'src/components/chat/composer/ChatComposer.tsx', source: chatComposer, styles: 1 },
+  { file: 'src/components/chat/composer/MentionPickList.tsx', source: mentionPickList, styles: 0 },
+  { file: 'src/components/chat/UserMessageText.tsx', source: userMessageText, styles: 1 },
+  { file: 'src/components/chat/ProductSheet.tsx', source: productSheet, styles: 0 },
+]
+
+describe('04c UI guard', () => {
+  for (const { file, source, styles } of MIGRATED) {
+    it(`${file} uses kit components and theme classes`, () => {
+      expect(source).not.toMatch(/\/theme['"]/)
+      expect(source).not.toMatch(/\bcolors\./)
+      expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+      expect(source).not.toMatch(/\bActivityIndicator\b/)
+      // Spec 04c R18: gesture-handler 3 has no TextInput, so this component fails when it renders.
+      expect(source).not.toMatch(/\bBottomSheetTextInput\b/)
+      expect(source.match(/style=\{\{/g)?.length ?? 0).toBe(styles)
+    })
+  }
+})

@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
-import { Text, View, type TextStyle } from 'react-native'
+import { Text, View } from 'react-native'
+import { Button } from 'heroui-native'
 import { useChatContext } from './ChatProvider'
-import { colors } from './theme'
 
 type InlineKind = 'bold' | 'italic' | 'code' | 'footnote'
 
-function parseInline(text: string, base: TextStyle): ReactNode[] {
-  const parts: React.ReactNode[] = []
+// Nested Text inherits the parent font and color, so each inline part sets only what it changes.
+function parseInline(text: string): ReactNode[] {
+  const parts: ReactNode[] = []
   let remaining = text
   let key = 0
 
@@ -34,10 +35,10 @@ function parseInline(text: string, base: TextStyle): ReactNode[] {
     }
     const earliest = candidates[0]
     if (earliest.index > 0) parts.push(remaining.slice(0, earliest.index))
-    if (earliest.type === 'bold') parts.push(<Text key={key++} style={[base, { fontWeight: '600' }]}>{earliest.inner}</Text>)
-    else if (earliest.type === 'italic') parts.push(<Text key={key++} style={[base, { fontStyle: 'italic', color: colors.muted }]}>{earliest.inner}</Text>)
-    else if (earliest.type === 'code') parts.push(<Text key={key++} style={[base, { fontFamily: 'monospace', backgroundColor: '#F4F0E5', fontSize: 13 }]}>{earliest.inner}</Text>)
-    else parts.push(<Text key={key++} style={{ color: colors.danger, fontSize: 10, fontWeight: '700' }}>{earliest.inner}</Text>)
+    if (earliest.type === 'bold') parts.push(<Text key={key++} className="font-semibold">{earliest.inner}</Text>)
+    else if (earliest.type === 'italic') parts.push(<Text key={key++} className="italic text-muted">{earliest.inner}</Text>)
+    else if (earliest.type === 'code') parts.push(<Text key={key++} className="font-mono bg-code text-[13px]">{earliest.inner}</Text>)
+    else parts.push(<Text key={key++} className="text-danger text-[10px] font-bold">{earliest.inner}</Text>)
     remaining = remaining.slice(earliest.index + earliest.length)
   }
   return parts
@@ -164,15 +165,23 @@ function tokenize(content: string): Block[] {
   return blocks
 }
 
-const bodyStyle: TextStyle = { fontSize: 16, lineHeight: 24, color: colors.ink }
+const BODY = 'text-base leading-6 text-foreground'
+
+const HEADING: Record<1 | 2 | 3, string> = {
+  1: 'mt-1 mb-1.5 text-[26px] font-medium text-foreground',
+  2: 'mt-3.5 mb-1.5 text-xs font-bold tracking-[1.4px] uppercase text-accent',
+  3: 'mt-3.5 mb-1.5 text-[15px] font-bold text-foreground',
+}
 
 function Card({ label, body, action }: { label: string; body: string; action?: { title: string; onPress: () => void } }) {
   return (
-    <View style={{ marginVertical: 8, padding: 14, borderRadius: 10, backgroundColor: colors.cream, borderWidth: 1, borderColor: colors.line, gap: 8 }}>
-      <Text style={{ fontSize: 10, letterSpacing: 1.2, textTransform: 'uppercase', color: colors.faint }}>{label}</Text>
-      <Text style={{ fontSize: 15, lineHeight: 22, color: colors.muted }}>{body}</Text>
+    <View className="my-2 p-3.5 rounded-[10px] bg-background border border-border gap-2">
+      <Text className="text-[10px] tracking-[1.2px] uppercase text-field-placeholder">{label}</Text>
+      <Text className="text-[15px] leading-[22px] text-muted">{body}</Text>
       {action ? (
-        <Text onPress={action.onPress} style={{ color: colors.brand, fontWeight: '700', marginTop: 4 }}>{action.title}</Text>
+        <Button variant="ghost" size="sm" className="self-start" onPress={action.onPress}>
+          <Button.Label>{action.title}</Button.Label>
+        </Button>
       ) : null}
     </View>
   )
@@ -190,16 +199,8 @@ export function ChatMarkdown({ content }: { content: string }) {
           if (block.level === 2) lastH2 = block.text
           const sources = block.level === 2 && /^sources?\b/i.test(block.text)
           return (
-            <Text key={index} style={{
-              marginTop: block.level === 1 ? 4 : 14,
-              marginBottom: 6,
-              color: sources ? colors.faint : block.level === 1 ? colors.ink : colors.brand,
-              fontSize: block.level === 1 ? 26 : block.level === 3 ? 15 : 12,
-              fontWeight: block.level === 1 ? '500' : '700',
-              letterSpacing: block.level === 2 ? 1.4 : 0,
-              textTransform: block.level === 2 ? 'uppercase' : 'none',
-            }}>
-              {parseInline(block.text, bodyStyle)}
+            <Text key={index} className={sources ? `${HEADING[2]} text-field-placeholder` : HEADING[block.level]}>
+              {parseInline(block.text)}
             </Text>
           )
         }
@@ -222,24 +223,24 @@ export function ChatMarkdown({ content }: { content: string }) {
             )
           }
           if (block.name === 'no_data') return <Card key={index} label={block.attrs.target || 'No data yet'} body={block.body} />
-          return <Text key={index} style={[bodyStyle, { fontStyle: 'italic', color: colors.muted, marginVertical: 6 }]}>{block.body}</Text>
+          return <Text key={index} className={`${BODY} italic text-muted my-1.5`}>{block.body}</Text>
         }
         if (block.type === 'list') {
           const sources = block.ordered && lastH2 !== null && /^sources?\b/i.test(lastH2)
           return (
-            <View key={index} style={{ marginVertical: 6, gap: 4, borderLeftWidth: block.ordered ? 0 : 2, borderLeftColor: colors.line, paddingLeft: block.ordered ? 0 : 12 }}>
+            <View key={index} className={block.ordered ? 'my-1.5 gap-1' : 'my-1.5 gap-1 border-l-2 border-border pl-3'}>
               {block.items.map((item, itemIndex) => (
-                <Text key={itemIndex} style={[bodyStyle, sources ? { fontSize: 12, color: colors.muted } : null]}>
+                <Text key={itemIndex} className={sources ? `${BODY} text-xs text-muted` : BODY}>
                   {block.ordered ? `${itemIndex + 1}. ` : '→ '}
-                  {parseInline(item, bodyStyle)}
+                  {parseInline(item)}
                 </Text>
               ))}
             </View>
           )
         }
         return (
-          <Text key={index} style={[bodyStyle, { marginBottom: 10 }]}>
-            {parseInline(block.text, bodyStyle)}
+          <Text key={index} className={`${BODY} mb-2.5`}>
+            {parseInline(block.text)}
           </Text>
         )
       })}

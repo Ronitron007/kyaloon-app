@@ -234,6 +234,7 @@ export interface ChatProductContext {
   product_name: string
   brand: string
   final_score: number | null
+  rubric_version: string | null
   safety_status: string | null
   quality_verification_status: string | null
   category_slug: string

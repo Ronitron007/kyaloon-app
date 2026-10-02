@@ -1,0 +1,72 @@
+@import 'tailwindcss';
+@import 'uniwind';
+@import 'heroui-native/styles';
+
+@source './node_modules/heroui-native/lib';
+
+/* Kyaloon palette, spec 04c table 5.1. The app palette is the source. RealDose web fills the gaps. */
+@layer theme {
+  :root {
+    @variant light {
+      --background: #F6F3EA;
+      --foreground: #1C1C1A;
+      --surface: #FFFFFF;
+      --surface-foreground: #1C1C1A;
+      --overlay: #FFFFFF;
+      --overlay-foreground: #1C1C1A;
+      --default: #F3F4F6;
+      --default-foreground: #1C1C1A;
+      --muted: #4A4A48;
+      --field-placeholder: #8B8B85;
+      --accent: #1B4332;
+      --accent-foreground: #FFFFFF;
+      --success: #769B37;
+      --success-foreground: #FFFFFF;
+      --warning: #8A5A12;
+      --warning-foreground: #FFFFFF;
+      --danger: #9B2C2C;
+      --danger-foreground: #FFFFFF;
+      --border: #E5E1D6;
+      --separator: #E5E1D6;
+      --radius: 0.75rem;
+    }
+    /* Same values: the app is light only (spec 04c R9), and Uniwind needs the same variables in each theme. */
+    @variant dark {
+      --background: #F6F3EA;
+      --foreground: #1C1C1A;
+      --surface: #FFFFFF;
+      --surface-foreground: #1C1C1A;
+      --overlay: #FFFFFF;
+      --overlay-foreground: #1C1C1A;
+      --default: #F3F4F6;
+      --default-foreground: #1C1C1A;
+      --muted: #4A4A48;
+      --field-placeholder: #8B8B85;
+      --accent: #1B4332;
+      --accent-foreground: #FFFFFF;
+      --success: #769B37;
+      --success-foreground: #FFFFFF;
+      --warning: #8A5A12;
+      --warning-foreground: #FFFFFF;
+      --danger: #9B2C2C;
+      --danger-foreground: #FFFFFF;
+      --border: #E5E1D6;
+      --separator: #E5E1D6;
+      --radius: 0.75rem;
+    }
+  }
+}
+
+/* Kyaloon colors that HeroUI Native does not define (spec 04c R8, spec 04b R3). */
+@theme {
+  --color-score-green: #769B37;
+  --color-score-gold: #d4a843;
+  --color-score-orange: #EA7A0D;
+  --color-score-red: #B42625;
+  --color-score-green-ink: #5B772A;
+  --color-score-gold-ink: #88681F;
+  --color-score-orange-ink: #A95809;
+  --color-score-red-ink: #B42625;
+  --color-mention: #D8F3DC;
+  --color-code: #F4F0E5;
+}

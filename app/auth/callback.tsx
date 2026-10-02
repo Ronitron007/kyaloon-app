@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { ActivityIndicator, View } from 'react-native'
+import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
+import { Spinner } from 'heroui-native'
 import { supabase, supabaseConfigured } from '../../src/lib/supabase'
-import { colors } from '../../src/components/chat/theme'
 
 export default function AuthCallback() {
   const params = useLocalSearchParams<{ code?: string; error_description?: string }>()
@@ -22,8 +22,8 @@ export default function AuthCallback() {
   }, [params.code])
 
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cream }}>
-      <ActivityIndicator color={colors.brand} />
+    <View className="flex-1 items-center justify-center bg-background">
+      <Spinner />
     </View>
   )
 }
