@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-02-04b-chat-text-input-v3.md` (Notion: Spec v3 · 04b Chat text input).
 
+> **Status (2026-10-02):** not started. Start at Task 1, after plan 04c Task 7.
+
 ## Look before you build
 
 - The spec survey (spec section 2) chose the packages. The owner chose `react-native-enriched-html` and its nightly build on 2026-10-02. The fallback is `react-native-controlled-mentions` 3.1.0 (spec R19).
@@ -48,8 +50,8 @@
 
 ## Branch and PR
 
-- Owner decision (2026-10-02): all code goes on PR #10 (branch `rohan/04b-mention-logic`). Do not open a new PR.
-- Start after plan 04c (`docs/superpowers/plans/2026-10-02-04c-heroui-kit.md`). Use its work branch `rohan/pr10-work`, and push to the PR #10 branch.
+- Owner decision (2026-10-02): all work goes on PR #10 (branch `rohan/04b-mention-logic`): the specs, the plans, and the code. Do not open a new PR.
+- Start after plan 04c (`docs/superpowers/plans/2026-10-02-04c-heroui-kit.md`). Work on a local branch from `origin/rohan/04b-mention-logic`, and push to that branch.
 - Task 1 fixes the review findings of PR #10. They become commits on PR #10.
 
 ## File structure
@@ -110,7 +112,7 @@ git fetch origin
 git status --short --branch
 ```
 
-Expected: the branch is `rohan/pr10-work`. It has the plan 04c commits, and no file has changes.
+Expected: the local branch starts from `origin/rohan/04b-mention-logic`. It has the plan 04c commit, and no file has changes.
 
 - [ ] **Step 2: Write the tests**
 
