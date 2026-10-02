@@ -153,7 +153,6 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
     const decodedForMessage: ChatMessage[] = []
     let steps: AgentStep[] = []
     const storedMentions = msg.role === 'user' ? mentionItemsFromBlocks(msg.content) : []
-    let mentionsAttached = false
     const pairedErrorIds = collectErrorToolResults(msg.content, historyMessages[msgIndex + 1]?.content)
 
     for (const block of msg.content) {
@@ -178,10 +177,9 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
           status: 'sent',
           created_at: new Date().toISOString(),
         }
-        if (storedMentions.length > 0 && !mentionsAttached) {
-          row.mentions = storedMentions
-          mentionsAttached = true
-        }
+        const rowText = block.text
+        const own = storedMentions.filter(mention => rowText.includes(`@${mention.label}`))
+        if (own.length > 0) row.mentions = own
         decodedForMessage.push(row)
         continue
       }

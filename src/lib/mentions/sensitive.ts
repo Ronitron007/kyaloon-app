@@ -141,7 +141,7 @@ function hasCode(text: string): boolean {
   for (const match of text.matchAll(KEYWORD)) {
     const word = match[0].toLowerCase()
     const after = text.slice((match.index ?? 0) + match[0].length)
-    if (word === 'pin' && /^\s+code\b/i.test(after)) continue
+    if (word === 'pin' && /^[\s-]*code\b/i.test(after)) continue
     CODE_DIGITS.lastIndex = 0
     for (const digits of after.matchAll(CODE_DIGITS)) {
       if ((digits.index ?? 0) >= 20) break

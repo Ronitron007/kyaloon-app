@@ -38,4 +38,42 @@ describe('mention items in history', () => {
     })
     expect(decoded.messages[0]?.mentions).toBeUndefined()
   })
+
+  it('gives each text row the mentions that its own text names', () => {
+    const decoded = decodeChatHistory({
+      version: 3,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Is @Whey good?' },
+          { type: 'text', text: 'And @Creatine?' },
+          {
+            type: 'mentions',
+            v: 1,
+            items: [
+              { id: 'p1', type: 'product', label: 'Whey' },
+              { id: 'creatine', type: 'category', label: 'Creatine' },
+            ],
+          },
+        ],
+      }],
+    })
+    expect(decoded.messages[0]?.mentions).toEqual([{ id: 'p1', type: 'product', label: 'Whey' }])
+    expect(decoded.messages[1]?.mentions).toEqual([{ id: 'creatine', type: 'category', label: 'Creatine' }])
+  })
+
+  it('gives no row a mention whose label no text names', () => {
+    const decoded = decodeChatHistory({
+      version: 3,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Is @Whe good?' },
+          { type: 'mentions', v: 1, items: [{ id: 'p1', type: 'product', label: 'Whey' }] },
+        ],
+      }],
+    })
+    expect(decoded.messages[0]?.content).toBe('Is @Whe good?')
+    expect(decoded.messages[0]?.mentions).toBeUndefined()
+  })
 })

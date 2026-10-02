@@ -1,5 +1,6 @@
 import type { ChatMessage, MentionData, ToolUseContent } from '../../chat-types'
-import { validMentionItems } from '../../mentions/items'
+import { uniqueMentions, validMentionItems } from '../../mentions/items'
+import { MAX_MENTIONS } from '../../mentions/rules'
 import { isRenderTool } from '../history-decode'
 import type { ChatStreamEvent } from './events'
 
@@ -71,10 +72,10 @@ export function buildWorkerTurnFrame(params: {
     if (message.role !== 'user' || typeof message.content !== 'string') return []
     return [{ type: 'text' as const, text: message.content }]
   })
-  const items = params.messages.flatMap(message => {
+  const items = uniqueMentions(params.messages.flatMap(message => {
     if (message.role !== 'user') return []
     return validMentionItems(message.mentions)
-  })
+  }), MAX_MENTIONS)
 
   return {
     type: 'user_msg',

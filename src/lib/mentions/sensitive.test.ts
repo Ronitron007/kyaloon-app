@@ -39,6 +39,8 @@ describe('findSensitive', () => {
     expect(findSensitive('otp 482913')).toEqual(['code'])
     expect(findSensitive('The OTP is 482913')).toEqual(['code'])
     expect(findSensitive('Deliver to pin code 560001')).toEqual([])
+    expect(findSensitive('Deliver to pin-code 560001')).toEqual([])
+    expect(findSensitive('PIN code: 560001')).toEqual([])
     expect(findSensitive('my card is 4111 1111 1111 1111')).toEqual(['card'])
     expect(findSensitive('one time password 123456')).toEqual(['code'])
     expect(findSensitive('one-time password 123456')).toEqual([])

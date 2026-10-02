@@ -44,13 +44,13 @@ describe('mentionsFromHtml', () => {
   })
 
   it('leaves an empty label as plain text', () => {
-    expect(htmlForMentions('hi @ there', [{ id: 'p1', type: 'product', label: '' }])).toBe('hi @ there')
+    expect(htmlForMentions('hi @ there', [{ id: 'p1', type: 'product', label: '' }])).toBe('<html>\n<p>hi @ there</p>\n</html>')
   })
 
   it('does not mark an @label that sits inside a word', () => {
     const mentions = [{ id: 'p1', type: 'product' as const, label: 'Whey' }]
     const html = htmlForMentions('a@Wheyprotein @Whey', mentions)
-    expect(html.startsWith('a@Wheyprotein ')).toBe(true)
+    expect(html.startsWith('<html>\n<p>a@Wheyprotein ')).toBe(true)
     expect(mentionsFromHtml(html)).toEqual(mentions)
   })
 
@@ -78,5 +78,46 @@ describe('mentionsFromHtml', () => {
     const label = 'A'.repeat(300)
     const html = `<mention text="@${label}" data-id="p8" data-type="product"></mention>`
     expect(mentionsFromHtml(html)).toEqual([{ id: 'p8', type: 'product', label }])
+  })
+
+  it('keeps one item per product when a product is mentioned twice', () => {
+    const tag = '<mention text="@Whey" indicator="@" data-id="p2" data-type="product">@Whey</mention>'
+    expect(mentionsFromHtml(`<html><p>${tag} or ${tag}</p></html>`)).toEqual([
+      { id: 'p2', type: 'product', label: 'Whey' },
+    ])
+  })
+})
+
+describe('htmlForMentions', () => {
+  const whey = { id: 'p2', type: 'product' as const, label: 'Whey' }
+  const creatine = { id: 'creatine', type: 'category' as const, label: 'Creatine' }
+
+  it('puts each line in <p> and an empty line in <br>', () => {
+    expect(htmlForMentions('Is @Whey good?\n\nAlso @Creatine', [whey, creatine])).toBe([
+      '<html>',
+      '<p>Is <mention text="@Whey" indicator="@" data-id="p2" data-type="product">@Whey</mention> good?</p>',
+      '<br>',
+      '<p>Also <mention text="@Creatine" indicator="@" data-id="creatine" data-type="category">@Creatine</mention></p>',
+      '</html>',
+    ].join('\n'))
+  })
+
+  it('returns one empty paragraph for empty text', () => {
+    expect(htmlForMentions('', [])).toBe('<html>\n<p></p>\n</html>')
+  })
+
+  it('marks a mention right after punctuation', () => {
+    expect(htmlForMentions('(@Whey)', [whey])).toContain('(<mention text="@Whey"')
+  })
+
+  it('escapes text outside the mentions', () => {
+    expect(htmlForMentions('a < b & @Whey', [whey])).toContain('<p>a &lt; b &amp; <mention')
+  })
+
+  it('reads back a label with quotes and an ampersand', () => {
+    const item = { id: 'p9', type: 'product' as const, label: 'Optimum "Gold" & Whey' }
+    const html = htmlForMentions(`Is @${item.label} good?`, [item])
+    expect(html).toContain('text="@Optimum &quot;Gold&quot; &amp; Whey"')
+    expect(mentionsFromHtml(html)).toEqual([item])
   })
 })

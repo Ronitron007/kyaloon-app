@@ -1,5 +1,5 @@
 import type { MentionData } from '../chat-types'
-import { validMentionItems } from './items'
+import { uniqueMentions, validMentionItems } from './items'
 
 const MENTION_TAG = /<mention\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi
 const ATTR = /([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
@@ -49,7 +49,7 @@ export function mentionsFromHtml(html: string): MentionData[] {
     const label = text.startsWith('@') ? text.slice(1) : text
     raw.push({ id, type, label })
   }
-  return validMentionItems(raw)
+  return uniqueMentions(validMentionItems(raw))
 }
 
 function escapeText(value: string): string {
@@ -70,12 +70,18 @@ function isWordChar(char: string | undefined): boolean {
 function findBounded(text: string, token: string, from: number): number {
   let index = text.indexOf(token, from)
   while (index >= 0) {
-    const before = index === 0 || /\s/.test(text[index - 1] ?? '')
+    const before = !isWordChar(text[index - 1])
     const after = index + token.length
     if (before && !isWordChar(text[after])) return index
     index = text.indexOf(token, index + 1)
   }
   return -1
+}
+
+function paragraphs(inline: string): string {
+  if (inline.length === 0) return '<html>\n<p></p>\n</html>'
+  const lines = inline.split('\n').map(line => (line.length > 0 ? `<p>${line}</p>` : '<br>'))
+  return `<html>\n${lines.join('\n')}\n</html>`
 }
 
 function mentionTag(mention: MentionData): string {
@@ -99,5 +105,5 @@ export function htmlForMentions(text: string, mentions: MentionData[]): string {
     cursor = at + mention.label.length + 1
   }
   html += escapeText(text.slice(cursor))
-  return html
+  return paragraphs(html)
 }
