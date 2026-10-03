@@ -119,12 +119,13 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
         tool_use_id: b.id,
         component: b.name,
         input: isRecord(b.input) ? b.input : {},
+        ...seqOf(f),
       }
     }
   }
 
   if (f.type === 'tool_use_start' && typeof f.tool_use_id === 'string' && typeof f.name === 'string') {
-    return { type: 'render_start', tool_use_id: f.tool_use_id, component: f.name }
+    return { type: 'render_start', tool_use_id: f.tool_use_id, component: f.name, ...seqOf(f) }
   }
 
   if (f.type === 'tool_use') {
@@ -137,6 +138,7 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
         tool_use_id: b.id,
         component: b.name,
         input: isRecord(b.input) ? b.input : {},
+        ...seqOf(f),
       }
     }
   }
@@ -178,6 +180,7 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
         name: f.name,
         label: f.label,
         status: f.status,
+        ...seqOf(f),
       }
     }
 
@@ -197,6 +200,7 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
       name: b.name,
       label: b.label,
       status: b.status,
+      ...seqOf(f),
     }
   }
 
@@ -224,6 +228,10 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function seqOf(frame: Record<string, unknown>): { seq?: number } {
+  return typeof frame.seq === 'number' ? { seq: frame.seq } : {}
 }
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {

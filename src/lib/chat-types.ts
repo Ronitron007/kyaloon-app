@@ -187,6 +187,8 @@ export interface ChatMessage {
   status?: 'sending' | 'sent' | 'error'
   created_at?: string
   turn_id?: string
+  /** Seq of the stored row that holds this message. A local message has none until the server echoes it. */
+  seq?: number
   kind?: 'text' | 'reasoning'
   /** Seqs of deltas that built this bubble. Used to replace it from block_end. */
   sourceSeqs?: number[]
@@ -194,8 +196,15 @@ export interface ChatMessage {
   finalized?: boolean
 }
 
+/** A turn that the user can send again with the same turn id (spec 1 section 9). */
+export interface RetryTurn {
+  turnId: string
+  messages: ChatMessage[]
+}
+
 export interface ChatHistoryResponse {
   version: number
+  resume_seq?: number
   messages: Array<{
     role: 'user' | 'assistant'
     content: Array<Record<string, unknown>>
@@ -225,8 +234,11 @@ export interface ChatEntry {
   reasoningTimings: Record<string, ReasoningTiming[]>
   isStreaming: boolean
   pendingToolUseId: string | null
+  retryTurn: RetryTurn | null
+  /** The entry can miss server rows, so the app loads the history again before the next send (spec 1 section 8). */
+  needsReload: boolean
   chatEnded: boolean
-  loadError: 'not_found' | 'forbidden' | null
+  loadError: 'not_found' | 'forbidden' | 'unavailable' | null
 }
 
 export interface ChatProductContext {

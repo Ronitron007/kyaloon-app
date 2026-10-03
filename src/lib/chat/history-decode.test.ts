@@ -77,3 +77,39 @@ describe('mention items in history', () => {
     expect(decoded.messages[0]?.mentions).toBeUndefined()
   })
 })
+
+describe('stable cursor and row seqs', () => {
+  it('uses resume_seq as the resume cursor and keeps version', () => {
+    const decoded = decodeChatHistory({ version: 9, resume_seq: 5, messages: [] })
+    expect({ version: decoded.version, resumeSeq: decoded.resumeSeq }).toEqual({ version: 9, resumeSeq: 5 })
+  })
+
+  it('falls back to version when resume_seq is absent or not valid', () => {
+    expect(decodeChatHistory({ version: 9, messages: [] }).resumeSeq).toBe(9)
+    expect(decodeChatHistory({ version: 9, resume_seq: -1, messages: [] }).resumeSeq).toBe(9)
+  })
+
+  it('tags each decoded message with the seq of its row', () => {
+    const decoded = decodeChatHistory({
+      version: 2,
+      messages: [
+        { role: 'user', seq: 1, content: [{ type: 'text', text: 'best whey?' }] },
+        {
+          role: 'assistant',
+          seq: 2,
+          content: [
+            { type: 'agent_activity', tool_use_id: 'a1', name: 'lookup', label: 'Looking up', status: 'complete' },
+            { type: 'text', text: 'Here is one.' },
+            { type: 'tool_use', id: 't1', name: 'render_products', input: { products: [] } },
+          ],
+        },
+      ],
+    })
+    expect(decoded.messages.map(message => [message.role, message.seq])).toEqual([
+      ['user', 1],
+      ['agent_steps', 2],
+      ['assistant', 2],
+      ['tool_use', 2],
+    ])
+  })
+})

@@ -43,7 +43,7 @@ function bubble(
     created_at: new Date().toISOString(),
     turn_id: turnId,
     kind,
-    ...(seq !== undefined ? { sourceSeqs: [seq] } : {}),
+    ...(seq !== undefined ? { sourceSeqs: [seq], seq } : {}),
     ...(finalized ? { finalized: true } : {}),
   }
 }
@@ -129,12 +129,45 @@ export function makeEmptyEntry(): ChatEntry {
     reasoningTimings: {},
     isStreaming: false,
     pendingToolUseId: null,
+    retryTurn: null,
+    needsReload: false,
     chatEnded: false,
     loadError: null,
   }
 }
 
+type ContentEvent = Extract<ChatStreamEvent, { type: 'text' | 'reasoning' | 'render' | 'render_start' | 'agent_activity' }>
+
+function isContentEvent(event: ChatStreamEvent): event is ContentEvent {
+  return event.type === 'text' || event.type === 'reasoning' || event.type === 'render'
+    || event.type === 'render_start' || event.type === 'agent_activity'
+}
+
+/** A replay can resend a row that the history or an earlier turn already shows. Show it once. */
+function shownByAnotherTurn(entry: ChatEntry, turnId: string, seq: number | undefined): boolean {
+  if (seq === undefined) return false
+  return entry.messages.some(message => message.seq === seq && message.turn_id !== turnId)
+}
+
+function isPendingCard(message: ChatMessage, pendingToolUseId: string | null): boolean {
+  if (!pendingToolUseId || message.role !== 'tool_use' || typeof message.content === 'string') return false
+  return 'tool_use_id' in message.content && message.content.tool_use_id === pendingToolUseId
+}
+
+/** Spec 1 section 8: remove the provisional content of this turn above the replay start. */
+function rebuildTurn(entry: ChatEntry, turnId: string, afterSeq: number): ChatEntry {
+  return {
+    ...entry,
+    messages: entry.messages.filter(message => {
+      if (message.turn_id !== turnId || message.role === 'user') return true
+      if (message.seq === undefined || message.seq <= afterSeq) return true
+      return isPendingCard(message, entry.pendingToolUseId)
+    }),
+  }
+}
+
 export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: string): ChatEntry {
+  if (isContentEvent(event) && shownByAnotherTurn(entry, turnId, event.seq)) return entry
   const now = Date.now()
   let next = stampTurnStart(entry, turnId, now)
 
@@ -159,6 +192,7 @@ export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: st
           status: 'sent' as const,
           created_at: new Date().toISOString(),
           turn_id: turnId,
+          ...(event.seq !== undefined && { seq: event.seq }),
         }],
       }
     }
@@ -177,8 +211,11 @@ export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: st
             status: 'sent' as const,
             created_at: new Date().toISOString(),
             turn_id: turnId,
+            ...(event.seq !== undefined && { seq: event.seq }),
           }]
-        : next.messages.map((message, i) => i === idx ? { ...message, content } : message)
+        : next.messages.map((message, i) => i === idx
+          ? { ...message, content, ...(message.seq === undefined && event.seq !== undefined && { seq: event.seq }) }
+          : message)
       const nextPendingToolUseId = event.component === 'show_multiple_choice_questions' ? event.tool_use_id : next.pendingToolUseId
       return { ...next, messages: nextMessages, pendingToolUseId: nextPendingToolUseId }
     }
@@ -190,6 +227,8 @@ export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: st
       return { ...next, agentSteps: applyAgentStep(next.agentSteps, turnId, stepFromAgentActivity(event), now) }
     case 'chat_meta':
       return next
+    case 'rebuild':
+      return rebuildTurn(next, turnId, event.after_seq)
     case 'done':
       next = closeOpenReasoning(next, turnId, now)
       return { ...next, version: event.version }

@@ -34,6 +34,7 @@ Expo generates `ios/` (Continuous Native Generation). Do not edit it. After a ch
 | EXPO_PUBLIC_SUPABASE_URL | Supabase auth | https://jcwjehiiilfougysswis.supabase.co | same |
 | EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY | Supabase auth | publishable key (sb_publishable_...) | same |
 | EXPO_PUBLIC_API_URL | RealDose API base, ends with /api | https://api.kyaloon.in/api | https://api.kyaloon.com/api |
+| EXPO_PUBLIC_CHAT_API_URL | Direct chat socket: HTTPS origin of the kyaloonAI Worker, with no path. Chat HTTP stays on the RealDose API in phase 1. | not set | not set |
 | EXPO_PUBLIC_WS_ORIGIN | Dev builds only: Origin header of the chat socket, for an API on localhost or a LAN address. | not set | not set |
 | EXPO_PUBLIC_CHAT_PRECONNECT | 0 turns off the chat preconnect | not set | not set |
 | EXPO_PUBLIC_CLAUDE_TRACE | 1 shows reasoning bubbles | optional | not set |
@@ -54,6 +55,7 @@ Each `EXPO_PUBLIC_` value goes into the app bundle, so anyone can read it. Never
 2. The app opens a WebSocket to `/api/chat/ws` on the RealDose API. The access token goes in the WebSocket subprotocol.
 3. The API checks the token and forwards the socket to the kyaloonAI Worker.
 4. Chat needs a session. With no session, the app shows the sign-in screen and opens no socket.
+5. Direct chat (spec 1, off by default): when `EXPO_PUBLIC_CHAT_API_URL` is set, the app opens only the chat socket on the kyaloonAI Worker (`/v1/chat/ws`). The access token goes in the `Authorization` header, not in the subprotocol. In phase 1 the chat history calls stay on the RealDose API.
 
 ## Troubleshooting
 
@@ -62,6 +64,9 @@ Each `EXPO_PUBLIC_` value goes into the app bundle, so anyone can read it. Never
 - The chat socket closes with "origin not allowed": RealDose did not accept the Origin header. React Native sends the API host as the Origin, and RealDose accepts only kyaloon.in, kyaloon.com, and localhost.
   - Use an API host on kyaloon.in or kyaloon.com. Do not use the Railway host `api-staging-a14b.up.railway.app`.
   - For an API on localhost or a LAN address, set `EXPO_PUBLIC_WS_ORIGIN=http://localhost` in a dev build.
+- Direct chat closes with 4401: the token expired. The app refreshes it once and reconnects. A second 4401 shows sign-in.
+- Direct chat closes with 4403: the chat belongs to another account. The app shows that the chat is not available.
+- Direct chat closes with 1008 or 1009: the app sent a frame that the Worker does not accept. Check the message limits in spec 1 section 10.
 - Google sign-in does not come back to the app: add `kyaloon://auth/callback` to the Supabase redirect URLs.
 - Apple sign-in fails with an audience error: add `com.kyaloon.chat` to the client IDs of the Supabase Apple provider.
 - The app does not start on iOS 27: check that `expo` is 58 or later, then run `npx expo prebuild --clean`.

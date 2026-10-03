@@ -1,16 +1,71 @@
 import * as Crypto from 'expo-crypto'
+import { isAuthRetryableFetchError, type AuthError, type Session } from '@supabase/supabase-js'
 import type { ChatHistoryResponse, HistoryResponse } from './chat-types'
 import { apiBase } from './api-base'
+import { appLifecycle } from './app-lifecycle'
 import { supabase } from './supabase'
+import { createChatAuth, type AuthSource, type AuthSourceResult } from './chat/auth-coordinator'
+import { ChatHttpError } from './chat/direct-http'
 import { createChatSocket } from './chat/socket'
+import { resolveChatTransport } from './chat/transport-config'
 import { ChatSession } from './chat/stream/ChatSession'
 import type { ChatTransportSession } from './chat/stream/ChatTransportSession'
+import { ChatTurnError, DirectChatSession } from './chat/stream/DirectChatSession'
 
 let onChatAuthFailed: (() => void) | null = null
 
 /** The chat screen registers this. A failed auth retry shows sign-in. */
 export function setChatAuthFailedHandler(handler: (() => void) | null): void {
   onChatAuthFailed = handler
+}
+
+/** Spec 1 section 11: one value selects one transport for the socket, the list and the get. */
+const chatTransport = resolveChatTransport({
+  chatApiUrl: process.env.EXPO_PUBLIC_CHAT_API_URL,
+  apiBase: apiBase(),
+  isDev: typeof __DEV__ !== 'undefined' && __DEV__,
+})
+if (chatTransport.kind === 'invalid') console.error('chat_transport.invalid', { reason: chatTransport.reason })
+
+function fromSupabase(session: Session | null, error: AuthError | null): AuthSourceResult {
+  if (session) {
+    return {
+      kind: 'session',
+      session: { userId: session.user.id, accessToken: session.access_token, expiresAt: session.expires_at ?? 0 },
+    }
+  }
+  if (error && isAuthRetryableFetchError(error)) return { kind: 'unavailable' }
+  return { kind: 'signed_out' }
+}
+
+const supabaseAuthSource: AuthSource = {
+  async getSession() {
+    const { data, error } = await supabase.auth.getSession()
+    return fromSupabase(data.session, error)
+  },
+  async refreshSession() {
+    const { data, error } = await supabase.auth.refreshSession()
+    return fromSupabase(data.session, error)
+  },
+}
+
+const chatAuth = createChatAuth(supabaseAuthSource)
+
+/** An invalid EXPO_PUBLIC_CHAT_API_URL makes chat unavailable. It never falls back to Railway. */
+class UnavailableChatSession implements ChatTransportSession {
+  readonly isOpen = false
+  readonly isClosed = false
+  readonly inFlight = false
+  readonly confirmedSeq = 0
+  send(): Promise<void> {
+    return Promise.reject(new ChatTurnError('config', 'Chat is not set up in this build.'))
+  }
+  abort(): void {}
+  close(): void {}
+}
+
+function misconfigured(): ChatHttpError {
+  return new ChatHttpError(0, 'chat_misconfigured', false)
 }
 
 async function chatPost<T>(path: string, body: unknown, token?: string): Promise<T> {
@@ -52,6 +107,37 @@ function sessionKey(userId: string, chatId: string): string {
 }
 
 function makeSession(chatId: string, userId: string, authToken?: string | null): ChatTransportSession {
+  const onChatIdChange = (oldId: string, newId: string) => {
+    const oldKey = sessionKey(userId, oldId)
+    const newKey = sessionKey(userId, newId)
+    const existing = sessions.get(oldKey)
+    if (existing) {
+      sessions.delete(oldKey)
+      sessions.set(newKey, existing)
+    }
+  }
+  if (chatTransport.kind === 'invalid') return new UnavailableChatSession()
+  if (chatTransport.kind === 'direct') {
+    return new DirectChatSession({
+      origin: chatTransport.origin,
+      chatId,
+      userId,
+      auth: chatAuth,
+      createWebSocket: createChatSocket,
+      makeTurnId: () => Crypto.randomUUID(),
+      // Phase 1: the RealDose get. Its version is a safe start, because the Worker clamps it to the stable boundary.
+      fetchResumeSeq: async id => {
+        const token = await chatAuth.token(userId)
+        if (token.kind !== 'token') throw new Error('no session for the cursor reload')
+        const envelope = await chatPost<ChatHistoryResponse>('/chat/get', { chat_id: id, user_id: userId }, token.token)
+        return envelope.resume_seq ?? envelope.version
+      },
+      lifecycle: appLifecycle,
+      onAuthFailed: () => { onChatAuthFailed?.() },
+      onChatIdChange,
+      log: (event, fields) => { console.info(event, fields) },
+    })
+  }
   return new ChatSession({
     apiBase: apiBase(),
     chatId,
@@ -69,15 +155,7 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       return data.session.access_token
     },
     onAuthFailed: () => { onChatAuthFailed?.() },
-    onChatIdChange: (oldId, newId) => {
-      const oldKey = sessionKey(userId, oldId)
-      const newKey = sessionKey(userId, newId)
-      const existing = sessions.get(oldKey)
-      if (existing) {
-        sessions.delete(oldKey)
-        sessions.set(newKey, existing)
-      }
-    },
+    onChatIdChange,
   })
 }
 
@@ -97,7 +175,7 @@ export const chatApi = {
 
   preconnect: (chatId: string, userId: string, authToken?: string | null, lastSeq = 0): ChatTransportSession => {
     const session = chatApi.getSession(chatId, userId, authToken)
-    if (session instanceof ChatSession) session.preconnect(lastSeq)
+    if (session instanceof ChatSession || session instanceof DirectChatSession) session.preconnect(lastSeq)
     return session
   },
 
@@ -115,10 +193,14 @@ export const chatApi = {
     sessions.clear()
   },
 
-  /** POST /chat/get. The route forwards the bearer token. */
-  get: (chat_id: string, user_id: string, _version?: number, token?: string | null) =>
-    chatPost<ChatHistoryResponse>('/chat/get', { chat_id, user_id }, token || undefined),
+  /** POST /chat/get on the RealDose API. Phase 1 keeps chat HTTP there in both modes. */
+  get: async (chat_id: string, user_id: string, _version?: number, token?: string | null): Promise<ChatHistoryResponse> => {
+    if (chatTransport.kind === 'invalid') throw misconfigured()
+    return chatPost<ChatHistoryResponse>('/chat/get', { chat_id, user_id }, token || undefined)
+  },
 
-  history: (token: string) =>
-    chatGet<HistoryResponse>('/chat/history', token),
+  history: async (_userId: string, token: string): Promise<HistoryResponse> => {
+    if (chatTransport.kind === 'invalid') throw misconfigured()
+    return chatGet<HistoryResponse>('/chat/history', token)
+  },
 }

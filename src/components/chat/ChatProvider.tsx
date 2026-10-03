@@ -17,14 +17,15 @@ import type {
   ChatMessage,
   ChatMetadata,
   MCQAnswer,
-  MultipleChoiceQuestionsContent,
   SendMessageOpts,
   ToolUseContent,
 } from '../../lib/chat-types'
 import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
+import { entryFromHistory } from '../../lib/chat/history-entry'
 import { makeEmptyEntry, reduceEntry } from '../../lib/chat/reduce-entry'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
+import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
 
 let localIdCounter = 0
 function localId() {
@@ -43,7 +44,7 @@ async function resyncOn409(
   try {
     const envelope = await chatApi.get(chatId, userId, error.data?.version ?? 0, token) as unknown as ChatHistoryEnvelope
     const decoded = decodeChatHistory(envelope)
-    updateEntry(chatId, entry => ({ ...entry, version: decoded.version, messages: decoded.messages }))
+    updateEntry(chatId, entry => ({ ...entry, version: decoded.resumeSeq, messages: decoded.messages }))
     return true
   } catch {
     return false
@@ -61,6 +62,7 @@ interface ChatContextType {
   sendMessage: (content: string, opts?: SendMessageOpts) => Promise<void>
   submitToolUse: (content: ToolUseContent) => Promise<{ ok: boolean }>
   submitMcqAnswers: (toolUseId: string, answers: MCQAnswer[]) => Promise<void>
+  retryLastTurn: () => Promise<void>
   switchConversation: (chatId: string) => Promise<void>
   createConversation: () => void
   endActiveChat: () => void
@@ -133,7 +135,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       if (token) {
         try {
-          const { conversations: next } = await chatApi.history(token)
+          const { conversations: next } = await chatApi.history(user.id, token)
           if (!cancelled) setConversations(next)
         } catch {
           // An empty history list still leaves the composer usable.
@@ -144,24 +146,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           try {
             const envelope = await chatApi.get(lastId, user.id, 0, token) as unknown as ChatHistoryEnvelope
             const decoded = decodeChatHistory(envelope)
-            const trailingMcq = [...decoded.messages].reverse().find(
-              message => typeof message.content !== 'string'
-                && (message.content as { tool_type?: string }).tool_type === 'multiple_choice_questions'
-                && (message.content as MultipleChoiceQuestionsContent).submitted === undefined,
-            )
             if (!cancelled) {
-              setEntry(lastId, {
-                ...makeEmptyEntry(),
-                version: decoded.version,
-                messages: decoded.messages,
-                pendingToolUseId: trailingMcq && typeof trailingMcq.content !== 'string'
-                  ? (trailingMcq.content as MultipleChoiceQuestionsContent).tool_use_id
-                  : null,
-              })
+              setEntry(lastId, entryFromHistory(decoded))
               setActiveChatId(lastId)
             }
-          } catch {
-            await forgetLastActiveChat()
+          } catch (error: unknown) {
+            if (shouldForgetLastChat(error)) await forgetLastActiveChat()
           }
         }
       }
@@ -225,6 +215,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     preconnectActive()
   }, [isInitialized, preconnectActive])
 
+  /** Spec 1 section 8: load the server history again, so a new turn does not resume from a stale cursor. */
+  const reloadEntry = useCallback(async (chatId: string, userId: string): Promise<ChatEntry | null> => {
+    try {
+      const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
+      const next = entryFromHistory(decodeChatHistory(envelope))
+      setEntry(chatId, next)
+      return next
+    } catch {
+      return null
+    }
+  }, [getToken, setEntry])
+
   const stampCursor = useCallback((chatId: string, session: { confirmedSeq: number }) => {
     updateEntry(chatId, entry => ({ ...entry, version: Math.max(entry.version, session.confirmedSeq) }))
   }, [updateEntry])
@@ -244,6 +246,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         messages: outboundMessages,
         lastSeq: versionAtSend,
         emitChatMeta: opts.emitChatMeta,
+        turnId: uiTurnId,
         ...(opts.category && { category: opts.category }),
       }, (event: ChatStreamEvent) => {
         if (event.type === 'chat_meta') {
@@ -279,6 +282,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       return { chatId: expectedChatId, ok: true }
     } catch (err) {
       stampCursor(expectedChatId, session)
+      updateEntry(expectedChatId, entry => applyTurnFailure(entry, err, { turnId: uiTurnId, messages: outboundMessages }))
       const resynced = await resyncOn409(err, expectedChatId, userId, getToken(), updateEntry)
       return { chatId: expectedChatId, ok: resynced }
     }
@@ -294,6 +298,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (!userId) return
     const existing = chats.get(chatId)
     if (existing?.isStreaming && existing.messages.length > 0) return
+    let versionAtSend = existing?.version ?? 0
+    if (needsReloadBeforeSend(existing)) {
+      // On failure, the send goes ahead. The session drops replayed rows that are not part of the new turn.
+      const reloaded = await reloadEntry(chatId, userId)
+      if (reloaded) versionAtSend = reloaded.version
+    }
 
     const uiTurnId = Crypto.randomUUID()
     const userMsg: ChatMessage = {
@@ -305,8 +315,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       created_at: new Date().toISOString(),
       turn_id: uiTurnId,
     }
-    const versionAtSend = existing?.version ?? 0
-    updateEntry(chatId, entry => ({ ...entry, isStreaming: true, messages: [...entry.messages, userMsg] }))
+    updateEntry(chatId, entry => ({ ...entry, isStreaming: true, retryTurn: null, messages: [...entry.messages, userMsg] }))
     if (mode.activate) {
       activeChatIdRef.current = chatId
       setActiveChatId(chatId)
@@ -321,7 +330,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       isStreaming: false,
       messages: entry.messages.map(message => message.id === userMsg.id ? { ...message, status: ok ? 'sent' : 'error' } : message),
     }))
-  }, [chats, currentUserId, runTurn, updateEntry, user])
+  }, [chats, currentUserId, reloadEntry, runTurn, updateEntry, user])
 
   const sendMessage = useCallback(async (content: string, opts?: SendMessageOpts) => {
     const trimmed = content.trim()
@@ -359,7 +368,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       created_at: new Date().toISOString(),
       turn_id: uiTurnId,
     }
-    updateEntry(chatId, current => ({ ...current, isStreaming: true, messages: [...current.messages, localMsg] }))
+    updateEntry(chatId, current => ({ ...current, isStreaming: true, retryTurn: null, messages: [...current.messages, localMsg] }))
     const userId = currentUserId()
     if (!userId) return { ok: false }
     const { ok } = await runTurn(chatId, userId, [{ role: 'tool_use', content }], entry.version, uiTurnId, {
@@ -410,6 +419,32 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }))
   }, [activeChatId, chats, submitToolUse, updateEntry])
 
+  /** Spec 1 section 9: send the failed turn again with the same turn id, so the server can dedupe it. */
+  const retryLastTurn = useCallback(async () => {
+    const chatId = activeChatId
+    const userId = currentUserId()
+    if (!chatId || !userId) return
+    const entry = chats.get(chatId)
+    const retry = entry?.retryTurn
+    if (!entry || !retry || entry.isStreaming) return
+    const isRetried = (message: ChatMessage) => message.turn_id === retry.turnId
+      && (message.role === 'user' || message.role === 'tool_use')
+    updateEntry(chatId, current => ({
+      ...current,
+      isStreaming: true,
+      retryTurn: null,
+      messages: current.messages.map(message => isRetried(message) ? { ...message, status: 'sending' } : message),
+    }))
+    const { chatId: finalChatId, ok } = await runTurn(chatId, userId, retry.messages, entry.version, retry.turnId, {
+      emitChatMeta: false,
+    })
+    updateEntry(finalChatId, current => ({
+      ...current,
+      isStreaming: false,
+      messages: current.messages.map(message => isRetried(message) ? { ...message, status: ok ? 'sent' : 'error' } : message),
+    }))
+  }, [activeChatId, chats, currentUserId, runTurn, updateEntry])
+
   const switchConversation = useCallback(async (chatId: string) => {
     if (chatId === activeChatIdRef.current) {
       setIsHistoryOpen(false)
@@ -419,29 +454,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     activeChatIdRef.current = chatId
     setActiveChatId(chatId)
     setIsHistoryOpen(false)
-    if (chats.has(chatId)) return
+    if (!shouldLoadOnSwitch(chats.get(chatId))) return
 
     const userId = currentUserId()
     if (!userId) return
     try {
       const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
-      const decoded = decodeChatHistory(envelope)
-      const trailingMcq = [...decoded.messages].reverse().find(
-        message => typeof message.content !== 'string'
-          && (message.content as { tool_type?: string }).tool_type === 'multiple_choice_questions'
-          && (message.content as MultipleChoiceQuestionsContent).submitted === undefined,
-      )
-      setEntry(chatId, {
-        ...makeEmptyEntry(),
-        version: decoded.version,
-        messages: decoded.messages,
-        pendingToolUseId: trailingMcq && typeof trailingMcq.content !== 'string'
-          ? (trailingMcq.content as MultipleChoiceQuestionsContent).tool_use_id
-          : null,
-      })
+      setEntry(chatId, entryFromHistory(decodeChatHistory(envelope)))
     } catch (error: unknown) {
-      const status = (error as { status?: number }).status
-      setEntry(chatId, { ...makeEmptyEntry(), loadError: status === 403 ? 'forbidden' : 'not_found' })
+      setEntry(chatId, { ...makeEmptyEntry(), loadError: loadErrorFor(error) })
     }
   }, [chats, currentUserId, getToken, setEntry, user])
 
@@ -480,6 +501,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     sendMessage,
     submitToolUse,
     submitMcqAnswers,
+    retryLastTurn,
     switchConversation,
     createConversation,
     endActiveChat,
@@ -493,6 +515,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     sendMessage,
     submitToolUse,
     submitMcqAnswers,
+    retryLastTurn,
     switchConversation,
     createConversation,
     endActiveChat,

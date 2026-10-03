@@ -22,6 +22,7 @@
 - Expo Router in `app/`. Shared code in `src/` (import alias `@/`).
 - Auth: Supabase project `jcwjehiiilfougysswis` (Apple and Google). Sessions stay in the Keychain (`src/lib/secure-store-adapter.ts`).
 - Chat: a WebSocket to RealDose Fastify (`/api/chat/ws`). Fastify checks the token and forwards the socket to the kyaloonAI Worker.
+- Direct chat (spec 1, off by default): when `EXPO_PUBLIC_CHAT_API_URL` is set, the chat socket goes to the kyaloonAI Worker (`/v1/chat/ws`). The token goes in the `Authorization` header. Chat HTTP stays on the RealDose API in phase 1. Spec: `docs/superpowers/specs/2026-10-03-direct-mobile-chat-connection-design.md`.
 - Tests: vitest, node environment, files `src/**/*.test.ts`.
 - UI kit (owner decision, 2026-10-02): HeroUI Native with Uniwind (Tailwind 4). Do not add a second component kit. Spec: `docs/superpowers/specs/2026-10-02-04c-component-library-v2.md`.
 
@@ -56,7 +57,7 @@
 
 ## Env and secrets
 
-- The app reads only 6 env names. `.env.example` lists them.
+- The app reads only 7 env names. `.env.example` lists them.
 - Each `EXPO_PUBLIC_` value goes into the app bundle, so it is public. Never put a secret in the app env, in EAS, or in git.
 - Server keys never go into this repo: no Supabase service-role key, no database password, no model provider key, no log token.
 - Never copy the `.env` file of the old `midl-journal` checkout. It holds server secrets and points at the old Supabase project.
@@ -69,6 +70,9 @@
 - The chat socket closes with code 1008: read the close reason.
   - "authentication required": the socket has no valid token. The app refreshes the token once, then shows sign-in.
   - "origin not allowed": the API host is not on kyaloon.in or kyaloon.com. React Native sends the API host as the Origin. For staging, use `https://api.kyaloon.in/api`, not the Railway host.
+- Direct chat closes with 4401: the token expired. The app refreshes it once and reconnects. A second 4401 shows sign-in.
+- Direct chat closes with 4403: the chat belongs to another account. The app shows that the chat is not available.
+- Direct chat closes with 1008 or 1009: the app sent a frame that the Worker does not accept. Check the message limits in spec 1 section 10.
 - "Invalid JWT" or an audience error at sign-in: check the Supabase project and the Apple client ids first.
 
 ## Code changes

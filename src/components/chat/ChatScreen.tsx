@@ -37,6 +37,12 @@ function toolContent(message: ChatMessage): ToolUseContent | null {
   return message.content
 }
 
+const LOAD_ERROR_TEXT = {
+  not_found: 'This conversation could not be found.',
+  forbidden: 'You don’t have access to this conversation.',
+  unavailable: 'This conversation could not load. Check your connection and try again.',
+} as const
+
 function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendingId: string | null; onSend: (text: string) => void }) {
   const { submitToolUse } = useChatContext()
   const content = toolContent(message)
@@ -92,6 +98,7 @@ export function ChatScreen() {
     toggleHistory,
     sendMessage,
     submitMcqAnswers,
+    retryLastTurn,
     switchConversation,
     createConversation,
     endActiveChat,
@@ -188,9 +195,7 @@ export function ChatScreen() {
         >
           <Pressable accessible={false} className="grow" onPress={dismissKeyboard}>
             {activeEntry.loadError ? (
-              <Text className="text-danger">
-                {activeEntry.loadError === 'forbidden' ? 'You don’t have access to this conversation.' : 'This conversation could not be found.'}
-              </Text>
+              <Text className="text-danger">{LOAD_ERROR_TEXT[activeEntry.loadError]}</Text>
             ) : null}
             {messages.length === 0 && !activeEntry.isStreaming && !activeEntry.loadError ? (
               <View className="flex-1 justify-center py-12">
@@ -247,7 +252,14 @@ export function ChatScreen() {
               </View>
             ) : null}
             {lastUserFailed ? (
-              <Text className="text-danger">Couldn't reach the advisor. Check your connection and try again.</Text>
+              <View className="gap-2">
+                <Text className="text-danger">Couldn't reach the advisor. Check your connection and try again.</Text>
+                {activeEntry.retryTurn && !activeEntry.isStreaming ? (
+                  <Button variant="secondary" size="sm" className="self-start" onPress={() => { void retryLastTurn() }}>
+                    <Button.Label>Retry</Button.Label>
+                  </Button>
+                ) : null}
+              </View>
             ) : null}
           </Pressable>
         </KeyboardChatScrollView>
