@@ -84,6 +84,10 @@ interface Connection {
   setupTimer: ReturnType<typeof setTimeout> | null
   renewTimer: ReturnType<typeof setTimeout> | null
   startedAt: number
+  /** after_seq of resume_begin. The rebuild waits for resume_complete. */
+  rebuildAfter: number | null
+  /** Replayed rows. They wait for resume_complete, which says whether they belong to the open turn. */
+  replay: Array<Record<string, unknown>>
 }
 
 interface OpenTurn {
@@ -239,6 +243,8 @@ export class DirectChatSession implements ChatTransportSession {
       setupTimer: null,
       renewTimer: null,
       startedAt: this.now(),
+      rebuildAfter: null,
+      replay: [],
     }
     this.conn = conn
     const result = await this.deps.auth.token(this.userId)
@@ -263,11 +269,7 @@ export class DirectChatSession implements ChatTransportSession {
     }
     conn.socket = socket
     conn.phase = 'handshake'
-    conn.setupTimer = setTimeout(() => {
-      if (this.conn !== conn) return
-      this.log('chat_direct.setup_timeout')
-      this.lose(conn, { kind: 'transient' })
-    }, SETUP_DEADLINE_MS)
+    this.armSetupTimer(conn)
     socket.onopen = () => {
       if (this.conn === conn) conn.opened = true
     }
@@ -344,7 +346,7 @@ export class DirectChatSession implements ChatTransportSession {
         this.protocolFailure(conn)
         return
       }
-      this.turn?.onEvent({ type: 'rebuild', after_seq: begin.after_seq })
+      conn.rebuildAfter = begin.after_seq
       return
     }
     if (frame.type === 'resume_complete') {
@@ -356,8 +358,8 @@ export class DirectChatSession implements ChatTransportSession {
       this.onResumeComplete(conn, complete)
       return
     }
-    // Replay content. It does not reset the turn timer.
-    if (this.turn) this.forwardContent(this.turn, frame, false)
+    // Replay content waits for resume_complete. A preconnect without a turn drops it.
+    if (this.turn) conn.replay.push(frame)
   }
 
   private onResumeComplete(conn: Connection, complete: ResumeCompleteFrame): void {
@@ -373,7 +375,17 @@ export class DirectChatSession implements ChatTransportSession {
       resume_seq: complete.resume_seq,
       turn_status: turn ? status : null,
     })
+    const replay = conn.replay
+    conn.replay = []
     if (!turn) return
+    if (conn.rebuildAfter !== null) turn.onEvent({ type: 'rebuild', after_seq: conn.rebuildAfter })
+    if (status === 'not_found') {
+      // The server has no trigger for this turn, so no replayed row is part of it.
+      if (replay.length > 0) this.log('chat_direct.replay_not_for_turn', { frames: replay.length })
+    } else {
+      // Replay content does not reset the turn timer.
+      for (const frame of replay) this.forwardContent(turn, frame, false)
+    }
     switch (status) {
       case 'not_found':
         this.sendTurn(conn, turn)
@@ -601,14 +613,24 @@ export class DirectChatSession implements ChatTransportSession {
     const conn = this.conn
     if (conn) {
       this.clearTimer(conn.renewTimer)
+      this.clearTimer(conn.setupTimer)
       conn.renewTimer = null
+      conn.setupTimer = null
+    }
+    // A suspended app reads no frames. The turn and setup limits count foreground time only.
+    const turn = this.turn
+    if (turn) {
+      this.clearTimer(turn.timer)
+      turn.timer = null
     }
   }
 
   private onForeground(): void {
     this.foreground = true
     if (this.closed) return
+    if (this.turn) this.armTurnTimer(this.turn)
     const conn = this.conn
+    if (conn?.socket && conn.phase !== 'ready' && conn.setupTimer === null) this.armSetupTimer(conn)
     if (this.reconnectDue) {
       this.reconnectDue = false
       if (!conn && this.turn) void this.connect()
@@ -620,6 +642,16 @@ export class DirectChatSession implements ChatTransportSession {
       return
     }
     if (!conn && this.turn) void this.connect()
+  }
+
+  private armSetupTimer(conn: Connection): void {
+    this.clearTimer(conn.setupTimer)
+    conn.setupTimer = setTimeout(() => {
+      conn.setupTimer = null
+      if (this.conn !== conn) return
+      this.log('chat_direct.setup_timeout')
+      this.lose(conn, { kind: 'transient' })
+    }, SETUP_DEADLINE_MS)
   }
 
   private replaceConnection(conn: Connection, reason: string): void {

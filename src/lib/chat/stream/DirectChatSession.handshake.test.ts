@@ -138,6 +138,36 @@ describe('turn status at resume_complete (spec 1 section 8)', () => {
     expect(socket.frames().map(frame => frame.type)).toEqual(['resume'])
   })
 
+  it('drops replayed rows when the server does not know the turn', async () => {
+    const { session } = makeSession()
+    const { events } = startTurn(session, 'What dose?', 4)
+    await settle()
+    const socket = latest()
+    socket.ready()
+    socket.emit({ type: 'resume_begin', after_seq: 4 })
+    socket.emit({ type: 'block_end', seq: 5, block: { type: 'text', text: 'Is creatine safe?' } })
+    socket.emit({ type: 'block_end', seq: 6, block: { type: 'text', text: 'Creatine is safe for most adults.' } })
+    complete(socket, 6, { turn_id: 'turn-1', status: 'not_found' })
+    expect(events.filter(event => event.type === 'text')).toEqual([])
+    expect(socket.frames().map(frame => frame.type)).toEqual(['resume', 'user_msg'])
+  })
+
+  it('holds replayed rows until resume_complete', async () => {
+    const { session } = makeSession()
+    const { events } = startTurn(session, 'hi', 7)
+    await settle()
+    const socket = latest()
+    socket.ready()
+    socket.emit({ type: 'resume_begin', after_seq: 7 })
+    socket.emit({ type: 'block_end', seq: 9, block: { type: 'text', text: 'Fish oil.' } })
+    expect(events).toEqual([])
+    complete(socket, 7, { turn_id: 'turn-1', status: 'running' })
+    expect(events).toEqual([
+      { type: 'rebuild', after_seq: 7 },
+      { type: 'text', text: 'Fish oil.', seq: 9 },
+    ])
+  })
+
   it('ends the turn with an error bubble on a business error frame', async () => {
     const { session } = makeSession()
     const { events, outcome } = startTurn(session, 'hi', 7)
