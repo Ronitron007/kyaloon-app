@@ -24,6 +24,7 @@ import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
 import { entryFromHistory } from '../../lib/chat/history-entry'
 import { makeEmptyEntry, reduceEntry } from '../../lib/chat/reduce-entry'
+import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
 import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
 
@@ -58,7 +59,11 @@ interface ChatContextType {
   conversations: ChatMetadata[]
   isInitialized: boolean
   isHistoryOpen: boolean
-  toggleHistory: () => void
+  setHistoryOpen: (open: boolean) => void
+  /** Unsent text for each chat, in memory only (spec chat shell R19 to R22). */
+  drafts: ReadonlyMap<string, ChatDraft>
+  loadDraft: (key: string) => ChatDraft | undefined
+  saveDraft: (key: string, draft: ChatDraft | null) => void
   sendMessage: (content: string, opts?: SendMessageOpts) => Promise<void>
   submitToolUse: (content: ToolUseContent) => Promise<{ ok: boolean }>
   submitMcqAnswers: (toolUseId: string, answers: MCQAnswer[]) => Promise<void>
@@ -86,6 +91,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [conversations, setConversations] = useState<ChatMetadata[]>([])
   const [isInitialized, setIsInitialized] = useState(false)
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, ChatDraft>>(() => new Map())
+  // The composer reads a draft right after it saves one, before React renders again.
+  const draftsRef = useRef(drafts)
   const seenAuthId = useRef<string | null | undefined>(undefined)
   const getTokenRef = useRef(getToken)
   getTokenRef.current = getToken
@@ -181,6 +189,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     draftChatIdRef.current = null
     preconnectUserIdRef.current = null
     setIsHistoryOpen(false)
+    draftsRef.current = new Map()
+    setDrafts(draftsRef.current)
     if (leavesSignedInAccount(previousId, nextId)) void clearAccountDeviceState()
   }, [user?.id, authLoading])
 
@@ -485,6 +495,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     updateEntry(activeChatId, entry => ({ ...entry, isStreaming: false, pendingToolUseId: null, chatEnded: true }))
   }, [activeChatId, currentUserId, updateEntry])
 
+  const saveDraft = useCallback((key: string, draft: ChatDraft | null) => {
+    draftsRef.current = putDraft(draftsRef.current, key, draft)
+    setDrafts(draftsRef.current)
+  }, [])
+
+  const loadDraft = useCallback((key: string) => draftsRef.current.get(key), [])
+
   const activeEntry = useMemo(
     () => (activeChatId ? chats.get(activeChatId) ?? makeEmptyEntry() : makeEmptyEntry()),
     [activeChatId, chats],
@@ -497,7 +514,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     conversations,
     isInitialized,
     isHistoryOpen,
-    toggleHistory: () => setIsHistoryOpen(open => !open),
+    setHistoryOpen: setIsHistoryOpen,
+    drafts,
+    loadDraft,
+    saveDraft,
     sendMessage,
     submitToolUse,
     submitMcqAnswers,
@@ -512,6 +532,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     conversations,
     isInitialized,
     isHistoryOpen,
+    drafts,
+    loadDraft,
+    saveDraft,
     sendMessage,
     submitToolUse,
     submitMcqAnswers,

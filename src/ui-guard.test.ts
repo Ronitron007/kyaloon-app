@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import layout from '../app/_layout.tsx?raw'
 import callback from '../app/auth/callback.tsx?raw'
 import signIn from '../app/sign-in.tsx?raw'
+import chatHeader from './components/chat/ChatHeader.tsx?raw'
 import chatMarkdown from './components/chat/ChatMarkdown.tsx?raw'
 import chatScreen from './components/chat/ChatScreen.tsx?raw'
 import chatComposer from './components/chat/composer/ChatComposer.tsx?raw'
 import mentionPickList from './components/chat/composer/MentionPickList.tsx?raw'
+import historyDrawer from './components/chat/HistoryDrawer.tsx?raw'
+import chatIcons from './components/icons/ChatIcons.tsx?raw'
 import productSheet from './components/chat/ProductSheet.tsx?raw'
 import toolCards from './components/chat/ToolCards.tsx?raw'
 import userMessageText from './components/chat/UserMessageText.tsx?raw'
@@ -26,6 +29,9 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'src/components/chat/composer/MentionPickList.tsx', source: mentionPickList, styles: 0 },
   { file: 'src/components/chat/UserMessageText.tsx', source: userMessageText, styles: 1 },
   { file: 'src/components/chat/ProductSheet.tsx', source: productSheet, styles: 0 },
+  { file: 'src/components/chat/ChatHeader.tsx', source: chatHeader, styles: 0 },
+  { file: 'src/components/chat/HistoryDrawer.tsx', source: historyDrawer, styles: 1 },
+  { file: 'src/components/icons/ChatIcons.tsx', source: chatIcons, styles: 0 },
 ]
 
 describe('04c UI guard', () => {
