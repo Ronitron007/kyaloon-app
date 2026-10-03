@@ -1,5 +1,5 @@
 /**
- * Events streamed from the Fastify proxy over one chat turn.
+ * Events streamed over one chat turn, from the Fastify proxy or from the Worker direct route.
  * Every turn ends with exactly one of {type:'done'} or {type:'error'}
  * from the client's point of view. A transport failure rejects the turn
  * promise instead of emitting either event.
@@ -12,6 +12,7 @@ export type ChatStreamEvent =
   | RenderEvent
   | RenderStartEvent
   | ChatMetaEvent
+  | RebuildEvent
   | DoneEvent
   | ErrorEvent
 
@@ -51,6 +52,8 @@ export interface AgentActivityEvent {
   name: string
   label: string
   status: 'running' | 'complete' | 'error'
+  /** Row seq from the frame. */
+  seq?: number
 }
 
 export interface RenderEvent {
@@ -58,12 +61,16 @@ export interface RenderEvent {
   tool_use_id: string
   component: string
   input: Record<string, unknown>
+  /** Row seq from the frame. */
+  seq?: number
 }
 
 export interface RenderStartEvent {
   type: 'render_start'
   tool_use_id: string
   component: string
+  /** Row seq from the frame. */
+  seq?: number
 }
 
 export interface ChatMetaEvent {
@@ -71,6 +78,15 @@ export interface ChatMetaEvent {
   chat_id: string
   version?: number
   title?: string | null
+}
+
+/**
+ * Direct route only (spec 1 section 8). Replay starts after `after_seq`.
+ * The app removes its provisional content of the turn above that seq before the replay arrives.
+ */
+export interface RebuildEvent {
+  type: 'rebuild'
+  after_seq: number
 }
 
 export interface DoneEvent {
