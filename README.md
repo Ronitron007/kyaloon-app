@@ -34,6 +34,7 @@ Expo generates `ios/` (Continuous Native Generation). Do not edit it. After a ch
 | EXPO_PUBLIC_SUPABASE_URL | Supabase auth | https://jcwjehiiilfougysswis.supabase.co | same |
 | EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY | Supabase auth | publishable key (sb_publishable_...) | same |
 | EXPO_PUBLIC_API_URL | RealDose API base, ends with /api | https://api.kyaloon.in/api | https://api.kyaloon.com/api |
+| EXPO_PUBLIC_CHAT_API_URL | Direct chat: HTTPS origin of the kyaloonAI Worker, with no path. When set, the chat calls skip the RealDose API. | not set | not set |
 | EXPO_PUBLIC_WS_ORIGIN | Dev builds only: Origin header of the chat socket, for an API on localhost or a LAN address. | not set | not set |
 | EXPO_PUBLIC_CHAT_PRECONNECT | 0 turns off the chat preconnect | not set | not set |
 | EXPO_PUBLIC_CLAUDE_TRACE | 1 shows reasoning bubbles | optional | not set |

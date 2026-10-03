@@ -22,6 +22,7 @@
 - Expo Router in `app/`. Shared code in `src/` (import alias `@/`).
 - Auth: Supabase project `jcwjehiiilfougysswis` (Apple and Google). Sessions stay in the Keychain (`src/lib/secure-store-adapter.ts`).
 - Chat: a WebSocket to RealDose Fastify (`/api/chat/ws`). Fastify checks the token and forwards the socket to the kyaloonAI Worker.
+- Direct chat (spec 1, off by default): when `EXPO_PUBLIC_CHAT_API_URL` is set, the socket and the chat history calls go to the kyaloonAI Worker. The token goes in the `Authorization` header. Spec: `docs/superpowers/specs/2026-10-03-direct-mobile-chat-connection-design.md`.
 - Tests: vitest, node environment, files `src/**/*.test.ts`.
 - UI kit (owner decision, 2026-10-02): HeroUI Native with Uniwind (Tailwind 4). Do not add a second component kit. Spec: `docs/superpowers/specs/2026-10-02-04c-component-library-v2.md`.
 
@@ -56,7 +57,7 @@
 
 ## Env and secrets
 
-- The app reads only 6 env names. `.env.example` lists them.
+- The app reads only 7 env names. `.env.example` lists them.
 - Each `EXPO_PUBLIC_` value goes into the app bundle, so it is public. Never put a secret in the app env, in EAS, or in git.
 - Server keys never go into this repo: no Supabase service-role key, no database password, no model provider key, no log token.
 - Never copy the `.env` file of the old `midl-journal` checkout. It holds server secrets and points at the old Supabase project.
