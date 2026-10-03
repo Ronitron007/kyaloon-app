@@ -3,7 +3,7 @@ import type { ChatMessage, RetryTurn } from '../../lib/chat-types'
 import { ChatHttpError } from '../../lib/chat/direct-http'
 import { makeEmptyEntry } from '../../lib/chat/reduce-entry'
 import { ChatTurnError } from '../../lib/chat/stream/DirectChatSession'
-import { applyTurnFailure, loadErrorFor, shouldForgetLastChat } from './chat-failure'
+import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
 
 const message: ChatMessage = { role: 'user', content: 'hi' }
 const retry: RetryTurn = { turnId: 't1', messages: [message] }
@@ -51,5 +51,30 @@ describe('loadErrorFor', () => {
     expect(loadErrorFor(new ChatHttpError(404, 'chat_not_found', false))).toBe('not_found')
     expect(loadErrorFor(Object.assign(new Error('x'), { status: 403 }))).toBe('forbidden')
     expect(loadErrorFor(new Error('x'))).toBe('not_found')
+  })
+})
+
+describe('reload before a new send (review I1)', () => {
+  it('marks the entry for a reload after a retryable or auth failure', () => {
+    expect(applyTurnFailure(makeEmptyEntry(), new ChatTurnError('retryable', 'x'), retry).needsReload).toBe(true)
+    expect(applyTurnFailure(makeEmptyEntry(), new ChatTurnError('auth', 'x'), retry).needsReload).toBe(true)
+    expect(applyTurnFailure(makeEmptyEntry(), new ChatTurnError('invalid', 'x'), retry).needsReload).toBe(false)
+  })
+
+  it('reloads a marked entry, or one that failed to load with a retryable error', () => {
+    expect(needsReloadBeforeSend(undefined)).toBe(false)
+    expect(needsReloadBeforeSend(makeEmptyEntry())).toBe(false)
+    expect(needsReloadBeforeSend({ ...makeEmptyEntry(), needsReload: true })).toBe(true)
+    expect(needsReloadBeforeSend({ ...makeEmptyEntry(), loadError: 'unavailable' })).toBe(true)
+    expect(needsReloadBeforeSend({ ...makeEmptyEntry(), loadError: 'not_found' })).toBe(false)
+  })
+})
+
+describe('shouldLoadOnSwitch (review I4)', () => {
+  it('loads a chat that is not in memory, or that failed to load with a retryable error', () => {
+    expect(shouldLoadOnSwitch(undefined)).toBe(true)
+    expect(shouldLoadOnSwitch({ ...makeEmptyEntry(), loadError: 'unavailable' })).toBe(true)
+    expect(shouldLoadOnSwitch(makeEmptyEntry())).toBe(false)
+    expect(shouldLoadOnSwitch({ ...makeEmptyEntry(), loadError: 'not_found' })).toBe(false)
   })
 })

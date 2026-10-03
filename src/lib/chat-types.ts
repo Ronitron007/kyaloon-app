@@ -235,6 +235,8 @@ export interface ChatEntry {
   isStreaming: boolean
   pendingToolUseId: string | null
   retryTurn: RetryTurn | null
+  /** The entry can miss server rows, so the app loads the history again before the next send (spec 1 section 8). */
+  needsReload: boolean
   chatEnded: boolean
   loadError: 'not_found' | 'forbidden' | 'unavailable' | null
 }

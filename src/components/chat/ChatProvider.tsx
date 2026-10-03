@@ -17,15 +17,15 @@ import type {
   ChatMessage,
   ChatMetadata,
   MCQAnswer,
-  MultipleChoiceQuestionsContent,
   SendMessageOpts,
   ToolUseContent,
 } from '../../lib/chat-types'
 import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
+import { entryFromHistory } from '../../lib/chat/history-entry'
 import { makeEmptyEntry, reduceEntry } from '../../lib/chat/reduce-entry'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
-import { applyTurnFailure, loadErrorFor, shouldForgetLastChat } from './chat-failure'
+import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
 
 let localIdCounter = 0
 function localId() {
@@ -146,20 +146,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           try {
             const envelope = await chatApi.get(lastId, user.id, 0, token) as unknown as ChatHistoryEnvelope
             const decoded = decodeChatHistory(envelope)
-            const trailingMcq = [...decoded.messages].reverse().find(
-              message => typeof message.content !== 'string'
-                && (message.content as { tool_type?: string }).tool_type === 'multiple_choice_questions'
-                && (message.content as MultipleChoiceQuestionsContent).submitted === undefined,
-            )
             if (!cancelled) {
-              setEntry(lastId, {
-                ...makeEmptyEntry(),
-                version: decoded.resumeSeq,
-                messages: decoded.messages,
-                pendingToolUseId: trailingMcq && typeof trailingMcq.content !== 'string'
-                  ? (trailingMcq.content as MultipleChoiceQuestionsContent).tool_use_id
-                  : null,
-              })
+              setEntry(lastId, entryFromHistory(decoded))
               setActiveChatId(lastId)
             }
           } catch (error: unknown) {
@@ -226,6 +214,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (!isInitialized) return
     preconnectActive()
   }, [isInitialized, preconnectActive])
+
+  /** Spec 1 section 8: load the server history again, so a new turn does not resume from a stale cursor. */
+  const reloadEntry = useCallback(async (chatId: string, userId: string): Promise<ChatEntry | null> => {
+    try {
+      const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
+      const next = entryFromHistory(decodeChatHistory(envelope))
+      setEntry(chatId, next)
+      return next
+    } catch {
+      return null
+    }
+  }, [getToken, setEntry])
 
   const stampCursor = useCallback((chatId: string, session: { confirmedSeq: number }) => {
     updateEntry(chatId, entry => ({ ...entry, version: Math.max(entry.version, session.confirmedSeq) }))
@@ -298,6 +298,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (!userId) return
     const existing = chats.get(chatId)
     if (existing?.isStreaming && existing.messages.length > 0) return
+    let versionAtSend = existing?.version ?? 0
+    if (needsReloadBeforeSend(existing)) {
+      // On failure, the send goes ahead. The session drops replayed rows that are not part of the new turn.
+      const reloaded = await reloadEntry(chatId, userId)
+      if (reloaded) versionAtSend = reloaded.version
+    }
 
     const uiTurnId = Crypto.randomUUID()
     const userMsg: ChatMessage = {
@@ -309,7 +315,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       created_at: new Date().toISOString(),
       turn_id: uiTurnId,
     }
-    const versionAtSend = existing?.version ?? 0
     updateEntry(chatId, entry => ({ ...entry, isStreaming: true, retryTurn: null, messages: [...entry.messages, userMsg] }))
     if (mode.activate) {
       activeChatIdRef.current = chatId
@@ -325,7 +330,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       isStreaming: false,
       messages: entry.messages.map(message => message.id === userMsg.id ? { ...message, status: ok ? 'sent' : 'error' } : message),
     }))
-  }, [chats, currentUserId, runTurn, updateEntry, user])
+  }, [chats, currentUserId, reloadEntry, runTurn, updateEntry, user])
 
   const sendMessage = useCallback(async (content: string, opts?: SendMessageOpts) => {
     const trimmed = content.trim()
@@ -449,26 +454,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     activeChatIdRef.current = chatId
     setActiveChatId(chatId)
     setIsHistoryOpen(false)
-    if (chats.has(chatId)) return
+    if (!shouldLoadOnSwitch(chats.get(chatId))) return
 
     const userId = currentUserId()
     if (!userId) return
     try {
       const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
-      const decoded = decodeChatHistory(envelope)
-      const trailingMcq = [...decoded.messages].reverse().find(
-        message => typeof message.content !== 'string'
-          && (message.content as { tool_type?: string }).tool_type === 'multiple_choice_questions'
-          && (message.content as MultipleChoiceQuestionsContent).submitted === undefined,
-      )
-      setEntry(chatId, {
-        ...makeEmptyEntry(),
-        version: decoded.resumeSeq,
-        messages: decoded.messages,
-        pendingToolUseId: trailingMcq && typeof trailingMcq.content !== 'string'
-          ? (trailingMcq.content as MultipleChoiceQuestionsContent).tool_use_id
-          : null,
-      })
+      setEntry(chatId, entryFromHistory(decodeChatHistory(envelope)))
     } catch (error: unknown) {
       setEntry(chatId, { ...makeEmptyEntry(), loadError: loadErrorFor(error) })
     }

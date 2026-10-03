@@ -130,6 +130,7 @@ export function makeEmptyEntry(): ChatEntry {
     isStreaming: false,
     pendingToolUseId: null,
     retryTurn: null,
+    needsReload: false,
     chatEnded: false,
     loadError: null,
   }
