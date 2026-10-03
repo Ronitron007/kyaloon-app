@@ -70,6 +70,9 @@
 - The chat socket closes with code 1008: read the close reason.
   - "authentication required": the socket has no valid token. The app refreshes the token once, then shows sign-in.
   - "origin not allowed": the API host is not on kyaloon.in or kyaloon.com. React Native sends the API host as the Origin. For staging, use `https://api.kyaloon.in/api`, not the Railway host.
+- Direct chat closes with 4401: the token expired. The app refreshes it once and reconnects. A second 4401 shows sign-in.
+- Direct chat closes with 4403: the chat belongs to another account. The app shows that the chat is not available.
+- Direct chat closes with 1008 or 1009: the app sent a frame that the Worker does not accept. Check the message limits in spec 1 section 10.
 - "Invalid JWT" or an audience error at sign-in: check the Supabase project and the Apple client ids first.
 
 ## Code changes

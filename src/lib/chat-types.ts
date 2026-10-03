@@ -196,8 +196,15 @@ export interface ChatMessage {
   finalized?: boolean
 }
 
+/** A turn that the user can send again with the same turn id (spec 1 section 9). */
+export interface RetryTurn {
+  turnId: string
+  messages: ChatMessage[]
+}
+
 export interface ChatHistoryResponse {
   version: number
+  resume_seq?: number
   messages: Array<{
     role: 'user' | 'assistant'
     content: Array<Record<string, unknown>>
@@ -227,8 +234,9 @@ export interface ChatEntry {
   reasoningTimings: Record<string, ReasoningTiming[]>
   isStreaming: boolean
   pendingToolUseId: string | null
+  retryTurn: RetryTurn | null
   chatEnded: boolean
-  loadError: 'not_found' | 'forbidden' | null
+  loadError: 'not_found' | 'forbidden' | 'unavailable' | null
 }
 
 export interface ChatProductContext {
