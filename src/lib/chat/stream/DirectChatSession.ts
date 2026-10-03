@@ -43,8 +43,8 @@ export interface DirectChatSessionDeps {
   auth: ChatAuth
   createWebSocket: (url: string, protocols?: string | string[], options?: ChatSocketOptions) => WebSocket
   makeTurnId: () => string
-  /** GET /v1/chat/access with the token of the failed upgrade. */
-  checkAccess: (chatId: string, token: string) => Promise<AccessCheck>
+  /** GET /v1/chat/access with the token of the failed upgrade. Phase 2 only. */
+  checkAccess?: (chatId: string, token: string) => Promise<AccessCheck>
   /** resume_seq of a new history get. The session uses it once after invalid_cursor. */
   fetchResumeSeq: (chatId: string) => Promise<number>
   lifecycle?: AppLifecycle
@@ -509,7 +509,7 @@ export class DirectChatSession implements ChatTransportSession {
         this.scheduleRetry(action.retryAfterMs)
         return
       case 'transient':
-        if (!opened && !this.cycle.diagnosed && token) {
+        if (!opened && !this.cycle.diagnosed && token && this.deps.checkAccess) {
           void this.diagnose(token)
           return
         }
@@ -519,11 +519,16 @@ export class DirectChatSession implements ChatTransportSession {
 
   /** A native socket hides the HTTP status of a failed upgrade. Ask the access route once per cycle. */
   private async diagnose(token: string): Promise<void> {
+    const checkAccess = this.deps.checkAccess
+    if (checkAccess === undefined) {
+      this.scheduleRetry(null)
+      return
+    }
     this.cycle.diagnosed = true
     const turn = this.turn
     let check: AccessCheck
     try {
-      check = await this.deps.checkAccess(this.chatId, token)
+      check = await checkAccess(this.chatId, token)
     } catch {
       check = { kind: 'retry' }
     }

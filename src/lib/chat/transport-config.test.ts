@@ -15,12 +15,12 @@ describe('resolveChatTransport', () => {
   })
 
   it('selects the direct transport for an https origin', () => {
-    expect(resolve('https://chat.kyaloon.in')).toEqual({ kind: 'direct', origin: 'https://chat.kyaloon.in' })
-    expect(resolve('https://chat.kyaloon.in/')).toEqual({ kind: 'direct', origin: 'https://chat.kyaloon.in' })
+    expect(resolve('https://chat.kyaloon.in')).toEqual({ kind: 'direct', origin: 'https://chat.kyaloon.in', apiBase: API })
+    expect(resolve('https://chat.kyaloon.in/')).toEqual({ kind: 'direct', origin: 'https://chat.kyaloon.in', apiBase: API })
   })
 
   it('allows http only in a development build', () => {
-    expect(resolve('http://localhost:8787', true)).toEqual({ kind: 'direct', origin: 'http://localhost:8787' })
+    expect(resolve('http://localhost:8787', true)).toEqual({ kind: 'direct', origin: 'http://localhost:8787', apiBase: API })
     expect(resolve('http://localhost:8787', false).kind).toBe('invalid')
   })
 

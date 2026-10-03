@@ -1,10 +1,10 @@
 /**
  * Which server the chat socket and the chat HTTP calls use (spec 1 section 11).
- * One value selects one transport for all three: the socket, the list and the get.
+ * One value selects the socket transport. In phase 1 the chat HTTP calls stay on the RealDose API in both modes.
  */
 export type ChatTransportConfig =
   | { kind: 'legacy'; apiBase: string }
-  | { kind: 'direct'; origin: string }
+  | { kind: 'direct'; origin: string; apiBase: string }
   | { kind: 'invalid'; reason: string }
 
 export interface ChatTransportInput {
@@ -40,5 +40,5 @@ export function resolveChatTransport(input: ChatTransportInput): ChatTransportCo
   if (url.pathname !== '/' || url.search.length > 0 || url.hash.length > 0) {
     return invalid('EXPO_PUBLIC_CHAT_API_URL must be an origin with no path, query or fragment')
   }
-  return { kind: 'direct', origin: url.origin }
+  return { kind: 'direct', origin: url.origin, apiBase: input.apiBase }
 }

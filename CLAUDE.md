@@ -22,7 +22,7 @@
 - Expo Router in `app/`. Shared code in `src/` (import alias `@/`).
 - Auth: Supabase project `jcwjehiiilfougysswis` (Apple and Google). Sessions stay in the Keychain (`src/lib/secure-store-adapter.ts`).
 - Chat: a WebSocket to RealDose Fastify (`/api/chat/ws`). Fastify checks the token and forwards the socket to the kyaloonAI Worker.
-- Direct chat (spec 1, off by default): when `EXPO_PUBLIC_CHAT_API_URL` is set, the socket and the chat history calls go to the kyaloonAI Worker. The token goes in the `Authorization` header. Spec: `docs/superpowers/specs/2026-10-03-direct-mobile-chat-connection-design.md`.
+- Direct chat (spec 1, off by default): when `EXPO_PUBLIC_CHAT_API_URL` is set, the chat socket goes to the kyaloonAI Worker (`/v1/chat/ws`). The token goes in the `Authorization` header. Chat HTTP stays on the RealDose API in phase 1. Spec: `docs/superpowers/specs/2026-10-03-direct-mobile-chat-connection-design.md`.
 - Tests: vitest, node environment, files `src/**/*.test.ts`.
 - UI kit (owner decision, 2026-10-02): HeroUI Native with Uniwind (Tailwind 4). Do not add a second component kit. Spec: `docs/superpowers/specs/2026-10-02-04c-component-library-v2.md`.
 

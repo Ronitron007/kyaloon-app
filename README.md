@@ -34,7 +34,7 @@ Expo generates `ios/` (Continuous Native Generation). Do not edit it. After a ch
 | EXPO_PUBLIC_SUPABASE_URL | Supabase auth | https://jcwjehiiilfougysswis.supabase.co | same |
 | EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY | Supabase auth | publishable key (sb_publishable_...) | same |
 | EXPO_PUBLIC_API_URL | RealDose API base, ends with /api | https://api.kyaloon.in/api | https://api.kyaloon.com/api |
-| EXPO_PUBLIC_CHAT_API_URL | Direct chat: HTTPS origin of the kyaloonAI Worker, with no path. When set, the chat calls skip the RealDose API. | not set | not set |
+| EXPO_PUBLIC_CHAT_API_URL | Direct chat socket: HTTPS origin of the kyaloonAI Worker, with no path. Chat HTTP stays on the RealDose API in phase 1. | not set | not set |
 | EXPO_PUBLIC_WS_ORIGIN | Dev builds only: Origin header of the chat socket, for an API on localhost or a LAN address. | not set | not set |
 | EXPO_PUBLIC_CHAT_PRECONNECT | 0 turns off the chat preconnect | not set | not set |
 | EXPO_PUBLIC_CLAUDE_TRACE | 1 shows reasoning bubbles | optional | not set |
@@ -55,7 +55,7 @@ Each `EXPO_PUBLIC_` value goes into the app bundle, so anyone can read it. Never
 2. The app opens a WebSocket to `/api/chat/ws` on the RealDose API. The access token goes in the WebSocket subprotocol.
 3. The API checks the token and forwards the socket to the kyaloonAI Worker.
 4. Chat needs a session. With no session, the app shows the sign-in screen and opens no socket.
-5. Direct chat (spec 1, off by default): when `EXPO_PUBLIC_CHAT_API_URL` is set, the app opens the socket on the kyaloonAI Worker (`/v1/chat/ws`) and reads the chat history there. The access token goes in the `Authorization` header, not in the subprotocol.
+5. Direct chat (spec 1, off by default): when `EXPO_PUBLIC_CHAT_API_URL` is set, the app opens only the chat socket on the kyaloonAI Worker (`/v1/chat/ws`). The access token goes in the `Authorization` header, not in the subprotocol. In phase 1 the chat history calls stay on the RealDose API.
 
 ## Troubleshooting
 

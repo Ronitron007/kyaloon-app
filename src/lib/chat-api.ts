@@ -5,7 +5,7 @@ import { apiBase } from './api-base'
 import { appLifecycle } from './app-lifecycle'
 import { supabase } from './supabase'
 import { createChatAuth, type AuthSource, type AuthSourceResult } from './chat/auth-coordinator'
-import { ChatHttpError, createDirectChatHttp } from './chat/direct-http'
+import { ChatHttpError } from './chat/direct-http'
 import { createChatSocket } from './chat/socket'
 import { resolveChatTransport } from './chat/transport-config'
 import { ChatSession } from './chat/stream/ChatSession'
@@ -50,15 +50,6 @@ const supabaseAuthSource: AuthSource = {
 }
 
 const chatAuth = createChatAuth(supabaseAuthSource)
-
-const directHttp = chatTransport.kind === 'direct'
-  ? createDirectChatHttp({
-      origin: chatTransport.origin,
-      auth: chatAuth,
-      fetch: (url, init) => fetch(url, init),
-      onAuthFailed: () => { onChatAuthFailed?.() },
-    })
-  : null
 
 /** An invalid EXPO_PUBLIC_CHAT_API_URL makes chat unavailable. It never falls back to Railway. */
 class UnavailableChatSession implements ChatTransportSession {
@@ -126,8 +117,7 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
     }
   }
   if (chatTransport.kind === 'invalid') return new UnavailableChatSession()
-  if (chatTransport.kind === 'direct' && directHttp) {
-    const http = directHttp
+  if (chatTransport.kind === 'direct') {
     return new DirectChatSession({
       origin: chatTransport.origin,
       chatId,
@@ -135,8 +125,13 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       auth: chatAuth,
       createWebSocket: createChatSocket,
       makeTurnId: () => Crypto.randomUUID(),
-      checkAccess: (id, token) => http.access(id, token),
-      fetchResumeSeq: async id => (await http.get(userId, id)).resume_seq,
+      // Phase 1: the RealDose get. Its version is a safe start, because the Worker clamps it to the stable boundary.
+      fetchResumeSeq: async id => {
+        const token = await chatAuth.token(userId)
+        if (token.kind !== 'token') throw new Error('no session for the cursor reload')
+        const envelope = await chatPost<ChatHistoryResponse>('/chat/get', { chat_id: id, user_id: userId }, token.token)
+        return envelope.resume_seq ?? envelope.version
+      },
       lifecycle: appLifecycle,
       onAuthFailed: () => { onChatAuthFailed?.() },
       onChatIdChange,
@@ -198,16 +193,14 @@ export const chatApi = {
     sessions.clear()
   },
 
-  /** Legacy: POST /chat/get with the bearer token. Direct: POST /v1/chat/get with only chat_id. */
+  /** POST /chat/get on the RealDose API. Phase 1 keeps chat HTTP there in both modes. */
   get: async (chat_id: string, user_id: string, _version?: number, token?: string | null): Promise<ChatHistoryResponse> => {
     if (chatTransport.kind === 'invalid') throw misconfigured()
-    if (directHttp) return directHttp.get(user_id, chat_id)
     return chatPost<ChatHistoryResponse>('/chat/get', { chat_id, user_id }, token || undefined)
   },
 
-  history: async (userId: string, token: string): Promise<HistoryResponse> => {
+  history: async (_userId: string, token: string): Promise<HistoryResponse> => {
     if (chatTransport.kind === 'invalid') throw misconfigured()
-    if (directHttp) return directHttp.history(userId)
     return chatGet<HistoryResponse>('/chat/history', token)
   },
 }

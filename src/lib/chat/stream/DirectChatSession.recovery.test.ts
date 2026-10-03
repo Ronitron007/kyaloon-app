@@ -112,6 +112,18 @@ describe('close codes', () => {
 })
 
 describe('opaque upgrade failure', () => {
+  it('retries after 1 second when the session has no access check (phase 1)', async () => {
+    const { session } = makeSession({ checkAccess: undefined })
+    startTurn(session, 'hi', 7)
+    await settle()
+    latest().serverClose(1006)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(FakeSocket.all).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await settle()
+    expect(FakeSocket.all).toHaveLength(2)
+  })
+
   it('calls the access check once per cycle with the same token, then retries', async () => {
     const { session, checkAccess } = makeSession()
     startTurn(session, 'hi', 7)
