@@ -66,7 +66,7 @@ Give the chat screen the shape of a modern chat app: a clean header, a history d
 ### 4.2 History drawer
 
 - R7. Use `Drawer` from `react-native-drawer-layout` with `drawerPosition="right"` and `drawerType="slide"`. The drawer is 80% of the screen width.
-- R8. The History button opens the drawer. A swipe from the right edge also opens it. A tap on the dimmed chat, or a swipe to the right, closes it. The drawer closes the keyboard when it opens (`keyboardDismissMode="on-drag"`).
+- R8. The History button opens the drawer. A swipe from the right edge also opens it. A tap on the dimmed chat, or a swipe to the right, closes it. The button and the swipe both close the keyboard with `KeyboardController.dismiss()`, so the enriched field also loses focus (spec 04b R11). The drawer's own `Keyboard.dismiss()` does not do that.
 - R9. The list shows the chats in `conversations` order (newest first). A row shows the title, or "Untitled chat". The open chat has a rounded highlight (`bg-default`). A tap opens the chat and closes the drawer (`switchConversation`).
 - R10. The list shows the first 8 chats. When there are more, a "See all…" row shows under them. A tap shows all chats. The list goes back to 8 when the drawer closes.
 - R11. A row shows a pencil icon after the title when that chat has a draft (R16). The open chat shows no pencil.
@@ -79,12 +79,12 @@ Give the chat screen the shape of a modern chat app: a clean header, a history d
 - R15. The composer is one rounded field (fully round ends, `bg-surface`, a 1 pt `border-border` line). The text field has no border of its own. A round send button (36 pt) sits inside the field, on the right, at the bottom edge. It shows an arrow-up icon. It has no text and no "End" button next to it.
 - R16. The send button is a kit `Button` (`variant="primary"`, `isIconOnly`) with the accessibility label "Send". It is disabled when the field is empty or the composer is disabled. All 04b send rules stay: trim, the 8,000 character limit, the 10 mention limit, and the sensitive-data warning.
 - R17. The mention pick list and the character counter stay where they are: the list above the field, the counter under it.
-- R18. When the chat has ended, the composer stays on screen but is disabled, with the placeholder "This chat has ended". A "Start a new chat" button shows above it.
+- R18. When the chat has ended, the composer stays on screen but is disabled, with the placeholder "This chat has ended". The field clears, and the ended chat keeps no draft. A "Start a new chat" button shows above it.
 
 ### 4.4 Drafts
 
 - R19. Each chat has its own draft. A new chat uses the key `new`. A saved chat uses its `chat_id`.
-- R20. When the open chat changes, the composer saves the HTML and the text of the field under the old key. Then it loads the draft of the new key with `setValue`, or clears the field. A field with only white space saves no draft and removes the old one.
+- R20. When the open chat changes, the composer saves the HTML and the text of the field under the old key. Then it loads the draft of the new key with `setValue`, or clears the field. A field with only white space saves no draft and removes the old one. If the HTML read fails, the plain text is the draft, without its mentions, and the load still runs. A new composer loads the draft of the open chat.
 - R21. Drafts stay in memory only. A change of account clears them, as it clears the chats.
 - R22. A send clears the draft of the chat.
 
@@ -169,3 +169,4 @@ function historyRows(conversations: ChatMetadata[], showAll: boolean): { rows: C
 - **D7. Drafts in memory only.** A draft can hold health data. Rejected: the device store, because it keeps text on the phone after the app closes.
 - **D8. The composer stays mounted when a chat ends.** A hidden composer cannot save the draft of the chat that the user leaves. So the composer is disabled, not removed.
 - **D9. No simulator run in this change.** The build Mac for this change has no Xcode. The owner runs the change on an iPhone. The checks are R25 to R27.
+- **D10. A restored draft that ends in an open mention (for example "@vit") opens the pick list again.** The user was in the middle of a mention, so the list helps. A code review on 2026-10-04 found this, and we keep it.

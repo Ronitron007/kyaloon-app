@@ -22,18 +22,22 @@ export interface ChatComposerProps {
   onSend: (text: string, opts: SendMessageOpts) => void
   /** The draft key of the open chat (spec chat shell R19). */
   draftKey: string
+  /** The open chat has ended. Its field clears, and it keeps no draft (spec chat shell R18). */
+  ended: boolean
   loadDraft: (key: string) => ChatDraft | undefined
   saveDraft: (key: string, draft: ChatDraft | null) => void
 }
 
-export function ChatComposer({ disabled, placeholder, onSend, draftKey, loadDraft, saveDraft }: ChatComposerProps) {
+export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, loadDraft, saveDraft }: ChatComposerProps) {
   const ref = useRef<EnrichedTextInputInstance>(null)
   const mentionAllowed = useRef(true)
   const { toast } = useToast()
   const [text, setText] = useState('')
   // The switch below reads the text after an await, so it needs the value of now, not of the last render.
   const textRef = useRef('')
-  const shownKey = useRef(draftKey)
+  // Null until the first run, so a new composer loads the draft of the open chat.
+  const shownKey = useRef<string | null>(null)
+  const shownEnded = useRef(false)
   const switches = useRef<Promise<void>>(Promise.resolve())
   const [search, setSearch] = useState<MentionSearchState>({ status: 'idle' })
   const searcher = useMemo(() => createMentionSearch({ fetch: fetchAutocomplete, onState: setSearch }), [])
@@ -52,22 +56,37 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, loadDraf
     setText(value)
   }
 
-  // Spec chat shell R20: keep the draft of the chat the user leaves, and show the draft of the next chat.
-  // The switches run one after another, so a fast second switch reads the field after the first one.
+  // Reads the field as a draft. If the HTML read fails, the plain text is the draft, without its mentions.
+  const readField = async (): Promise<ChatDraft | null> => {
+    const value = textRef.current
+    if (!value.trim()) return null
+    try {
+      return { html: (await ref.current?.getHTML()) ?? value, text: value }
+    } catch {
+      return { html: value, text: value }
+    }
+  }
+
+  // Spec chat shell R18 and R20: keep the draft of the chat the user leaves, and show the draft of the next chat.
+  // The steps run one after another, so a fast second switch reads the field after the first one.
   useEffect(() => {
     switches.current = switches.current.then(async () => {
       const from = shownKey.current
-      if (from === draftKey) return
-      shownKey.current = draftKey
-      const outgoing = textRef.current
-      const html = outgoing.trim() ? (await ref.current?.getHTML()) ?? '' : ''
-      saveDraft(from, outgoing.trim() ? { html, text: outgoing } : null)
-      const incoming = loadDraft(draftKey)
-      searcher.cancel()
-      ref.current?.setValue(incoming?.html ?? '')
-      showText(incoming?.text ?? '')
-    }).catch(() => {})
-  }, [draftKey, loadDraft, saveDraft, searcher])
+      if (from !== draftKey) {
+        shownKey.current = draftKey
+        if (from !== null) saveDraft(from, shownEnded.current ? null : await readField())
+        const incoming = loadDraft(draftKey)
+        searcher.cancel()
+        ref.current?.setValue(incoming?.html ?? '')
+        showText(incoming?.text ?? '')
+      }
+      shownEnded.current = ended
+      if (ended && textRef.current) {
+        ref.current?.setValue('')
+        showText('')
+      }
+    }).catch(() => {}) // A rejected step must not stop the later steps.
+  }, [draftKey, ended, loadDraft, saveDraft, searcher])
 
   const pick = (item: MentionData) => {
     ref.current?.setMention('@', `@${item.label}`, { 'data-id': item.id, 'data-type': item.type })
@@ -87,7 +106,7 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, loadDraf
       onSend(check.text, { mentions: check.mentions })
       ref.current?.setValue('')
       showText('')
-      saveDraft(shownKey.current, null)
+      if (shownKey.current !== null) saveDraft(shownKey.current, null)
     }
     if (check.kind === 'send') {
       commit()

@@ -162,6 +162,8 @@ export function ChatScreen() {
         drawerPosition="right"
         drawerType="slide"
         keyboardDismissMode="on-drag"
+        // The drawer calls Keyboard.dismiss(), which does not blur the enriched field (spec 04b R11).
+        onGestureStart={dismissKeyboard}
         drawerStyle={{ width: '80%', backgroundColor: background }}
         renderDrawerContent={() => (
           <HistoryDrawer
@@ -301,6 +303,7 @@ export function ChatScreen() {
                 placeholder={activeEntry.chatEnded ? 'This chat has ended' : 'Ask anything'}
                 onSend={(text, opts) => { void sendMessage(text, opts) }}
                 draftKey={draftKeyFor(activeChatId)}
+            ended={activeEntry.chatEnded}
                 loadDraft={loadDraft}
                 saveDraft={saveDraft}
               />
