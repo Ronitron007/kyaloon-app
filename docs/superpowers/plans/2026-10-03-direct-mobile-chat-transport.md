@@ -3545,3 +3545,10 @@ Do not push. Report the branch state to the owner and ask before `git push` and 
 - A real staged Supabase sign-in and refresh, and one real reconnect (spec 1 section 14).
 - Every Worker-side row of the spec 1 test table.
 - Spec 2: tool execution in the Worker and the public UI frame contract. Until spec 2 lands, a direct socket can show raw data-tool cards, because `workerFrameToEvent` turns every live `tool_use` into a card.
+
+## Phase 1 split (owner decision, 2026-10-04)
+
+- Phase 1 moves only the chat socket to the Worker (`/v1/chat/ws`). Chat HTTP (`/chat/get`, `/chat/history`) stays on the RealDose API.
+- The Worker has no `/v1/chat/access` route in phase 1, so the app does not run the access check. An opaque upgrade failure takes the normal 1, 2, 5 second retry.
+- `direct-http.ts` stays in the code for phase 2. Nothing calls it in phase 1.
+- Worker plan: kyaloonAI `docs/superpowers/plans/2026-10-04-direct-chat-ws-phase-1.md`.
