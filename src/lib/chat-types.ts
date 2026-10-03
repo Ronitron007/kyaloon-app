@@ -187,6 +187,8 @@ export interface ChatMessage {
   status?: 'sending' | 'sent' | 'error'
   created_at?: string
   turn_id?: string
+  /** Seq of the stored row that holds this message. A local message has none until the server echoes it. */
+  seq?: number
   kind?: 'text' | 'reasoning'
   /** Seqs of deltas that built this bubble. Used to replace it from block_end. */
   sourceSeqs?: number[]

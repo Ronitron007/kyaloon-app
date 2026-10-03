@@ -36,6 +36,8 @@ export interface ChatHistoryMessage {
 
 export interface ChatHistoryEnvelope {
   version: number
+  /** Direct route only: all public content at or below this seq is settled (spec 1 section 8). */
+  resume_seq?: number
   messages: ChatHistoryMessage[]
 }
 
@@ -69,6 +71,7 @@ function decodedId(): string {
 export function renderToolToChatMessage(
   toolName: string,
   input: Record<string, unknown>,
+  seq?: number,
 ): ChatMessage {
   const tool_type = RENDER_TOOL_MAP[toolName] ?? toolName
   return {
@@ -77,6 +80,7 @@ export function renderToolToChatMessage(
     content: { tool_type, ...input } as unknown as ToolUseContent,
     status: 'sent',
     created_at: new Date().toISOString(),
+    ...(seq !== undefined && { seq }),
   }
 }
 
@@ -127,6 +131,8 @@ function isAgentActivityBlock(block: ChatHistoryContentBlock): block is Extract<
  */
 export function decodeChatHistory(env: ChatHistoryEnvelope): {
   version: number
+  /** The resume cursor: resume_seq on the direct route, else version. */
+  resumeSeq: number
   messages: ChatMessage[]
 } {
   // Pass 1: collect MCQ tool_results by tool_use_id.
@@ -149,6 +155,8 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
   for (let msgIndex = 0; msgIndex < historyMessages.length; msgIndex++) {
     const msg = historyMessages[msgIndex]
     if (!Array.isArray(msg.content)) continue
+    const rowSeq = typeof msg.seq === 'number' ? msg.seq : undefined
+    const seqField = rowSeq !== undefined ? { seq: rowSeq } : {}
 
     const decodedForMessage: ChatMessage[] = []
     let steps: AgentStep[] = []
@@ -176,6 +184,7 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
           content: block.text,
           status: 'sent',
           created_at: new Date().toISOString(),
+          ...seqField,
         }
         const rowText = block.text
         const own = storedMentions.filter(mention => rowText.includes(`@${mention.label}`))
@@ -192,6 +201,7 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
           status: 'sent',
           created_at: new Date().toISOString(),
           kind: 'reasoning',
+          ...seqField,
         })
         continue
       }
@@ -224,11 +234,12 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
             content,
             status: 'sent',
             created_at: new Date().toISOString(),
+            ...seqField,
           })
           continue
         }
         if (isRenderTool(block.name)) {
-          decodedForMessage.push(renderToolToChatMessage(block.name, input))
+          decodedForMessage.push(renderToolToChatMessage(block.name, input, rowSeq))
         }
         continue
       }
@@ -241,9 +252,13 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
         content: { steps },
         status: 'sent',
         created_at: new Date().toISOString(),
+        ...seqField,
       })
     }
     messages.push(...decodedForMessage)
   }
-  return { version: env.version, messages }
+  const resumeSeq = typeof env.resume_seq === 'number' && Number.isInteger(env.resume_seq) && env.resume_seq >= 0
+    ? env.resume_seq
+    : env.version
+  return { version: env.version, resumeSeq, messages }
 }
