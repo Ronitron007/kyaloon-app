@@ -22,6 +22,8 @@ import { useChatContext } from './ChatProvider'
 import { ChatComposer } from './composer/ChatComposer'
 import { HistoryDrawer } from './HistoryDrawer'
 import { ProductSheet } from './ProductSheet'
+import { ScrollToEndButton } from './ScrollToEndButton'
+import { useStickToEnd } from './useStickToEnd'
 import {
   ConversationStartersCard,
   MultipleChoiceCard,
@@ -116,7 +118,7 @@ export function ChatScreen() {
   const [sheetProductId, setSheetProductId] = useState<string | null>(null)
   const [background] = useCSSVariable(['--color-background']).map(cssColor)
   const scroller = useRef<KeyboardChatScrollViewRef>(null)
-  const pinned = useRef(true)
+  const stick = useStickToEnd(scroller, activeEntry.isStreaming, activeChatId)
   const messages = activeEntry.messages
   const pending = messages.find(message => {
     const content = toolContent(message)
@@ -140,6 +142,7 @@ export function ChatScreen() {
   })()
   const pendingTurnId = lastMessage?.turn_id
   const pendingSteps = pendingTurnId ? activeEntry.agentSteps[pendingTurnId] ?? [] : []
+  const showWelcome = messages.length === 0 && !activeEntry.isStreaming && !activeEntry.loadError
 
   if (!loading && !user) return <Redirect href="/sign-in" />
 
@@ -196,24 +199,23 @@ export function ChatScreen() {
             <KeyboardChatScrollView
               ref={scroller}
               className="flex-1"
-              contentContainerClassName="p-4 pb-6 grow"
+              contentContainerClassName={showWelcome ? 'p-4 pb-6 grow' : 'p-4 pb-6'}
               offset={keyboardOffset}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
-              onScroll={event => {
-                const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent
-                pinned.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 80
-              }}
               scrollEventThrottle={16}
-              onContentSizeChange={() => {
-                if (pinned.current) scroller.current?.scrollToEnd({ animated: true })
-              }}
+              onLayout={stick.onLayout}
+              onScroll={stick.onScroll}
+              onScrollBeginDrag={stick.onScrollBeginDrag}
+              onScrollEndDrag={stick.onScrollEndDrag}
+              onMomentumScrollEnd={stick.onMomentumScrollEnd}
+              onContentSizeChange={stick.onContentSizeChange}
             >
               <Pressable accessible={false} className="grow" onPress={dismissKeyboard}>
                 {activeEntry.loadError ? (
                   <Text className="text-danger">{LOAD_ERROR_TEXT[activeEntry.loadError]}</Text>
                 ) : null}
-                {messages.length === 0 && !activeEntry.isStreaming && !activeEntry.loadError ? (
+                {showWelcome ? (
                   <View className="flex-1 justify-center py-12">
                     <Text className="text-[28px] text-foreground">What can we help with?</Text>
                   </View>
@@ -289,6 +291,12 @@ export function ChatScreen() {
                     content={pendingContent}
                     onSubmit={answers => { void submitMcqAnswers(pendingContent.tool_use_id, answers) }}
                   />
+                </View>
+              ) : null}
+
+              {stick.showJumpButton ? (
+                <View className="items-center pb-2">
+                  <ScrollToEndButton onPress={stick.jumpToEnd} />
                 </View>
               ) : null}
 

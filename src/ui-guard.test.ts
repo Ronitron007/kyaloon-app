@@ -5,6 +5,7 @@ import signIn from '../app/sign-in.tsx?raw'
 import chatHeader from './components/chat/ChatHeader.tsx?raw'
 import chatMarkdown from './components/chat/ChatMarkdown.tsx?raw'
 import chatScreen from './components/chat/ChatScreen.tsx?raw'
+import scrollToEndButton from './components/chat/ScrollToEndButton.tsx?raw'
 import chatComposer from './components/chat/composer/ChatComposer.tsx?raw'
 import mentionPickList from './components/chat/composer/MentionPickList.tsx?raw'
 import historyDrawer from './components/chat/HistoryDrawer.tsx?raw'
@@ -23,6 +24,7 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'app/sign-in.tsx', source: signIn, styles: 0 },
   { file: 'app/auth/callback.tsx', source: callback, styles: 0 },
   { file: 'src/components/chat/ChatScreen.tsx', source: chatScreen, styles: 2 },
+  { file: 'src/components/chat/ScrollToEndButton.tsx', source: scrollToEndButton, styles: 0 },
   { file: 'src/components/chat/ToolCards.tsx', source: toolCards, styles: 0 },
   { file: 'src/components/chat/ChatMarkdown.tsx', source: chatMarkdown, styles: 0 },
   { file: 'src/components/chat/composer/ChatComposer.tsx', source: chatComposer, styles: 1 },
