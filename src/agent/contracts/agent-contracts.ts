@@ -796,6 +796,26 @@ export type ChatErrorFrame = z.infer<typeof ChatErrorFrame>;
 export const PongFrame = obj({ type: z.literal('pong') });
 export type PongFrame = z.infer<typeof PongFrame>;
 
+export const AckDisposition = z.enum(['accepted', 'duplicate', 'late_recorded', 'rejected']);
+export type AckDisposition = z.infer<typeof AckDisposition>;
+
+/**
+ * Sent only after the durable commit. A successful WebSocket send is not an acknowledgement.
+ * A direct v1 socket gets it for an MCQ answer. The phase-1 app drops frame types it does not know.
+ */
+export const ToolResultAck = obj({
+  type: z.literal('tool_result_ack'),
+  turn_id: Uuid,
+  tool_use_id: ToolUseId,
+  disposition: AckDisposition,
+  result_seq: Seq.nullable(),
+  code: z.literal('invalid_tool_result').optional(),
+}).superRefine((ack, ctx) => {
+  if (ack.disposition === 'rejected' && ack.code === undefined) issue(ctx, 'invalid_type', ['code']);
+  if (ack.disposition !== 'rejected' && ack.code !== undefined) issue(ctx, 'unknown_key', ['code']);
+});
+export type ToolResultAck = z.infer<typeof ToolResultAck>;
+
 export const ChatServerFrame = z.discriminatedUnion('type', [
   TurnBeginFrame,
   DeltaFrame,
@@ -807,6 +827,7 @@ export const ChatServerFrame = z.discriminatedUnion('type', [
   TurnEndFrame,
   ChatErrorFrame,
   PongFrame,
+  ToolResultAck,
 ]);
 export type ChatServerFrame = z.infer<typeof ChatServerFrame>;
 
@@ -1818,7 +1839,12 @@ export type ServerToolResult = z.infer<typeof ServerToolResult>;
 
 const UNKNOWN_CAUSES: ReadonlySet<string> = new Set(['no_response', 'cancel_timeout', 'orphan_recovered', 'invalid_result']);
 
-/** The rules of spec 7.4 for a server outcome of a known call. */
+/**
+ * The rules of spec 7.4 for a server outcome of a known call. Under `executor_unavailable`, an
+ * issued call reports `outcome_unknown`/`no_response` for every action, and an unsent call
+ * reports `not_run`/`not_sent` for every action (node 07 section 8.1). The fixed unknown note
+ * binds device calls only: a human wait that expires gets its own code-owned note.
+ */
 export function validateServerToolResult(call: { name: string; input: unknown }, result: ServerToolResult): ContractError[] {
   const errors: ContractError[] = [];
   const mismatch = (segments: PathSegment[]) => errors.push(contextError('I04', segments));
@@ -1832,6 +1858,7 @@ export function validateServerToolResult(call: { name: string; input: unknown },
   } else if (results === undefined || results.length !== actions.length) {
     mismatch(['results']);
   } else {
+    const issued = results[0]?.status === 'outcome_unknown';
     results.forEach((actionResult, i) => {
       const action = actions[i];
       if (action === undefined) return;
@@ -1844,10 +1871,14 @@ export function validateServerToolResult(call: { name: string; input: unknown },
       const notSent = actionResult.status === 'not_run' && actionResult.reason === 'not_sent';
       if (UNKNOWN_CAUSES.has(result.cause) && !(unknown && actionResult.reason === result.cause)) mismatch(['results', i, 'reason']);
       if ((result.cause === 'dropped_parallel' || result.cause === 'no_running_task') && !notSent) mismatch(['results', i, 'reason']);
-      if (result.cause === 'executor_unavailable' && !unknown && !notSent) mismatch(['results', i, 'status']);
+      if (result.cause === 'executor_unavailable') {
+        if (issued && !unknown) mismatch(['results', i, 'status']);
+        else if (issued && actionResult.reason !== 'no_response') mismatch(['results', i, 'reason']);
+        else if (!issued && !notSent) mismatch(['results', i, 'status']);
+      }
     });
   }
-  if (UNKNOWN_CAUSES.has(result.cause)) {
+  if (UNKNOWN_CAUSES.has(result.cause) && getCapabilityContract(call.name)?.role === 'device') {
     const prefixed = `${INVALID_RESULT_NOTE_PREFIX} ${SERVER_UNKNOWN_NOTE}`;
     const ok = result.note === SERVER_UNKNOWN_NOTE || (result.cause === 'invalid_result' && result.note === prefixed);
     if (!ok) mismatch(['note']);
@@ -3145,22 +3176,6 @@ export type CancelStepFrame = z.infer<typeof CancelStepFrame>;
 export const QueuedFrame = obj({ type: z.literal('queued'), turn_id: Uuid, position: int(1) });
 export type QueuedFrame = z.infer<typeof QueuedFrame>;
 
-export const AckDisposition = z.enum(['accepted', 'duplicate', 'late_recorded', 'rejected']);
-export type AckDisposition = z.infer<typeof AckDisposition>;
-
-/** Sent only after the durable commit. A successful WebSocket send is not an acknowledgement. */
-export const ToolResultAck = obj({
-  type: z.literal('tool_result_ack'),
-  turn_id: Uuid,
-  tool_use_id: ToolUseId,
-  disposition: AckDisposition,
-  result_seq: Seq.nullable(),
-  code: z.literal('invalid_tool_result').optional(),
-}).superRefine((ack, ctx) => {
-  if (ack.disposition === 'rejected' && ack.code === undefined) issue(ctx, 'invalid_type', ['code']);
-  if (ack.disposition !== 'rejected' && ack.code !== undefined) issue(ctx, 'unknown_key', ['code']);
-});
-export type ToolResultAck = z.infer<typeof ToolResultAck>;
 
 export const BuyingErrorCode = z.enum([
   ...ChatErrorCode.options,
@@ -3348,37 +3363,54 @@ export function validateExecutorAuthorizationCase(value: ExecutorAuthorizationCa
 export const SubmissionDecision = obj({
   ack: AckDisposition.nullable(),
   error: z.enum(['turn_conflict', 'result_conflict', 'invalid_tool_result']).nullable(),
+  /** A new outcome row or late-note row. */
   new_row: z.boolean(),
+  /** A new receipt row for this submission ID. */
+  receipt: z.boolean(),
 });
 export type SubmissionDecision = z.infer<typeof SubmissionDecision>;
 
 const SubmissionCaseShape = obj({
   submission: obj({ turn_id: Uuid, digest: Sha256 }),
   stored: obj({ digest: Sha256, ack: AckDisposition }).nullable(),
-  call: obj({ state: z.enum(['pending', 'accepted', 'closed_by_server']), accepted_digest: Sha256.nullable(), late_note: z.boolean() }),
+  /** The submission ID already names another message, such as a user message. */
+  turn_id_taken: z.boolean(),
+  call: obj({ state: z.enum(['pending', 'accepted', 'closed_by_server']), accepted_digest: Sha256.nullable(), late_digest: Sha256.nullable() }),
   payload_valid: z.boolean(),
   decision: SubmissionDecision,
 });
 export type SubmissionFacts = Omit<z.infer<typeof SubmissionCaseShape>, 'decision'>;
 
-/** I13 `submission_idempotent`: spec 10.1 steps 3 to 7. `new_row` means one durable write. */
+/**
+ * I13 `submission_idempotent`: spec 10.1 steps 3 to 7, with the node 07 receipt rules. A new
+ * submission ID that repeats an accepted result or the stored late note writes a receipt only.
+ * A different later late report is a conflict and never replaces the first note.
+ */
 export function decideSubmission(facts: SubmissionFacts): SubmissionDecision {
+  const none = { new_row: false, receipt: false };
   const stored = facts.stored;
   if (stored !== null) {
-    if (stored.digest !== facts.submission.digest) return { ack: null, error: 'turn_conflict', new_row: false };
+    if (stored.digest !== facts.submission.digest) return { ack: null, error: 'turn_conflict', ...none };
     const ack = stored.ack === 'accepted' ? 'duplicate' : stored.ack;
-    return { ack, error: ack === 'rejected' ? 'invalid_tool_result' : null, new_row: false };
+    return { ack, error: ack === 'rejected' ? 'invalid_tool_result' : null, ...none };
   }
-  switch (facts.call.state) {
+  if (facts.turn_id_taken) return { ack: null, error: 'turn_conflict', ...none };
+  const call = facts.call;
+  switch (call.state) {
     case 'pending':
-      return facts.payload_valid ? { ack: 'accepted', error: null, new_row: true } : { ack: 'rejected', error: 'invalid_tool_result', new_row: true };
+      return facts.payload_valid
+        ? { ack: 'accepted', error: null, new_row: true, receipt: true }
+        : { ack: 'rejected', error: 'invalid_tool_result', new_row: true, receipt: true };
     case 'accepted':
-      return facts.call.accepted_digest === facts.submission.digest
-        ? { ack: 'duplicate', error: null, new_row: false }
-        : { ack: null, error: 'result_conflict', new_row: false };
+      return call.accepted_digest === facts.submission.digest
+        ? { ack: 'duplicate', error: null, new_row: false, receipt: true }
+        : { ack: null, error: 'result_conflict', ...none };
     case 'closed_by_server':
-      if (!facts.payload_valid) return { ack: 'rejected', error: 'invalid_tool_result', new_row: false };
-      return { ack: 'late_recorded', error: null, new_row: !facts.call.late_note };
+      if (!facts.payload_valid) return { ack: 'rejected', error: 'invalid_tool_result', ...none };
+      if (call.late_digest === null) return { ack: 'late_recorded', error: null, new_row: true, receipt: true };
+      return call.late_digest === facts.submission.digest
+        ? { ack: 'late_recorded', error: null, new_row: false, receipt: true }
+        : { ack: null, error: 'result_conflict', ...none };
   }
 }
 
