@@ -35,6 +35,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.0-rc.3",
+    "react-native-drawer-layout": "^4.2.11",
     "react-native-enriched-html": "1.2.0-nightly-20260921-f2554cc76",
     "react-native-gesture-handler": "~3.2.1",
     "react-native-keyboard-controller": "1.22.4",

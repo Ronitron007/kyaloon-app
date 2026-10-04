@@ -25,6 +25,7 @@
 - Direct chat (spec 1, off by default): when `EXPO_PUBLIC_CHAT_API_URL` is set, the chat socket goes to the kyaloonAI Worker (`/v1/chat/ws`). The token goes in the `Authorization` header. Chat HTTP stays on the RealDose API in phase 1. Spec: `docs/superpowers/specs/2026-10-03-direct-mobile-chat-connection-design.md`.
 - Tests: vitest, node environment, files `src/**/*.test.ts`.
 - UI kit (owner decision, 2026-10-02): HeroUI Native with Uniwind (Tailwind 4). Do not add a second component kit. Spec: `docs/superpowers/specs/2026-10-02-04c-component-library-v2.md`.
+- Chat shell: a header, a history drawer on the right (`react-native-drawer-layout`), and one composer field with the send icon inside. The icons are SVG files in `src/components/icons/`. Spec: `docs/superpowers/specs/2026-10-04-chat-shell-drawer-composer.md`.
 
 ## Commands
 
