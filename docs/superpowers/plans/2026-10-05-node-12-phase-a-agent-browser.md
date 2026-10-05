@@ -1,5 +1,7 @@
 # Node 12 Phase A: Agent Browser Core Implementation Plan
 
+> **Superseded (2026-10-05).** Do not run this plan. Use `docs/superpowers/plans/2026-10-05-node-12-phase-a-agent-browser-v2.md`. The v2 plan keeps every part of this plan that still holds and adds the owner decisions of 2026-10-05.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the phase A agent browser: a plain Swift step runner with deadlines and gates, a WKWebView driver, the Expo adapter, a typed TypeScript client, and a developer screen that drives a real merchant page.
