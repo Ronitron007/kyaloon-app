@@ -1,0 +1,59 @@
+name: agent-contracts
+
+# Node 06 mirror gate (kyaloonAI docs/superpowers/specs/2026-10-04-node-06-shared-contracts-design.md, section 3.3).
+# C4: src/agent/contracts/ equals the pinned kyaloonAI release, byte for byte, lock included.
+# C1 and C2: the mirror hash matches its lock, and every fixture passes with the app toolchain.
+# C5: the app typecheck covers the mirror.
+#
+# Owner step: add the secret AGENT_CONTRACTS_SOURCE_TOKEN, a read-only token for the contents of
+# Ronitron007/kyaloonAI. Without it the checkout of the release fails, and so does this job.
+
+on:
+    pull_request:
+        branches: [main]
+    push:
+        branches: [main]
+
+env:
+    # The selected immutable release. Change it only in a deliberate mirror-update PR,
+    # together with the mirror files.
+    AGENT_CONTRACTS_RELEASE: 4a67737f7a0967dfa40b0f8f2fada8addf74c872
+
+jobs:
+    contracts:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  path: app
+
+            - name: Check out the pinned kyaloonAI release
+              uses: actions/checkout@v4
+              with:
+                  repository: Ronitron007/kyaloonAI
+                  ref: ${{ env.AGENT_CONTRACTS_RELEASE }}
+                  token: ${{ secrets.AGENT_CONTRACTS_SOURCE_TOKEN }}
+                  path: kyaloonai
+
+            - uses: pnpm/action-setup@v3
+              with:
+                  version: 10
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+
+            - name: Install the release tooling
+              run: pnpm install --frozen-lockfile --dir kyaloonai
+
+            - name: C4 (the mirror equals the pinned release)
+              run: pnpm --dir kyaloonai contracts:sync -- --source-ref "$AGENT_CONTRACTS_RELEASE" --app "$GITHUB_WORKSPACE/app" --check
+
+            - name: Install the app
+              run: npm ci --prefix app
+
+            - name: C5 (typecheck)
+              run: npm run typecheck --prefix app
+
+            - name: C1 and C2 (mirror hash and fixtures)
+              run: npm test --prefix app -- src/agent
