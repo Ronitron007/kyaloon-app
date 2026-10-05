@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Example Whey 2 lb</title>
+<style>
+  body { margin: 0; font: 16px/1.4 -apple-system, system-ui, sans-serif; color: #1a1a1a; background: #fff; }
+  main { padding: 16px; }
+  fieldset { border: 0; padding: 0; margin: 12px 0; }
+  .price { font-size: 20px; font-weight: 600; }
+  #add { width: 100%; padding: 14px; font-size: 16px; }
+  #details { min-height: 2200px; }
+  #sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 45vh; background: #f4f4f4; padding: 16px; }
+</style>
+</head>
+<body>
+<!-- Authored node-06 golden page. Synthetic product, synthetic store. No real brand or person. -->
+<main>
+  <h1>Example Whey 2 lb</h1>
+  <fieldset>
+    <legend>Size</legend>
+    <label><input type="radio" name="size" value="1lb"> 1 lb</label>
+    <label><input type="radio" name="size" value="2lb"> 2 lb</label>
+  </fieldset>
+  <label>Quantity <input type="number" aria-label="Quantity" value="1" min="1" max="5"></label>
+  <p class="price">₹2,499</p>
+  <button id="add" type="button">Add to cart</button>
+  <section id="details">
+    <h2>Product details</h2>
+    <p>24 g protein per 33 g scoop. 27 servings per pack.</p>
+  </section>
+</main>
+<div id="sheet" role="dialog" aria-label="Added to cart" hidden>
+  <button type="button">Go to cart</button>
+</div>
+<script>
+  document.getElementById('add').addEventListener('click', function () {
+    document.getElementById('sheet').hidden = false;
+  });
+</script>
+</body>
+</html>

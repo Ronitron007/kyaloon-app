@@ -26,6 +26,7 @@
 - Tests: vitest, node environment, files `src/**/*.test.ts`.
 - UI kit (owner decision, 2026-10-02): HeroUI Native with Uniwind (Tailwind 4). Do not add a second component kit. Spec: `docs/superpowers/specs/2026-10-02-04c-component-library-v2.md`.
 - Chat shell: a header, a history drawer on the right (`react-native-drawer-layout`), and one composer field with the send icon inside. The icons are SVG files in `src/components/icons/`. Spec: `docs/superpowers/specs/2026-10-04-chat-shell-drawer-composer.md`.
+- Agent contracts (node 06): `src/agent/contracts/` is a byte-identical mirror of kyaloonAI `src/contracts/`. Never edit it. Import it through `src/agent/agent-contracts.ts`. To update it, run kyaloonAI `pnpm contracts:sync -- --source-ref <release sha> --app <this repo> --write`, then set the same SHA in `AGENT_CONTRACTS_RELEASE` in `.github/workflows/agent-contracts.yml`.
 
 ## Commands
 
