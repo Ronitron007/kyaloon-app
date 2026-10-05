@@ -4,5 +4,7 @@ import Foundation
 // Add `--write-golden` to write the golden replies in modules/agent-browser/golden/ again.
 let checker = Checker()
 deadlineChecks(checker)
+contractChecks(checker)
+mirrorFixtureChecks(checker)
 print("\(checker.passes) passed, \(checker.failures) failed")
 exit(checker.failures == 0 ? 0 : 1)
