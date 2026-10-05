@@ -85,6 +85,8 @@ The adapter implements the node 06 `NativePageController` exactly. JSON crosses 
 | `clearTask(json)` | `ClearTaskRequest` → `ClearTaskReply` | Drops the task context. Keeps tabs and logins. |
 | `getMode()` | `NativeMode` | `agent` or `user` |
 
+Every adapter method returns one JSON envelope: `{"ok":true,"value":...}` or `{"ok":false,"error":"<code>"}`. Error codes: `invalid_call`, `no_running_task`, `busy`, `no_view`. The TypeScript wrapper unwraps the envelope and checks the value with the node 06 schema.
+
 Events: `onModeChange`, `onNavigation`, `onNavBlocked`, `onDialog`, `onPopup`, `onDownload`, `onProcessTerminated`, `onTabRebuilt`, `onUserTouch`.
 
 Decision D2 (actions beyond contract v1): the core implements every action in section 5. The core parses a superset of the v1 `NativeAction` union. Node 21 sends only the actions that the pinned contract allows. Contract release 4 then turns on the rest without a native change. A build flag `AGENT_BROWSER_PARITY_ACTIONS` lets the developer screen use all actions before release 4.
@@ -95,10 +97,10 @@ The adapter has no cookie read or write method. A unit test checks the export li
 
 ### 4.1 Order of one `step`
 
-1. Parse the request. A parse failure returns every action as `not_run` with reason `invalid_call` (node 06 `StepRejectReason`).
-2. Check the task: `task_id` and contract match the configured task. A mismatch returns `not_run` for every action.
+1. Parse the request. A parse failure rejects the whole step with the error `invalid_call`. No action runs. Node 21 renders the rejected `[last]` line (node 06 `StepRejectReason`). `invalid_call` is not an `ActionResult` reason.
+2. Check the task: `task_id` matches the configured task. A mismatch rejects the step with `no_running_task`.
 3. Check the mode. In user mode, every action is `refused_user_control`, and the page is `withheld`.
-4. Take the serial lock of the active tab. Wait at most 5 s. A second `step` for the same task while one runs fails before any effect.
+4. Take the step lock. A second `step` while one runs is rejected at once with the error `busy`, before any effect.
 5. Start the step deadline: `deadline_ms` from the request, timed by GCD.
 6. Mark the DOM-change baseline (node 13 `mark`).
 7. For each action, in order:
@@ -140,7 +142,7 @@ A timeout frees our wait only. WebKit keeps the script running. If a tab does no
 
 | Action | Where | Default deadline | Settle | Gate | Notes |
 |---|---|---|---|---|---|
-| `navigate` (target or URL) | S | 30 s, plus up to 60 s for a bot challenge | Yes | Scope, order gate | `load(URLRequest)`. A timeout returns `ok` with the note `load_incomplete`, as in Minis. A URL that matches a checkout or payment route of the site policy returns `commit_blocked`. |
+| `navigate` (target or URL) | S | 30 s, plus up to 60 s for a bot challenge | Yes | Scope, order gate | `load(URLRequest)`. A timeout returns `ok` with the note `load_incomplete`, as in Minis. A URL that matches a checkout or payment route of the site policy returns `commit_blocked` with reason `cart_cta` and detail `checkout_route`. A failed load returns `no_effect` with reason `no_change` and detail `load_failed`. |
 | `go_back`, `go_forward`, `reload` | S | 15 s | Yes | Scope | `goBack()`, `goForward()`, `reload()` |
 | `observe` | R | 10 s | No | Redact | Node 13 tree with refs |
 | `get_text`, `get_readable`, `find_elements`, `get_page_info` | R | 10 s | No | Redact | Minis output caps (10,000 and 15,000 characters) |
