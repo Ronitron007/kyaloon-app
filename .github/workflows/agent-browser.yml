@@ -1,0 +1,19 @@
+name: agent-browser
+
+on:
+  pull_request:
+    paths:
+      - 'modules/agent-browser/**'
+      - 'src/agent/contracts/**'
+      - '.github/workflows/agent-browser.yml'
+
+jobs:
+  logic:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift logic checks (node 12)
+        working-directory: modules/agent-browser/ios/Core
+        run: swift run logic-checks
+      - name: Golden files are up to date
+        run: git diff --exit-code modules/agent-browser/golden
