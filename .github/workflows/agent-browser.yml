@@ -17,3 +17,13 @@ jobs:
         run: swift run logic-checks
       - name: Golden files are up to date
         run: git diff --exit-code modules/agent-browser/golden
+
+  webkit:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: WebKit tests on an iOS simulator (node 12)
+        working-directory: modules/agent-browser/ios/Core
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+( Pro| Plus| Pro Max)?' )
+          xcodebuild test -scheme AgentBrowserCore-Package -destination "platform=iOS Simulator,name=$DEVICE" -quiet
