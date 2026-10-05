@@ -306,19 +306,19 @@ XCTest on `Core/`, with local fixture pages:
 6. A page-world script cannot read the agent world and cannot post to the agent reply handler. A post from a cross-origin frame is dropped.
 7. A navigation outside the scope is `scope_blocked`. A cross-host link to a merchant app domain loads in the view, and no app opens.
 8. `upi:` in agent mode is blocked. In user mode it opens.
-8a. A `navigate` to a checkout route from the site policy returns `commit_blocked`, and no request goes out.
-8b. A fixture page that shows a challenge for 20 s, then the real page: the settle waits, the result has `challenge_wait`, and the read shows the real page.
-9. The session lock refuses `set_user_agent` after a login on the same host.
-10. Cookie backup restores a deleted cookie. A live cookie is never replaced.
-11. `get_cookies` never returns a value. The adapter export list has no cookie function.
-12. `execute_js` on a `payment` stage is refused. A `DOMRect` return value does not crash. A password value in the result is redacted.
-13. A screenshot with an unmasked secret field is refused.
-14. A process termination reloads the page and reports `process_terminated`.
+9. A `navigate` to a checkout route from the site policy returns `commit_blocked`, and no request goes out.
+10. A fixture page that shows a challenge for 20 s, then the real page: the settle waits, the result has `challenge_wait`, and the read shows the real page.
+11. The session lock refuses `set_user_agent` after a login on the same host.
+12. Cookie backup restores a deleted cookie. A live cookie is never replaced.
+13. `get_cookies` never returns a value. The adapter export list has no cookie function.
+14. `execute_js` on a `payment` stage is refused. A `DOMRect` return value does not crash. A password value in the result is redacted.
+15. A screenshot with an unmasked secret field is refused.
+16. A process termination reloads the page and reports `process_terminated`.
 
 On a real iPhone (developer screen):
 
-15. The parity test: plan section 1 pass line.
-16. Spike S1 checks (node 26): isolation, observe p50 under 500 ms, masked snapshot p95 at most 1.5 s, native-call p95 at most 20 ms.
+17. The parity test: plan section 1 pass line.
+18. Spike S1 checks (node 26): isolation, observe p50 under 500 ms, masked snapshot p95 at most 1.5 s, native-call p95 at most 20 ms.
 
 ## 16. Done when
 
