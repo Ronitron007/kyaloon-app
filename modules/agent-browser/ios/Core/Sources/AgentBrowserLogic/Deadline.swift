@@ -7,10 +7,12 @@ public enum DeadlineOutcome<Value> {
   case timedOut
 }
 
-/// Races a piece of work against a GCD wall-clock timer.
+/// Races a piece of work against a GCD timer (`DispatchSourceTimer`).
 ///
 /// Spec rule 1.4.3: never use `Task.sleep` for a deadline. Minis measured a 10 s
-/// `Task.sleep` at about 42 s in the background. A `DispatchSourceTimer` keeps wall-clock time.
+/// `Task.sleep` at about 42 s in the background. The timer uses the monotonic `DispatchTime`
+/// clock, so a change of the device clock does not move it. This clock stops while the device
+/// sleeps. Phase B sets the background rules (spec section 11).
 public enum Deadline {
   /// Starts `work`, then blocks the calling thread until `work` calls its completion
   /// or `milliseconds` pass. The first of the two wins. A late completion is ignored.

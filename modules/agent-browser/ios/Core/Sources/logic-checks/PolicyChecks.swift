@@ -46,4 +46,32 @@ func policyChecks(_ c: Checker) {
   c.check("recovery: a payment provider page may not reload", !TabRecovery.mayReload(URL(string: "https://api.razorpay.com/v1/checkout/embedded")!))
   c.check("recovery: a page that is not https may not reload", !TabRecovery.mayReload(URL(string: "http://blinkit.com/")!))
   c.check("recovery: about:blank may not reload", !TabRecovery.mayReload(URL(string: "about:blank")!))
+
+  // Final review I1: a checkout word in any path segment, and the Amazon cart-add URL of the contract.
+  for path in ["/shop/checkout", "/instamart/checkout/address"] {
+    c.check("site policy: \(path) is a checkout route", SitePolicy.isCheckoutRoute(URL(string: "https://x.example\(path)")!))
+  }
+  c.check("recovery: an Amazon cart-add page may not reload",
+          !TabRecovery.mayReload(URL(string: "https://www.amazon.in/gp/aws/cart/add.html?ASIN.1=B0EXAMPLE1&Quantity.1=1")!))
+
+  // Final review I1: the page on screen can differ from the reload target (history.pushState).
+  let product = URL(string: "https://blinkit.com/prn/whey/prid/1")!
+  c.check("recovery: no reload when the page on screen moved to checkout",
+          !TabRecovery.mayReload(current: URL(string: "https://blinkit.com/checkout"), target: product))
+  c.check("recovery: no reload when the page on screen is a payment provider",
+          !TabRecovery.mayReload(current: URL(string: "https://api.razorpay.com/v1/checkout/embedded"), target: product))
+  c.check("recovery: no reload when the page on screen is an Amazon cart-add",
+          !TabRecovery.mayReload(current: URL(string: "https://www.amazon.in/gp/aws/cart/add.html?ASIN.1=B0EXAMPLE1&Quantity.1=1"),
+                                 target: URL(string: "https://www.amazon.in/dp/B0EXAMPLE1")!))
+  c.check("recovery: a product page on screen may reload", TabRecovery.mayReload(current: product, target: product))
+  c.check("recovery: with no page on screen the target rule decides", TabRecovery.mayReload(current: nil, target: product))
+  c.check("recovery: a checkout target may not reload from a product page",
+          !TabRecovery.mayReload(current: product, target: URL(string: "https://blinkit.com/checkout")!))
+
+  // Final review M4: a form resubmission (a back or reload to a POST page) sends the form again.
+  c.check("navigation: an https page loads", NavigationRule.allows(scheme: "https", isFormResubmission: false))
+  c.check("navigation: about and blob load", NavigationRule.allows(scheme: "about", isFormResubmission: false) && NavigationRule.allows(scheme: "BLOB", isFormResubmission: false))
+  c.check("navigation: http is refused", !NavigationRule.allows(scheme: "http", isFormResubmission: false))
+  c.check("navigation: no scheme is refused", !NavigationRule.allows(scheme: nil, isFormResubmission: false))
+  c.check("navigation: a form resubmission is refused", !NavigationRule.allows(scheme: "https", isFormResubmission: true))
 }

@@ -26,9 +26,17 @@ public enum SitePolicy {
   /// through the site's own cart button.
   public static let checkoutSegments: Set<String> = ["checkout", "payment", "payments", "pay"]
 
+  /// A path segment that is a checkout word, at any depth: `/checkout`, `/shop/checkout/address`.
+  /// A segment must equal the word, so `/prn/checkout-cookies` does not match.
   public static func isCheckoutRoute(_ url: URL) -> Bool {
-    guard let first = url.path.split(separator: "/").first else { return false }
-    return checkoutSegments.contains(first.lowercased())
+    url.path.split(separator: "/").contains { checkoutSegments.contains($0.lowercased()) }
+  }
+
+  /// The Amazon cart-add URL of a contract target (entry `amazon_cart_add`). A load of it adds
+  /// the item again, so native code never repeats it by itself.
+  public static func isCartAdd(_ url: URL) -> Bool {
+    guard let host = url.host?.lowercased(), host == "amazon.in" || host.hasSuffix(".amazon.in") else { return false }
+    return url.path.lowercased() == "/gp/aws/cart/add.html"
   }
 
   /// Payment provider hosts. A suffix matches the host itself and its subdomains.

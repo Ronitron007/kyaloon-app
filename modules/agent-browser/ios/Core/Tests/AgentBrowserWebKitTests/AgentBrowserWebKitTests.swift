@@ -35,6 +35,21 @@ final class AgentBrowserWebKitTests: XCTestCase {
     wait(for: [loaded], timeout: 15)
   }
 
+  /// Moves the page to `path` with `history.pushState`, as a single-page site does, and waits for the URL.
+  private func pushState(_ driver: WebKitPageDriver, _ path: String) {
+    let moved = expectation(description: "pushState \(path)")
+    let webView = driver.activeWebView
+    webView.evaluateJavaScript("history.pushState({}, '', '\(path)'); location.pathname") { _, _ in }
+    let started = Date()
+    func poll() {
+      if webView.url?.path == path { moved.fulfill(); return }
+      if Date().timeIntervalSince(started) > 5 { return }
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { poll() }
+    }
+    poll()
+    wait(for: [moved], timeout: 8)
+  }
+
   func testPageFactsComeFromTheActiveTab() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     loadHTML(driver, "<title>Whey | Blinkit</title><p>hi</p>", base: "https://blinkit.com/prn/whey")
@@ -158,5 +173,28 @@ final class AgentBrowserWebKitTests: XCTestCase {
     let outcome = background { driver.load(URL(string: "https://10.255.255.1/")!, deadlineMs: 8_000) }
     XCTAssertEqual(outcome, .processTerminated)
     XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+  }
+
+  // Final review fixes.
+
+  func testATerminatedTabThatMovedToCheckoutIsNotReloaded() {
+    let driver = WebKitPageDriver(dataStoreId: UUID())
+    loadHTML(driver, "<title>Whey</title>", base: "https://shop.example/p/whey")
+    pushState(driver, "/checkout")
+    var reloaded: Bool?
+    driver.onProcessTerminated = { reloaded = $0 }
+    driver.webViewWebContentProcessDidTerminate(driver.activeWebView)
+    XCTAssertEqual(reloaded, false)
+  }
+
+  func testGoBackToAPushStateEntryFinishes() {
+    let driver = WebKitPageDriver(dataStoreId: UUID())
+    loadHTML(driver, "<title>one</title>", base: "https://blinkit.com/one")
+    pushState(driver, "/two")
+    XCTAssertEqual(background { driver.backURL() }?.path, "/one")
+    let started = Date()
+    XCTAssertEqual(background { driver.goBack(deadlineMs: 5_000) }, .finished)
+    XCTAssertLessThan(Date().timeIntervalSince(started), 2.5)
+    XCTAssertEqual(background { driver.currentPage() }.url?.path, "/one")
   }
 }

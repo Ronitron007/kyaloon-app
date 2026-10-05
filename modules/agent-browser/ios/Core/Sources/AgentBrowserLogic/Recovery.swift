@@ -18,6 +18,16 @@ public enum TabRecovery {
   /// A direct load of Blinkit `/checkout` started a payment transaction and locked the cart
   /// (probe, 2026-10-05). An automatic reload of such a page can do the same harm.
   public static func mayReload(_ url: URL) -> Bool {
-    url.scheme?.lowercased() == "https" && !SitePolicy.isCheckoutOrPayment(url)
+    url.scheme?.lowercased() == "https" && !SitePolicy.isCheckoutOrPayment(url) && !SitePolicy.isCartAdd(url)
+  }
+
+  /// The page on screen can differ from the reload target: a script can move the page to
+  /// `/checkout` with `history.pushState`, and that makes no new committed page. Native code
+  /// reloads only when the target may reload and the page on screen is not a checkout,
+  /// payment or cart-add page. With no page on screen, the target rule decides.
+  public static func mayReload(current: URL?, target: URL) -> Bool {
+    guard mayReload(target) else { return false }
+    guard let current else { return true }
+    return !SitePolicy.isCheckoutOrPayment(current) && !SitePolicy.isCartAdd(current)
   }
 }
