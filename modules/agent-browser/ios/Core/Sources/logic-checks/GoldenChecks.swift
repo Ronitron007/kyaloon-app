@@ -22,7 +22,10 @@ func goldenCases() -> [(file: String, json: String)] {
     let runtime = FakeRuntime()
     let runner = Fixture.runner(driver: driver, runtime: runtime)
     setup(runner, driver, runtime)
-    let reply = try! runner.step(Fixture.request(actions))
+    let request = Fixture.request(actions)
+    let reply = try! runner.step(request)
+    // The request goes next to the reply, so the app test can check the reply against its call (contract I04).
+    cases.append(("StepRequest.\(name).json", ContractCoding.encode(request)))
     cases.append(("StepReply.\(name).json", ContractCoding.encode(reply)))
   }
 

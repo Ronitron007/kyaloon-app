@@ -87,28 +87,28 @@ public final class StepRunner {
 
     for (index, action) in request.actions.enumerated() {
       if let rest {
-        results.append(ActionResult(index: index, type: action.type, status: rest.status, reason: rest.reason))
+        results.append(Self.echo(ActionResult(index: index, type: action.type, status: rest.status, reason: rest.reason), action))
         continue
       }
       if mode.mode == .user {
-        results.append(ActionResult(index: index, type: action.type, status: .refusedUserControl, reason: "user_control"))
+        results.append(Self.echo(ActionResult(index: index, type: action.type, status: .refusedUserControl, reason: "user_control"), action))
         rest = (.refusedUserControl, "user_control")
         continue
       }
       if takeCancel() {
-        results.append(ActionResult(index: index, type: action.type, status: .aborted, reason: "user_stop"))
+        results.append(Self.echo(ActionResult(index: index, type: action.type, status: .aborted, reason: "user_stop"), action))
         rest = (.aborted, "user_stop")
         continue
       }
       let remaining = request.deadlineMs - (clock.nowMs() - start)
       if remaining <= 0 && index > 0 {
-        results.append(ActionResult(index: index, type: action.type, status: .notRun, reason: "after_failure", detail: "step_deadline"))
+        results.append(Self.echo(ActionResult(index: index, type: action.type, status: .notRun, reason: "after_failure", detail: "step_deadline"), action))
         rest = (.notRun, "after_failure")
         continue
       }
       markStarted()
       let begun = clock.nowMs()
-      var result = run(action, index: index, remainingMs: max(remaining, 1), scope: scope)
+      var result = Self.echo(run(action, index: index, remainingMs: max(remaining, 1), scope: scope), action)
       result.ms = clock.nowMs() - begun
       actMs += result.ms ?? 0
       results.append(result)
@@ -130,7 +130,7 @@ public final class StepRunner {
   private func run(_ action: ActionPayload, index: Int, remainingMs: Int, scope: TaskScope) -> ActionResult {
     switch action.type {
     case "navigate":
-      var result: ActionResult
+      let result: ActionResult
       switch PolicyGate.checkNavigate(targetId: action.targetId, url: action.url, scope: scope) {
       case .block(let status, let reason, let detail):
         result = ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail)
@@ -138,7 +138,6 @@ public final class StepRunner {
         let url = URL(string: action.url ?? "")!
         result = loadResult(driver.load(url, deadlineMs: min(Self.navigateDeadlineMs, remainingMs)), index: index, type: action.type)
       }
-      result.targetId = action.targetId
       return result
     case "go_back":
       guard let back = driver.backURL() else {
@@ -157,10 +156,17 @@ public final class StepRunner {
         : ActionResult(index: index, type: action.type, status: .notRun, reason: "tab_missing")
     default:
       let outcome = runtime.act(action, index: index, deadlineMs: min(Self.pageActionDeadlineMs, remainingMs))
-      var result = ActionResult(index: index, type: action.type, status: outcome.status, reason: outcome.reason, detail: outcome.detail)
-      result.ref = action.ref
-      return result
+      return ActionResult(index: index, type: action.type, status: outcome.status, reason: outcome.reason, detail: outcome.detail)
     }
+  }
+
+  /// Contract I04: each result carries the ref of its action, and the target_id of a navigate
+  /// action, for every status. The check of a result against its call needs both.
+  static func echo(_ result: ActionResult, _ action: ActionPayload) -> ActionResult {
+    var echoed = result
+    echoed.ref = action.ref
+    echoed.targetId = action.type == "navigate" ? action.targetId : nil
+    return echoed
   }
 
   private func loadResult(_ outcome: LoadOutcome, index: Int, type: String) -> ActionResult {

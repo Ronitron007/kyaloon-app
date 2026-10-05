@@ -179,4 +179,63 @@ func stepRunnerChecks(_ c: Checker) {
     let dead = try runner.loadUrl(LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000))
     c.equal("loadUrl: a dead web process is process_terminated", dead.error, "process_terminated")
   } catch { c.check("loadUrl", false, "\(error)") }
+
+  // 9. Contract I04: every result echoes the ref and the target_id of its action, for every status.
+  echoChecks(c)
+}
+
+/// True when each result has the ref of its action, and the target_id of a navigate action.
+func echoesCall(_ reply: StepReply, _ actions: [ActionPayload]) -> Bool {
+  reply.results.count == actions.count && zip(reply.results, actions).allSatisfy { result, action in
+    result.ref == action.ref && result.targetId == (action.type == "navigate" ? action.targetId : nil)
+  }
+}
+
+func echoChecks(_ c: Checker) {
+  let navigate = ActionPayload(type: "navigate", targetId: "t1", url: Fixture.targetURL)
+  let clicks = (3...6).map { ActionPayload(type: "click", ref: $0) }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = RuntimeActResult(status: .noEffect, reason: "expect_failed")
+    let actions = [clicks[0], clicks[1], navigate]
+    let reply = try Fixture.runner(runtime: runtime).step(Fixture.request(actions))
+    c.check("echo: results after a failure keep ref and target_id", echoesCall(reply, actions), ContractCoding.encode(reply.results))
+  } catch { c.check("echo: after a failure", false, "\(error)") }
+
+  do {
+    let runner = Fixture.runner()
+    runner.mode.set(.user)
+    let actions = [clicks[0], navigate]
+    let reply = try runner.step(Fixture.request(actions))
+    c.check("echo: user mode results keep ref and target_id", echoesCall(reply, actions), ContractCoding.encode(reply.results))
+  } catch { c.check("echo: user mode", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    let runner = Fixture.runner(runtime: runtime)
+    runtime.onAct = { index in if index == 1 { runner.mode.set(.user) } }
+    let reply = try runner.step(Fixture.request(clicks))
+    c.check("echo: takeover results keep ref", echoesCall(reply, clicks), ContractCoding.encode(reply.results))
+  } catch { c.check("echo: takeover", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    let runner = Fixture.runner(runtime: runtime)
+    runtime.onAct = { index in
+      if index == 0 { _ = runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")) }
+    }
+    let actions = Array(clicks.prefix(3))
+    let reply = try runner.step(Fixture.request(actions))
+    c.check("echo: cancelled results keep ref", echoesCall(reply, actions), ContractCoding.encode(reply.results))
+  } catch { c.check("echo: cancel", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let runtime = FakeRuntime()
+    runtime.onAct = { _ in clock.now += 20_000 }
+    let actions = Array(clicks.prefix(3))
+    let reply = try Fixture.runner(runtime: runtime, clock: clock).step(Fixture.request(actions, deadlineMs: 30_000))
+    c.check("echo: step-deadline results keep ref", echoesCall(reply, actions), ContractCoding.encode(reply.results))
+  } catch { c.check("echo: deadline", false, "\(error)") }
 }
