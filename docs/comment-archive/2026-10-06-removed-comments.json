@@ -1,0 +1,2803 @@
+{
+  "commit": "a0a0769f12aca45646d7910bdaddc8d5133e0daf",
+  "date": "2026-10-06",
+  "count": 466,
+  "comments": [
+    {
+      "file": "app/_layout.tsx",
+      "line": 14,
+      "language": "ts",
+      "text": "// The app is light only (spec 04c R9)."
+    },
+    {
+      "file": "app/(dev)/browser-lab.tsx",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 12 developer screen (spec section 12). Development builds only."
+    },
+    {
+      "file": "app/(dev)/browser-lab.tsx",
+      "line": 2,
+      "language": "ts",
+      "text": "// Open it with: xcrun simctl openurl kyaloon-agent-browser kyaloon://browser-lab"
+    },
+    {
+      "file": "modules/agent-browser/index.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 12: the native agent browser (Swift, modules/agent-browser/ios)."
+    },
+    {
+      "file": "modules/agent-browser/index.ts",
+      "line": 2,
+      "language": "ts",
+      "text": "// App code uses the typed client in src/agent/browser/agentBrowser.ts, not these raw methods."
+    },
+    {
+      "file": "modules/agent-browser/index.ts",
+      "line": 8,
+      "language": "ts",
+      "text": "/** Gives control back to the agent. Returns the mode envelope. */"
+    },
+    {
+      "file": "modules/agent-browser/index.ts",
+      "line": 11,
+      "language": "ts",
+      "text": "/** After the web content process dies. `reloaded` is false on a checkout or payment page (owner decision, 2026-10-05). */"
+    },
+    {
+      "file": "modules/agent-browser/index.ts",
+      "line": 18,
+      "language": "ts",
+      "text": "/** A random UUID from SecureStore (src/agent/browser/dataStore.ts). Never the auth user ID. */"
+    },
+    {
+      "file": "modules/agent-browser/ios/AgentBrowserModule.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// The Expo adapter of the agent browser (spec section 3). Every method takes one JSON"
+    },
+    {
+      "file": "modules/agent-browser/ios/AgentBrowserModule.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// string and returns one JSON envelope. The work runs on a background queue, because the"
+    },
+    {
+      "file": "modules/agent-browser/ios/AgentBrowserModule.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "/// step runner blocks while it waits for WebKit on the main thread."
+    },
+    {
+      "file": "modules/agent-browser/ios/AgentBrowserModule.swift",
+      "line": 18,
+      "language": "swift",
+      "text": "// Node 21 and node 22 use this event: after `reloaded: false` the tab stays as it is,"
+    },
+    {
+      "file": "modules/agent-browser/ios/AgentBrowserModule.swift",
+      "line": 19,
+      "language": "swift",
+      "text": "// and the user or the agent decides the next action (owner decision, 2026-10-05)."
+    },
+    {
+      "file": "modules/agent-browser/ios/AgentBrowserView.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// The React Native view that hosts the browser. The `dataStoreId` prop picks the"
+    },
+    {
+      "file": "modules/agent-browser/ios/AgentBrowserView.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// per-user data store (spec section 6.1). The first valid ID attaches the browser."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Package.swift",
+      "line": 2,
+      "language": "swift",
+      "text": "// The plain Swift core of the agent browser (node 12)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Package.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "// AgentBrowserLogic has no UIKit or WebKit import, so it builds and runs on macOS"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Package.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "// with the command line tools: `swift run logic-checks`."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Package.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "// AgentBrowserWebKit and its tests need Xcode and an iOS simulator."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/BrowserBridge.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// The string API that the Expo adapter calls. Each method takes one JSON request and returns"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/BrowserBridge.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// one JSON envelope: `{\"ok\":true,\"value\":...}` or `{\"ok\":false,\"error\":\"<code>\"}` (spec section 3)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "// Codable mirrors of the node 06 native types (agent-contracts@1, release 4a67737, section 12)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "// Swift names are camelCase. ContractCoding converts them to the snake_case JSON keys."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "// The decoder ignores keys that phase A does not read."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 19,
+      "language": "swift",
+      "text": "/// One model action as JSON fields. Page actions keep every field, so node 13 can run them later."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 80,
+      "language": "swift",
+      "text": "/// Phase A sends no signals. Node 13 fills this type later."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 206,
+      "language": "swift",
+      "text": "/// The target fields that native code checks. TaskSpec keys are camelCase in the contract."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 247,
+      "language": "swift",
+      "text": "/// The errors that reject a whole call. Node 21 maps them (spec section 3)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 269,
+      "language": "swift",
+      "text": "/// Decodes one request. Any failure is `invalid_call`."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// The result of a wait that has a deadline."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 10,
+      "language": "swift",
+      "text": "/// Races a piece of work against a GCD timer (`DispatchSourceTimer`)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 11,
+      "language": "swift",
+      "text": "///"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 12,
+      "language": "swift",
+      "text": "/// Spec rule 1.4.3: never use `Task.sleep` for a deadline. Minis measured a 10 s"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 13,
+      "language": "swift",
+      "text": "/// `Task.sleep` at about 42 s in the background. The timer uses the monotonic `DispatchTime`"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 14,
+      "language": "swift",
+      "text": "/// clock, so a change of the device clock does not move it. This clock stops while the device"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 15,
+      "language": "swift",
+      "text": "/// sleeps. Phase B sets the background rules (spec section 11)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 17,
+      "language": "swift",
+      "text": "/// Starts `work`, then blocks the calling thread until `work` calls its completion"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 18,
+      "language": "swift",
+      "text": "/// or `milliseconds` pass. The first of the two wins. A late completion is ignored."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 19,
+      "language": "swift",
+      "text": "///"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 20,
+      "language": "swift",
+      "text": "/// Never call this on the main thread when `work` needs the main thread."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Deadline.swift",
+      "line": 42,
+      "language": "swift",
+      "text": "/// Keeps the first outcome only."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/NavigationRule.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// The phase A navigation rule of the web view (spec section 7, phase A part)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/NavigationRule.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// Phase C adds the full navigation policy: scope, app schemes and universal links."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/NavigationRule.swift",
+      "line": 6,
+      "language": "swift",
+      "text": "/// Only `https`, `about` and `blob` pages load."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/NavigationRule.swift",
+      "line": 7,
+      "language": "swift",
+      "text": "/// A form resubmission never loads. It is a back or a reload to a page that a POST request"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/NavigationRule.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "/// made, and WebKit then sends the form again. The form can be an order or a payment."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// What the native layer knows about the active tab."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "/// True after the web content process of the tab dies, until the next navigation commits."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 21,
+      "language": "swift",
+      "text": "/// Builds the phase A page snapshot. Node 13 replaces the content block later."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 22,
+      "language": "swift",
+      "text": "/// Until then the content is `unavailable reason=loading`, which format v1 allows."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 23,
+      "language": "swift",
+      "text": "/// After the web content process dies, the content is `unavailable reason=process_terminated`."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 30,
+      "language": "swift",
+      "text": "// The content reason and the observation_meta fallback must agree (node 06 invariant I06)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 52,
+      "language": "swift",
+      "text": "/// User mode: no page data leaves the phone (D51)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 65,
+      "language": "swift",
+      "text": "/// The host and the raw path of an HTTPS page, or nil when the contract cannot carry it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 77,
+      "language": "swift",
+      "text": "/// Two or more DNS labels of lowercase ASCII, and a top label that is not all digits."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 89,
+      "language": "swift",
+      "text": "/// The contract path characters, and every `%` followed by two hex digits."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// Page text rules of observation format v1 (node 06 `sanitizePageText` and `quote`)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "/// The cap of a label, such as the page title, in UTF-16 code units (`LABEL_UNITS`)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "/// Replaces page `<` with U+2039 and page `{` with U+FF5B."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 13,
+      "language": "swift",
+      "text": "/// Keeps at most `units` UTF-16 code units. It never cuts a surrogate pair."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 26,
+      "language": "swift",
+      "text": "/// One JSON string literal with the same bytes as JavaScript `JSON.stringify`,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 27,
+      "language": "swift",
+      "text": "/// plus `\\u` escapes for U+007F to U+009F, U+2028 and U+2029."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 51,
+      "language": "swift",
+      "text": "/// A page string for the observation: sanitize, cap, quote."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// The hosts and targets of the configured task (node 06 `configureTask`)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 15,
+      "language": "swift",
+      "text": "/// A scope host, or a subdomain of one."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 22,
+      "language": "swift",
+      "text": "/// Site rules that native code enforces, whatever the model asks."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 24,
+      "language": "swift",
+      "text": "/// Never open these routes by URL. A direct load of Blinkit `/checkout` started a payment"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 25,
+      "language": "swift",
+      "text": "/// transaction that locked the cart (probe, 2026-10-05). The agent reaches checkout only"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 26,
+      "language": "swift",
+      "text": "/// through the site's own cart button."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 29,
+      "language": "swift",
+      "text": "/// A path segment that is a checkout word, at any depth: `/checkout`, `/shop/checkout/address`."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 30,
+      "language": "swift",
+      "text": "/// A segment must equal the word, so `/prn/checkout-cookies` does not match."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 35,
+      "language": "swift",
+      "text": "/// The Amazon cart-add URL of a contract target (entry `amazon_cart_add`). A load of it adds"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 36,
+      "language": "swift",
+      "text": "/// the item again, so native code never repeats it by itself."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 42,
+      "language": "swift",
+      "text": "/// Payment provider hosts. A suffix matches the host itself and its subdomains."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 43,
+      "language": "swift",
+      "text": "/// The list is broad on purpose: a wrong match only stops an automatic reload."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 54,
+      "language": "swift",
+      "text": "/// A checkout route of any site, or any page of a payment provider."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 65,
+      "language": "swift",
+      "text": "/// The phase A policy gate. Phase C adds the order gate for clicks, the secret gate and the power rules."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 67,
+      "language": "swift",
+      "text": "/// A `navigate` must name a pinned target, use that target's URL, stay in scope,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PolicyGate.swift",
+      "line": 68,
+      "language": "swift",
+      "text": "/// and must not be a checkout route."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// Agent mode or user mode (spec section 10)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 10,
+      "language": "swift",
+      "text": "/// The current mode. The first user touch sets `.user`. Only Resume sets `.agent` again."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 54,
+      "language": "swift",
+      "text": "/// The web content process of the tab died before the navigation ended (spec section 11)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 58,
+      "language": "swift",
+      "text": "/// The native browser that the step runner drives. Node 12 implements it with WKWebView."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 59,
+      "language": "swift",
+      "text": "/// The runner calls it on its own queue, never on the main thread."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 63,
+      "language": "swift",
+      "text": "/// The URL of the back item of the active tab, or nil when there is no history."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 81,
+      "language": "swift",
+      "text": "/// The page runtime (node 13). It runs page actions inside the page."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 86,
+      "language": "swift",
+      "text": "/// Phase A has no page runtime. Every page action is `not_run` until node 13 lands."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// Recovery settings (spec section 4.4). Owner decision, 2026-10-05: the dead-tab limit is"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// 120 s, as a setting. A dead tab shows only on page calls, so the phase B watchdog reads it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 15,
+      "language": "swift",
+      "text": "/// The one place that decides if native code may load a page again by itself."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 17,
+      "language": "swift",
+      "text": "/// Owner decision, 2026-10-05: never rebuild or reload a tab on a checkout or payment page."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 18,
+      "language": "swift",
+      "text": "/// A direct load of Blinkit `/checkout` started a payment transaction and locked the cart"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 19,
+      "language": "swift",
+      "text": "/// (probe, 2026-10-05). An automatic reload of such a page can do the same harm."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 24,
+      "language": "swift",
+      "text": "/// The page on screen can differ from the reload target: a script can move the page to"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 25,
+      "language": "swift",
+      "text": "/// `/checkout` with `history.pushState`, and that makes no new committed page. Native code"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 26,
+      "language": "swift",
+      "text": "/// reloads only when the target may reload and the page on screen is not a checkout,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Recovery.swift",
+      "line": 27,
+      "language": "swift",
+      "text": "/// payment or cart-add page. With no page on screen, the target rule decides."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// Runs native calls in the order of spec section 4.1. Each call blocks the calling thread,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "/// so the adapter calls it on a background queue."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 29,
+      "language": "swift",
+      "text": "// MARK: Task"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 31,
+      "language": "swift",
+      "text": "/// Installs the task scope. It does not navigate. A second call replaces the task."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 42,
+      "language": "swift",
+      "text": "// MARK: Calls"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 49,
+      "language": "swift",
+      "text": "/// Code-only load of a pinned target URL (node 06 section 12.1)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 128,
+      "language": "swift",
+      "text": "// MARK: Actions"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 163,
+      "language": "swift",
+      "text": "/// Contract I04: each result carries the ref of its action, and the target_id of a navigate"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 164,
+      "language": "swift",
+      "text": "/// action, for every status. The check of a result against its call needs both."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 178,
+      "language": "swift",
+      "text": "// The navigation may or may not have reached the server, so the outcome is unknown."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 183,
+      "language": "swift",
+      "text": "// MARK: State"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "/// One browser for one data store ID: the driver, the step runner, the bridge and the mode."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "/// Create and attach it on the main thread. The bridge methods run on a background queue."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 11,
+      "language": "swift",
+      "text": "/// The controller of the mounted browser view. The Expo module reads it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 13,
+      "language": "swift",
+      "text": "/// Called with each mode change of any controller. The Expo module sends it as an event."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 15,
+      "language": "swift",
+      "text": "/// Called on the main thread after a web content process dies. The Bool says if the page was reloaded."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 27,
+      "language": "swift",
+      "text": "/// One controller for each data store ID, so a remount reuses the same browser and logins."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 51,
+      "language": "swift",
+      "text": "/// Shows the active tab in `container` and starts to watch for the first user touch."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 52,
+      "language": "swift",
+      "text": "/// A second attach moves the browser to the new container."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift",
+      "line": 61,
+      "language": "swift",
+      "text": "/// Resume: the user gives control back to the agent (node 22 draws the button)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/TouchPauseRecognizer.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "/// Sees the first touch on the browser and never blocks it (spec section 10)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/TouchPauseRecognizer.swift",
+      "line": 6,
+      "language": "swift",
+      "text": "/// The touch still reaches the page. The recognizer only reports it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "/// The WKWebView side of `PageDriver` (spec sections 2, 6.1 and 7, phase A part)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "///"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 10,
+      "language": "swift",
+      "text": "/// Every WebKit call runs on the main thread. The step runner calls this class on its own"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 11,
+      "language": "swift",
+      "text": "/// queue and waits with `Deadline`. A call on the main thread returns `.failed` at once,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 12,
+      "language": "swift",
+      "text": "/// because a wait on the main thread would block WebKit itself."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 17,
+      "language": "swift",
+      "text": "/// Pending navigations, keyed by the navigation, with the web view that started each one."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 19,
+      "language": "swift",
+      "text": "/// The HTTP method of the latest main-frame navigation of each web view."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 21,
+      "language": "swift",
+      "text": "/// The last committed page of each web view that a GET request made. A POST page is never kept."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 23,
+      "language": "swift",
+      "text": "/// Web views whose content process died. A commit clears the mark."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 26,
+      "language": "swift",
+      "text": "/// Called on the main thread when the active tab changes."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 28,
+      "language": "swift",
+      "text": "/// Called on the main thread after a web content process dies. The Bool says if the driver reloaded the page."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 31,
+      "language": "swift",
+      "text": "/// The number of pending navigations. Main thread only. The tests use it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 34,
+      "language": "swift",
+      "text": "/// Call on the main thread."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 45,
+      "language": "swift",
+      "text": "/// The web view of the active tab. Main thread only."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 48,
+      "language": "swift",
+      "text": "// MARK: PageDriver"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 85,
+      "language": "swift",
+      "text": "// MARK: WKNavigationDelegate"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 109,
+      "language": "swift",
+      "text": "/// Spec section 11 and owner decision of 2026-10-05: the web content process died."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 110,
+      "language": "swift",
+      "text": "/// End every pending navigation of this web view, and reload the last committed GET page"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 111,
+      "language": "swift",
+      "text": "/// only when `TabRecovery.mayReload` allows it for that page and for the page on screen."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 112,
+      "language": "swift",
+      "text": "/// Never reload a checkout, payment or cart-add page."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 128,
+      "language": "swift",
+      "text": "/// Phase A: `NavigationRule` decides. Phase C adds the full navigation policy."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 129,
+      "language": "swift",
+      "text": "/// The method of each main-frame navigation is kept, so a POST page is never reloaded."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 139,
+      "language": "swift",
+      "text": "// MARK: Private"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 150,
+      "language": "swift",
+      "text": "/// Starts a navigation on the main thread and waits for its finish or failure."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 151,
+      "language": "swift",
+      "text": "///"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 152,
+      "language": "swift",
+      "text": "/// `settlesAt`: WebKit sends no `didFinish` for a back navigation to an entry that"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 153,
+      "language": "swift",
+      "text": "/// `history.pushState` made (a single-page site). So the wait also ends when the web view"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 154,
+      "language": "swift",
+      "text": "/// shows that URL and does not load. Both properties are public and observable."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 196,
+      "language": "swift",
+      "text": "/// The observations of one wait. Main thread only."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/Checker.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// A small check runner. XCTest needs Xcode, so the logic checks run as a plain program."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/Fixture.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// The node 06 fixture `nat-context` (examples/native.json), as the Worker sends it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// The golden replies in modules/agent-browser/golden/. The app test"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "/// src/agent/browser/nativeGolden.test.ts checks every file with the node 06 schema,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 6,
+      "language": "swift",
+      "text": "/// so these files prove that the Swift output is contract-valid."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "// logic-checks"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "// Sources"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 10,
+      "language": "swift",
+      "text": "// Core"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 11,
+      "language": "swift",
+      "text": "// ios"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 12,
+      "language": "swift",
+      "text": "// agent-browser"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/GoldenChecks.swift",
+      "line": 27,
+      "language": "swift",
+      "text": "// The request goes next to the reply, so the app test can check the reply against its call (contract I04)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/main.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "// Run: `swift run logic-checks` in modules/agent-browser/ios/Core."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/main.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "// Add `--write-golden` to write the golden replies in modules/agent-browser/golden/ again."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// The repository root, found from the path of this file."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 6,
+      "language": "swift",
+      "text": "// logic-checks"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 7,
+      "language": "swift",
+      "text": "// Sources"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "// Core"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "// ios"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 10,
+      "language": "swift",
+      "text": "// agent-browser"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 11,
+      "language": "swift",
+      "text": "// modules"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 12,
+      "language": "swift",
+      "text": "// the repository root"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 14,
+      "language": "swift",
+      "text": "/// Owner decision, 2026-10-05: drift in the Swift types must fail a check."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 15,
+      "language": "swift",
+      "text": "/// Every valid native request fixture of the app mirror must decode in Swift."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 16,
+      "language": "swift",
+      "text": "/// A request that is invalid only by a bound (a deadline, a cap, an extra key) is the job of the"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 17,
+      "language": "swift",
+      "text": "/// TypeScript client: it refuses such a request before the request reaches native code (Task 7)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 53,
+      "language": "swift",
+      "text": "// Release 3 has 7 valid native request fixtures and 16 valid Action fixtures."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/PolicyChecks.swift",
+      "line": 50,
+      "language": "swift",
+      "text": "// Final review I1: a checkout word in any path segment, and the Amazon cart-add URL of the contract."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/PolicyChecks.swift",
+      "line": 57,
+      "language": "swift",
+      "text": "// Final review I1: the page on screen can differ from the reload target (history.pushState)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/PolicyChecks.swift",
+      "line": 71,
+      "language": "swift",
+      "text": "// Final review M4: a form resubmission (a back or reload to a POST page) sends the form again."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "// 1. Order and the stop rule."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 33,
+      "language": "swift",
+      "text": "// 2. Phase A runtime."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 42,
+      "language": "swift",
+      "text": "// 3. Navigate outcomes."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 85,
+      "language": "swift",
+      "text": "// 4. User mode and takeover."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 116,
+      "language": "swift",
+      "text": "// 5. Cancel."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 130,
+      "language": "swift",
+      "text": "// 6. Busy, task and request checks."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 151,
+      "language": "swift",
+      "text": "// 7. Deadline across actions."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 163,
+      "language": "swift",
+      "text": "// 8. loadUrl."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 183,
+      "language": "swift",
+      "text": "// 9. Contract I04: every result echoes the ref and the target_id of its action, for every status."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/StepRunnerChecks.swift",
+      "line": 187,
+      "language": "swift",
+      "text": "/// True when each result has the ref of its action, and the target_id of a navigate action."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 7,
+      "language": "swift",
+      "text": "/// Runs on an iOS simulator through xcodebuild. The driver blocks its caller, so each test"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "/// calls it from a background queue and waits with an expectation. The wait keeps the"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "/// main run loop free for WebKit."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 22,
+      "language": "swift",
+      "text": "/// Loads `html` as the response of a GET request for `base`. `loadHTMLString` adds no"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 23,
+      "language": "swift",
+      "text": "/// back-forward item, so the helper uses `loadSimulatedRequest`, which acts as a real page load."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 38,
+      "language": "swift",
+      "text": "/// Moves the page to `path` with `history.pushState`, as a single-page site does, and waits for the URL."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 106,
+      "language": "swift",
+      "text": "// UIKit ignores a state change outside a real touch event, so the state stays `.possible`"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 107,
+      "language": "swift",
+      "text": "// here. The test checks the settings that let every touch through to the page instead."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 139,
+      "language": "swift",
+      "text": "// Process death. The tests call the public delegate method directly, the same call that"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 140,
+      "language": "swift",
+      "text": "// WebKit makes. `shop.example` never resolves, so a reload sends no request to a real merchant."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 163,
+      "language": "swift",
+      "text": "// Terminate as soon as the navigation is pending, before the network can fail it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 178,
+      "language": "swift",
+      "text": "// Final review fixes."
+    },
+    {
+      "file": "src/agent/agent-contracts.test.ts",
+      "line": 34,
+      "language": "ts",
+      "text": "// JSON.parse keeps a \"__proto__\" key as data. A JSON module import would not."
+    },
+    {
+      "file": "src/agent/agent-contracts.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 06: the only import path for the shared agent contracts in the app."
+    },
+    {
+      "file": "src/agent/agent-contracts.ts",
+      "line": 2,
+      "language": "ts",
+      "text": "// src/agent/contracts/ is a byte-identical mirror of kyaloonAI src/contracts/. Never edit it."
+    },
+    {
+      "file": "src/agent/agent-contracts.ts",
+      "line": 3,
+      "language": "ts",
+      "text": "// To update it, run kyaloonAI `pnpm contracts:sync -- --source-ref <release sha> --app <this repo> --write`."
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 12: the typed client of the agent-browser Expo module."
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 2,
+      "language": "ts",
+      "text": "// The native module takes one JSON string and returns one JSON envelope (spec section 3)."
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 3,
+      "language": "ts",
+      "text": "// This client checks each request and each reply with the node 06 schemas."
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 23,
+      "language": "ts",
+      "text": "/** The JSON-string methods of `modules/agent-browser`. */"
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 34,
+      "language": "ts",
+      "text": "/** The codes that the native bridge sends in an error envelope. */"
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 39,
+      "language": "ts",
+      "text": "/**\n * Owner decision, 2026-10-05: Swift is the only clock for a step. The client waits for the\n * Swift reply and gives up only when Swift does not answer by `deadline_ms + BACKSTOP_EXTRA_MS`.\n * The 70 s cover the bot-check wait of up to 60 s (spec section 7) plus 10 s of margin.\n */"
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 45,
+      "language": "ts",
+      "text": "/** The backstop of a call that carries no deadline: configureTask, cancel, clearTask, getMode. */"
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 92,
+      "language": "ts",
+      "text": "/** Waits for the native reply. Only a missing reply at the backstop ends the wait. A late reply is ignored. */"
+    },
+    {
+      "file": "src/agent/browser/agentBrowser.ts",
+      "line": 109,
+      "language": "ts",
+      "text": "/** Reads one native envelope. Anything that is not a valid envelope is `invalid_reply`. */"
+    },
+    {
+      "file": "src/agent/browser/dataStore.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 12, spec 6.1: one WKWebsiteDataStore per Kyaloon user, named by a random UUID"
+    },
+    {
+      "file": "src/agent/browser/dataStore.ts",
+      "line": 2,
+      "language": "ts",
+      "text": "// in SecureStore. The UUID is never the auth user ID."
+    },
+    {
+      "file": "src/agent/browser/dataStore.ts",
+      "line": 8,
+      "language": "ts",
+      "text": "/** The two SecureStore methods this module needs. */"
+    },
+    {
+      "file": "src/agent/browser/dataStore.ts",
+      "line": 14,
+      "language": "ts",
+      "text": "/** Returns the stored data store ID. Makes and stores a new one when it is missing or not a UUID. */"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 12: request builders for the developer screen (app/(dev)/browser-lab.tsx)."
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 2,
+      "language": "ts",
+      "text": "// Development builds only. The lab task is a copy of the node 06 fixture `nat-context`"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 3,
+      "language": "ts",
+      "text": "// with the page URL as its one target."
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 7,
+      "language": "ts",
+      "text": "/** A well-formed hash. The native layer does not check it in phase A. */"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 12,
+      "language": "ts",
+      "text": "/** A task id in the node 06 format: `task_`, one of 0-7, then 25 Crockford base32 characters. */"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 20,
+      "language": "ts",
+      "text": "/** One lab task for an https page, or null for any other URL. */"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 60,
+      "language": "ts",
+      "text": "/** The actions text box of the lab screen: a JSON array of 1 to 4 actions, checked as one StepRequest. */"
+    },
+    {
+      "file": "src/agent/browser/nativeGolden.test.ts",
+      "line": 13,
+      "language": "ts",
+      "text": "// modules/agent-browser/golden/ holds replies that the Swift logic writes (`swift run logic-checks`)."
+    },
+    {
+      "file": "src/agent/browser/nativeGolden.test.ts",
+      "line": 14,
+      "language": "ts",
+      "text": "// The file name starts with the node 06 schema name. Every file must pass that schema."
+    },
+    {
+      "file": "src/agent/browser/nativeGolden.test.ts",
+      "line": 33,
+      "language": "ts",
+      "text": "// Contract I04 to I07: a step reply must also match the call that made it. The Swift logic writes"
+    },
+    {
+      "file": "src/agent/browser/nativeGolden.test.ts",
+      "line": 34,
+      "language": "ts",
+      "text": "// StepRequest.<case>.json next to each StepReply.<case>.json for this check."
+    },
+    {
+      "file": "src/agent/browser/nativeGolden.test.ts",
+      "line": 40,
+      "language": "ts",
+      "text": "/** The phone StepResult that node 21 sends for a reply: the page with its [last] section, and the results. */"
+    },
+    {
+      "file": "src/agent/golden/golden.test.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 06 golden harness (spec 13.1). It checks the fixture, the page file and the"
+    },
+    {
+      "file": "src/agent/golden/golden.test.ts",
+      "line": 2,
+      "language": "ts",
+      "text": "// normalization rules. It does not claim browser parity: node 16 runs these pages in"
+    },
+    {
+      "file": "src/agent/golden/golden.test.ts",
+      "line": 3,
+      "language": "ts",
+      "text": "// Playwright WebKit and in a real WKWebView."
+    },
+    {
+      "file": "src/agent/vite-glob.d.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Vitest (Vite) loads every matching file as text with import.meta.glob and the ?raw query."
+    },
+    {
+      "file": "src/components/chat/chat-failure.ts",
+      "line": 5,
+      "language": "ts",
+      "text": "/** What a failed turn changes in the chat entry (spec 1 section 9, failure handling). */"
+    },
+    {
+      "file": "src/components/chat/chat-failure.ts",
+      "line": 8,
+      "language": "ts",
+      "text": "// The server can have rows of a failed turn that this entry never got."
+    },
+    {
+      "file": "src/components/chat/chat-failure.ts",
+      "line": 15,
+      "language": "ts",
+      "text": "/** A new turn must not resume from a stale cursor, or the replay puts rows of other turns into it. */"
+    },
+    {
+      "file": "src/components/chat/chat-failure.ts",
+      "line": 20,
+      "language": "ts",
+      "text": "/** Load a chat that is not in memory, and load again a chat whose last load failed with a retryable error. */"
+    },
+    {
+      "file": "src/components/chat/chat-failure.ts",
+      "line": 25,
+      "language": "ts",
+      "text": "/** The app forgets the saved last chat only when the server says that the chat is not there. */"
+    },
+    {
+      "file": "src/components/chat/ChatHeader.tsx",
+      "line": 8,
+      "language": "ts",
+      "text": "/** The title of the open chat. Null shows \"Kyaloon\". */"
+    },
+    {
+      "file": "src/components/chat/ChatHeader.tsx",
+      "line": 10,
+      "language": "ts",
+      "text": "/** Spec chat shell R4: the New chat button shows only for a dirty chat. */"
+    },
+    {
+      "file": "src/components/chat/ChatHeader.tsx",
+      "line": 12,
+      "language": "ts",
+      "text": "/** Spec chat shell R6: the \"…\" menu shows only when End chat is possible. */"
+    },
+    {
+      "file": "src/components/chat/ChatHeader.tsx",
+      "line": 19,
+      "language": "ts",
+      "text": "/** The top bar of the chat screen (spec chat shell R1 to R6). The history drawer opens from the right. */"
+    },
+    {
+      "file": "src/components/chat/ChatHeader.tsx",
+      "line": 25,
+      "language": "ts",
+      "text": "/* First in the tree, so the buttons on top of it get the taps. */"
+    },
+    {
+      "file": "src/components/chat/ChatMarkdown.tsx",
+      "line": 8,
+      "language": "ts",
+      "text": "// Nested Text inherits the parent font and color, so each inline part sets only what it changes."
+    },
+    {
+      "file": "src/components/chat/ChatProvider.tsx",
+      "line": 63,
+      "language": "ts",
+      "text": "/** Unsent text for each chat, in memory only (spec chat shell R19 to R22). */"
+    },
+    {
+      "file": "src/components/chat/ChatProvider.tsx",
+      "line": 95,
+      "language": "ts",
+      "text": "// The composer reads a draft right after it saves one, before React renders again."
+    },
+    {
+      "file": "src/components/chat/ChatProvider.tsx",
+      "line": 149,
+      "language": "ts",
+      "text": "// An empty history list still leaves the composer usable."
+    },
+    {
+      "file": "src/components/chat/ChatProvider.tsx",
+      "line": 220,
+      "language": "ts",
+      "text": "/* send() cold-opens */"
+    },
+    {
+      "file": "src/components/chat/ChatProvider.tsx",
+      "line": 228,
+      "language": "ts",
+      "text": "/** Spec 1 section 8: load the server history again, so a new turn does not resume from a stale cursor. */"
+    },
+    {
+      "file": "src/components/chat/ChatProvider.tsx",
+      "line": 313,
+      "language": "ts",
+      "text": "// On failure, the send goes ahead. The session drops replayed rows that are not part of the new turn."
+    },
+    {
+      "file": "src/components/chat/ChatProvider.tsx",
+      "line": 432,
+      "language": "ts",
+      "text": "/** Spec 1 section 9: send the failed turn again with the same turn id, so the server can dedupe it. */"
+    },
+    {
+      "file": "src/components/chat/ChatScreen.tsx",
+      "line": 40,
+      "language": "ts",
+      "text": "// Spec 04b R10: the gap between the composer and the keyboard."
+    },
+    {
+      "file": "src/components/chat/ChatScreen.tsx",
+      "line": 149,
+      "language": "ts",
+      "text": "// KeyboardController.dismiss() blurs the enriched field. Keyboard.dismiss() does not (spec 04b R11)."
+    },
+    {
+      "file": "src/components/chat/ChatScreen.tsx",
+      "line": 151,
+      "language": "ts",
+      "text": "// The composer moves up by the keyboard height less this value, so the gap above the keyboard is KEYBOARD_GAP."
+    },
+    {
+      "file": "src/components/chat/ChatScreen.tsx",
+      "line": 160,
+      "language": "ts",
+      "text": "/* Spec chat shell R7 and R8: the history lives on the right and pushes the chat aside. The drawer takes no className. */"
+    },
+    {
+      "file": "src/components/chat/ChatScreen.tsx",
+      "line": 168,
+      "language": "ts",
+      "text": "// The drawer calls Keyboard.dismiss(), which does not blur the enriched field (spec 04b R11)."
+    },
+    {
+      "file": "src/components/chat/ChatScreen.tsx",
+      "line": 303,
+      "language": "ts",
+      "text": "/* Spec chat shell R18: an ended chat keeps the composer mounted, so the draft switch still runs. */"
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 16,
+      "language": "ts",
+      "text": "// About 5 lines of 16 pt text (spec 04b R2)."
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 23,
+      "language": "ts",
+      "text": "/** The draft key of the open chat (spec chat shell R19). */"
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 25,
+      "language": "ts",
+      "text": "/** The open chat has ended. Its field clears, and it keeps no draft (spec chat shell R18). */"
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 36,
+      "language": "ts",
+      "text": "// The switch below reads the text after an await, so it needs the value of now, not of the last render."
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 38,
+      "language": "ts",
+      "text": "// Null until the first run, so a new composer loads the draft of the open chat."
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 59,
+      "language": "ts",
+      "text": "// Reads the field as a draft. If the HTML read fails, the plain text is the draft, without its mentions."
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 70,
+      "language": "ts",
+      "text": "// Spec chat shell R18 and R20: keep the draft of the chat the user leaves, and show the draft of the next chat."
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 71,
+      "language": "ts",
+      "text": "// The steps run one after another, so a fast second switch reads the field after the first one."
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 88,
+      "language": "ts",
+      "text": "// A rejected step must not stop the later steps."
+    },
+    {
+      "file": "src/components/chat/composer/ChatComposer.tsx",
+      "line": 124,
+      "language": "ts",
+      "text": "/* Spec chat shell R15: one round field, with the send button inside it on the right. */"
+    },
+    {
+      "file": "src/components/chat/composer/MentionPickList.tsx",
+      "line": 8,
+      "language": "ts",
+      "text": "/** The @ pick list above the field (spec 04b R4, R5). */"
+    },
+    {
+      "file": "src/components/chat/HistoryDrawer.tsx",
+      "line": 22,
+      "language": "ts",
+      "text": "/** The content of the history drawer on the right side (spec chat shell R9 to R14). */"
+    },
+    {
+      "file": "src/components/chat/HistoryDrawer.tsx",
+      "line": 33,
+      "language": "ts",
+      "text": "// Spec chat shell R10: the list goes back to the short list when the drawer closes."
+    },
+    {
+      "file": "src/components/chat/HistoryDrawer.tsx",
+      "line": 72,
+      "language": "ts",
+      "text": "/* Mirrored from the reference for a drawer on the right: the gear at the inner edge, \"Chat\" at the outer edge. */"
+    },
+    {
+      "file": "src/components/chat/ProductSheet.tsx",
+      "line": 9,
+      "language": "ts",
+      "text": "// Text colors for a score on a light surface. Full class names, so Tailwind finds them."
+    },
+    {
+      "file": "src/components/chat/ProductSheet.tsx",
+      "line": 23,
+      "language": "ts",
+      "text": "/** The product sheet (spec 04b R16). No buy button and no web link. */"
+    },
+    {
+      "file": "src/components/chat/ProductSheet.tsx",
+      "line": 40,
+      "language": "ts",
+      "text": "// While the sheet closes, productId is null. Keep the last content, so the sheet does not go blank."
+    },
+    {
+      "file": "src/components/chat/ScrollToEndButton.tsx",
+      "line": 8,
+      "language": "ts",
+      "text": "/** Centered control above the composer. A tap scrolls to the newest line. */"
+    },
+    {
+      "file": "src/components/chat/UserMessageText.tsx",
+      "line": 8,
+      "language": "ts",
+      "text": "/** A sent user message. Mentions show in the field colors, and a product mention opens the sheet (spec 04b R15). */"
+    },
+    {
+      "file": "src/components/chat/UserMessageText.tsx",
+      "line": 21,
+      "language": "ts",
+      "text": "// The package gives the attributes without the data- prefix."
+    },
+    {
+      "file": "src/components/chat/useStickToEnd.ts",
+      "line": 25,
+      "language": "ts",
+      "text": "/**\n * Keeps the transcript on the newest line while that line stays on screen.\n * Spec: docs/superpowers/specs/2026-10-04-chat-stick-to-end-design.md\n */"
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 3,
+      "language": "ts",
+      "text": "// Line icons on a 24 pt grid, drawn to match the reference chat app (spec chat shell R23, R24)."
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 4,
+      "language": "ts",
+      "text": "// The caller gives the color from a theme CSS variable."
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 19,
+      "language": "ts",
+      "text": "/** Two lines, the lower line shorter. Opens the chat history. */"
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 24,
+      "language": "ts",
+      "text": "/** A rounded square with a pencil. Starts a new chat. */"
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 37,
+      "language": "ts",
+      "text": "/** Three dots. Opens the chat actions. */"
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 48,
+      "language": "ts",
+      "text": "/** An arrow up. Sends the message. */"
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 53,
+      "language": "ts",
+      "text": "/** A small pencil. Marks a chat that has an unsent draft. */"
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 58,
+      "language": "ts",
+      "text": "// A gear with 8 teeth around a ring, as one closed path."
+    },
+    {
+      "file": "src/components/icons/ChatIcons.tsx",
+      "line": 77,
+      "language": "ts",
+      "text": "/** A gear. Opens the account menu. */"
+    },
+    {
+      "file": "src/css.d.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Metro loads global.css through Uniwind. TypeScript needs this line to accept the import."
+    },
+    {
+      "file": "src/lib/api-base.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/** Same shape as the web client's NEXT_PUBLIC_API_URL: already includes `/api`. */"
+    },
+    {
+      "file": "src/lib/app-lifecycle.ts",
+      "line": 4,
+      "language": "ts",
+      "text": "/** AppState gives 'active', 'inactive', 'background' or no value yet. Only 'background' stops the socket timers. */"
+    },
+    {
+      "file": "src/lib/app-lifecycle.ts",
+      "line": 9,
+      "language": "ts",
+      "text": "/** Foreground and background changes for the direct chat socket (spec 1 section 9). */"
+    },
+    {
+      "file": "src/lib/auth-user.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/** Keep the same user object when the id did not change, so token refresh cannot reload chat. */"
+    },
+    {
+      "file": "src/lib/auth-user.ts",
+      "line": 7,
+      "language": "ts",
+      "text": "/** Chat init reloads only when this key changes. A new session object with the same id does not. */"
+    },
+    {
+      "file": "src/lib/auth-user.ts",
+      "line": 12,
+      "language": "ts",
+      "text": "/**\n * A signed-in account leaves when the next key is no account (null) or a different account.\n * A sign-in from the signed-out state does not leave.\n * The previous key is undefined at app start.\n */"
+    },
+    {
+      "file": "src/lib/catalog-api.ts",
+      "line": 113,
+      "language": "ts",
+      "text": "/** GET /autocomplete. The query is cut to 100 characters. No auth header. */"
+    },
+    {
+      "file": "src/lib/catalog-api.ts",
+      "line": 120,
+      "language": "ts",
+      "text": "/** GET /product/:id/chat-context. 404 means the product is no longer listed. */"
+    },
+    {
+      "file": "src/lib/chat-api.ts",
+      "line": 17,
+      "language": "ts",
+      "text": "/** The chat screen registers this. A failed auth retry shows sign-in. */"
+    },
+    {
+      "file": "src/lib/chat-api.ts",
+      "line": 22,
+      "language": "ts",
+      "text": "/** Spec 1 section 11: one value selects one transport for the socket, the list and the get. */"
+    },
+    {
+      "file": "src/lib/chat-api.ts",
+      "line": 54,
+      "language": "ts",
+      "text": "/** An invalid EXPO_PUBLIC_CHAT_API_URL makes chat unavailable. It never falls back to Railway. */"
+    },
+    {
+      "file": "src/lib/chat-api.ts",
+      "line": 128,
+      "language": "ts",
+      "text": "// Phase 1: the RealDose get. Its version is a safe start, because the Worker clamps it to the stable boundary."
+    },
+    {
+      "file": "src/lib/chat-api.ts",
+      "line": 196,
+      "language": "ts",
+      "text": "/** POST /chat/get on the RealDose API. Phase 1 keeps chat HTTP there in both modes. */"
+    },
+    {
+      "file": "src/lib/chat-types.ts",
+      "line": 190,
+      "language": "ts",
+      "text": "/** Seq of the stored row that holds this message. A local message has none until the server echoes it. */"
+    },
+    {
+      "file": "src/lib/chat-types.ts",
+      "line": 193,
+      "language": "ts",
+      "text": "/** Seqs of deltas that built this bubble. Used to replace it from block_end. */"
+    },
+    {
+      "file": "src/lib/chat-types.ts",
+      "line": 195,
+      "language": "ts",
+      "text": "/** Set when block_end has closed this bubble. Later deltas start a new one. */"
+    },
+    {
+      "file": "src/lib/chat-types.ts",
+      "line": 199,
+      "language": "ts",
+      "text": "/** A turn that the user can send again with the same turn id (spec 1 section 9). */"
+    },
+    {
+      "file": "src/lib/chat-types.ts",
+      "line": 238,
+      "language": "ts",
+      "text": "/** The entry can miss server rows, so the app loads the history again before the next send (spec 1 section 8). */"
+    },
+    {
+      "file": "src/lib/chat/agent-steps.ts",
+      "line": 19,
+      "language": "ts",
+      "text": "/**\n * Data tools the proxy executes. The browser never sees their tool_use frames\n * live; history can still contain them, and those blocks collapse into steps.\n * The set matches api/src/chat/workerProxy.ts WORKER_PROXY_DATA_TOOLS.\n */"
+    },
+    {
+      "file": "src/lib/chat/auth-coordinator.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/**\n * One token source for every chat HTTP call and every chat socket (spec 1 section 9).\n * A forced refresh runs once at a time. Callers that come while it runs get the same result,\n * so they do not all rotate the same refresh token.\n */"
+    },
+    {
+      "file": "src/lib/chat/auth-coordinator.ts",
+      "line": 10,
+      "language": "ts",
+      "text": "/** Unix seconds. */"
+    },
+    {
+      "file": "src/lib/chat/auth-coordinator.ts",
+      "line": 20,
+      "language": "ts",
+      "text": "/** The current session. Supabase refreshes it first when it expires within 90 seconds. */"
+    },
+    {
+      "file": "src/lib/chat/auth-coordinator.ts",
+      "line": 22,
+      "language": "ts",
+      "text": "/** A new access token from the refresh token. */"
+    },
+    {
+      "file": "src/lib/chat/auth-coordinator.ts",
+      "line": 33,
+      "language": "ts",
+      "text": "/** A token for this user that stays valid for 60 seconds or more, when the server issues one. */"
+    },
+    {
+      "file": "src/lib/chat/auth-coordinator.ts",
+      "line": 35,
+      "language": "ts",
+      "text": "/** One forced refresh at a time. */"
+    },
+    {
+      "file": "src/lib/chat/auth-coordinator.ts",
+      "line": 49,
+      "language": "ts",
+      "text": "/** A session of another account is never used. The caller stops, because the account changed. */"
+    },
+    {
+      "file": "src/lib/chat/auth-coordinator.ts",
+      "line": 71,
+      "language": "ts",
+      "text": "// A short-lived refreshed token is still the newest token. Do not refresh in a loop."
+    },
+    {
+      "file": "src/lib/chat/chat-shell.ts",
+      "line": 3,
+      "language": "ts",
+      "text": "/** The unsent text of one chat. The HTML keeps the mentions (spec chat shell R19 to R22). */"
+    },
+    {
+      "file": "src/lib/chat/chat-shell.ts",
+      "line": 9,
+      "language": "ts",
+      "text": "/** The draft key of a chat that has no chat id yet. */"
+    },
+    {
+      "file": "src/lib/chat/chat-shell.ts",
+      "line": 12,
+      "language": "ts",
+      "text": "/** The history drawer shows this many chats before \"See all…\" (spec chat shell R10). */"
+    },
+    {
+      "file": "src/lib/chat/chat-shell.ts",
+      "line": 19,
+      "language": "ts",
+      "text": "/** Returns the same map when nothing changes, so React does not render again. */"
+    },
+    {
+      "file": "src/lib/chat/chat-shell.ts",
+      "line": 37,
+      "language": "ts",
+      "text": "/** Spec chat shell R5: the New chat button shows for a saved chat or a chat with messages. */"
+    },
+    {
+      "file": "src/lib/chat/chat-shell.ts",
+      "line": 42,
+      "language": "ts",
+      "text": "/** Spec chat shell R6: End chat needs messages, no turn in progress, and a chat that has not ended. */"
+    },
+    {
+      "file": "src/lib/chat/direct-http.ts",
+      "line": 5,
+      "language": "ts",
+      "text": "/** Spec 1 section 5. Status 0 means that no HTTP response came back. */"
+    },
+    {
+      "file": "src/lib/chat/direct-http.ts",
+      "line": 24,
+      "language": "ts",
+      "text": "/** All public content at or below this seq is settled (spec 1 section 8). */"
+    },
+    {
+      "file": "src/lib/chat/direct-http.ts",
+      "line": 45,
+      "language": "ts",
+      "text": "/** Called when no session is left, or a refreshed token is also rejected. The app shows sign-in. */"
+    },
+    {
+      "file": "src/lib/chat/direct-http.ts",
+      "line": 52,
+      "language": "ts",
+      "text": "/** Diagnose a failed socket upgrade. Uses the given token. Does not refresh it (spec 1 section 9). */"
+    },
+    {
+      "file": "src/lib/chat/direct-http.ts",
+      "line": 135,
+      "language": "ts",
+      "text": "/** One forced refresh after a 401. A second 401 shows sign-in. */"
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 6,
+      "language": "ts",
+      "text": "/**\n * Decode the Worker chat history envelope into the frontend's `ChatMessage[]`.\n * Used for history replay (switchConversation) and 409 version-conflict resync.\n *\n * Worker returns Anthropic-style blocks (`{type:'text'}`, `{type:'tool_use'}`,\n * `{type:'tool_result'}`, `{type:'thinking'}`).\n * We flatten this to the legacy ChatMessage shape so the existing renderer can display it.\n *\n * Blocks skipped or collapsed in UI:\n *   - thinking: hidden by default. Surfaced as a \"Thinking\" dropdown when\n *     NEXT_PUBLIC_CLAUDE_TRACE=1 (TRACE_ENABLED).\n *   - data toolUse (search_products, etc.) and agent_activity blocks: collapsed\n *     into a single agent_steps row per assistant message.\n *   - toolResult: internal dummy ack or real data result; not user-facing.\n */"
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 39,
+      "language": "ts",
+      "text": "/** Direct route only: all public content at or below this seq is settled (spec 1 section 8). */"
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 44,
+      "language": "ts",
+      "text": "/**\n * Render-tool name → frontend dispatcher `tool_type`.\n * Must stay in sync with the Worker frontend tool surface.\n *\n * `show_user_profile_form` intentionally absent — per ADR 2026-04-14 decision 4,\n * the form is triggered by a future `form_request` SSE event, not a render tool.\n */"
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 128,
+      "language": "ts",
+      "text": "/** Decode a full `{version, messages}` envelope into {version, messages: ChatMessage[]}.\n *  Second pass pairs `show_multiple_choice_questions` toolUse blocks with their\n *  matching tool_result (by tool_use_id) and attaches the answers for read-only render.\n */"
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 134,
+      "language": "ts",
+      "text": "/** The resume cursor: resume_seq on the direct route, else version. */"
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 138,
+      "language": "ts",
+      "text": "// Pass 1: collect MCQ tool_results by tool_use_id."
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 151,
+      "language": "ts",
+      "text": "// Pass 2: decode messages, inject `submitted` into MCQ blocks when paired,"
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 152,
+      "language": "ts",
+      "text": "// and synthesize one collapsed agent_steps row for worker/proxy tool activity."
+    },
+    {
+      "file": "src/lib/chat/history-decode.ts",
+      "line": 246,
+      "language": "ts",
+      "text": "// tool_result / thinking / unknown — skip."
+    },
+    {
+      "file": "src/lib/chat/history-entry.ts",
+      "line": 4,
+      "language": "ts",
+      "text": "/** The last question card that has no answers yet. */"
+    },
+    {
+      "file": "src/lib/chat/history-entry.ts",
+      "line": 16,
+      "language": "ts",
+      "text": "/** A chat entry from a decoded history. The entry version is the resume cursor. */"
+    },
+    {
+      "file": "src/lib/chat/reduce-entry.ts",
+      "line": 64,
+      "language": "ts",
+      "text": "/**\n * A delta appends only to an open bubble. block_end finalizes one bubble:\n * the one already carrying this seq, else the open prefix/same-seq bubble,\n * else a new finalized bubble. A later block therefore cannot erase the previous one.\n */"
+    },
+    {
+      "file": "src/lib/chat/reduce-entry.ts",
+      "line": 146,
+      "language": "ts",
+      "text": "/** A replay can resend a row that the history or an earlier turn already shows. Show it once. */"
+    },
+    {
+      "file": "src/lib/chat/reduce-entry.ts",
+      "line": 157,
+      "language": "ts",
+      "text": "/** Spec 1 section 8: remove the provisional content of this turn above the replay start. */"
+    },
+    {
+      "file": "src/lib/chat/socket.ts",
+      "line": 3,
+      "language": "ts",
+      "text": "/** RN WebSocket accepts `{ headers }` as a third argument. DOM lib types stop at two. */"
+    },
+    {
+      "file": "src/lib/chat/socket.ts",
+      "line": 10,
+      "language": "ts",
+      "text": "/**\n * React Native always sends Origin (the socket URL rewritten to http/https).\n * A physical device pointed at a LAN or tunnel API is rejected unless that\n * origin is on the proxy allow-list. In dev, EXPO_PUBLIC_WS_ORIGIN overrides it.\n * Release builds leave the header unset.\n */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/** Gap under the viewport that still counts as the end (the old pin used 80). */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 11,
+      "language": "ts",
+      "text": "/** The end was on screen before this event. */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 13,
+      "language": "ts",
+      "text": "/** A drag or a fling from the user is in progress. */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 22,
+      "language": "ts",
+      "text": "/** Points of content below the viewport. An unmeasured list counts as flush. */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 28,
+      "language": "ts",
+      "text": "/** True when the newest line is still on screen. The gap is the leave-follow threshold. */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 33,
+      "language": "ts",
+      "text": "/** A finger sets follow mode. It never asks for a programmatic scroll. */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 38,
+      "language": "ts",
+      "text": "/**\n * Content grew.\n * Scroll to the end only when follow mode is on and the user did not move the list.\n * A follow scroll runs when the newest line is not flush with the bottom.\n */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 49,
+      "language": "ts",
+      "text": "/** A scroll event from scrollToEnd, layout, or the keyboard. It does not scroll again, and it keeps follow mode. */"
+    },
+    {
+      "file": "src/lib/chat/stick-to-end.ts",
+      "line": 54,
+      "language": "ts",
+      "text": "/** The down button shows only while an answer streams off screen. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 22,
+      "language": "ts",
+      "text": "/** Called before every new socket, including reconnect. Return the current access token. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 24,
+      "language": "ts",
+      "text": "/** Called once, before the auth retry. Return a newly issued access token. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 26,
+      "language": "ts",
+      "text": "/** Called when the auth retry also fails. The app shows the sign-in screen. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 55,
+      "language": "ts",
+      "text": "/** Highest seq confirmed by block_end, tool_use, or a turn-matching turn_end. Deltas do not move this. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 59,
+      "language": "ts",
+      "text": "/** Bookkeeping for seqs seen as deltas. Not the resume cursor. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 112,
+      "language": "ts",
+      "text": "/** Issue a new access token, then close so the one auth retry opens with it. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 137,
+      "language": "ts",
+      "text": "/** Proxy treats any non-string turn_id as the resume sentinel, including null. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 169,
+      "language": "ts",
+      "text": "/** Proxy getUser can drop the first resume. Close so the retry path runs. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 174,
+      "language": "ts",
+      "text": "/* onclose retries */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 253,
+      "language": "ts",
+      "text": "/* already closed */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 332,
+      "language": "ts",
+      "text": "/* onclose retries once */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 342,
+      "language": "ts",
+      "text": "/* onclose retries */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 415,
+      "language": "ts",
+      "text": "// onclose drives retry."
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 525,
+      "language": "ts",
+      "text": "/* onclose reopens once */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 531,
+      "language": "ts",
+      "text": "/* stay closed */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 537,
+      "language": "ts",
+      "text": "/* onclose resets idle state */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 557,
+      "language": "ts",
+      "text": "/* send() is the backstop */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatSession.ts",
+      "line": 593,
+      "language": "ts",
+      "text": "/* already closed */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatTransportSession.ts",
+      "line": 9,
+      "language": "ts",
+      "text": "/** Wire turn id. The direct session uses it, and a retry sends the same id again. The legacy session makes its own. */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatTransportSession.ts",
+      "line": 13,
+      "language": "ts",
+      "text": "/**\n * Per-chat persistent session abstraction. Implementations:\n * - ChatSession: the Railway proxy socket (legacy transport)\n * - DirectChatSession: the Worker direct route (spec 1)\n */"
+    },
+    {
+      "file": "src/lib/chat/stream/ChatTransportSession.ts",
+      "line": 25,
+      "language": "ts",
+      "text": "/** Highest seq confirmed by block_end, tool_use, or a turn-matching turn_end. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-frames.ts",
+      "line": 4,
+      "language": "ts",
+      "text": "/** Direct socket protocol, spec 1 sections 6, 8 and 10. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-frames.ts",
+      "line": 11,
+      "language": "ts",
+      "text": "/** Unix seconds. The server closes the socket with 4401 at this time. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-frames.ts",
+      "line": 17,
+      "language": "ts",
+      "text": "/** Replay starts after this seq. The app rebuilds its provisional content above it. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-frames.ts",
+      "line": 91,
+      "language": "ts",
+      "text": "/** A direct terminal turn_end carries the stable cursor. Null when it has none. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-frames.ts",
+      "line": 107,
+      "language": "ts",
+      "text": "/** Spec 1 section 9, failure handling table. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-frames.ts",
+      "line": 140,
+      "language": "ts",
+      "text": "/** Spec 1 section 10. The server closes the socket with 1008 for a frame that fails these checks. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-test-kit.ts",
+      "line": 7,
+      "language": "ts",
+      "text": "/** Fakes for the DirectChatSession tests. No test runs in this file. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-test-kit.ts",
+      "line": 33,
+      "language": "ts",
+      "text": "/** A close that the app asks for. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-test-kit.ts",
+      "line": 41,
+      "language": "ts",
+      "text": "/** A close that the server or the network causes. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-test-kit.ts",
+      "line": 58,
+      "language": "ts",
+      "text": "/** Open the socket and send session_ready. */"
+    },
+    {
+      "file": "src/lib/chat/stream/direct-test-kit.ts",
+      "line": 128,
+      "language": "ts",
+      "text": "/** Run pending promise work and zero-delay timers under fake timers. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.node07.test.ts",
+      "line": 45,
+      "language": "ts",
+      "text": "// The Worker runs the late continuation under the submission ID, so it streams in this turn."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 22,
+      "language": "ts",
+      "text": "/** A turn that ended with no answer. The kind tells the chat screen what to offer. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 39,
+      "language": "ts",
+      "text": "/** HTTPS origin of the Worker, from EXPO_PUBLIC_CHAT_API_URL. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 46,
+      "language": "ts",
+      "text": "/** GET /v1/chat/access with the token of the failed upgrade. Phase 2 only. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 48,
+      "language": "ts",
+      "text": "/** resume_seq of a new history get. The session uses it once after invalid_cursor. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 55,
+      "language": "ts",
+      "text": "/** Structured events only. Never pass a token, a header, or a frame body. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 87,
+      "language": "ts",
+      "text": "/** after_seq of resume_begin. The rebuild waits for resume_complete. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 89,
+      "language": "ts",
+      "text": "/** Replayed rows. They wait for resume_complete, which says whether they belong to the open turn. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 99,
+      "language": "ts",
+      "text": "/** Texts of the user row, used to drop its echo while its seq is not known. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 101,
+      "language": "ts",
+      "text": "/** Seq of the user row of this turn, from turn_begin or the first echo. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 106,
+      "language": "ts",
+      "text": "/** One recovery cycle ends at the next resume_complete. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 131,
+      "language": "ts",
+      "text": "/**\n * Chat session on the Worker direct route (spec 1 sections 6, 8 and 9).\n * One socket at a time. The Connection object is the generation guard:\n * a callback of a replaced or closed socket finds `this.conn !== conn` and does nothing.\n */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 169,
+      "language": "ts",
+      "text": "/** The stable resume cursor. Only resume_seq values move it. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 199,
+      "language": "ts",
+      "text": "// A retry of a turn that went out before: ask the server for its status on a new socket."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 204,
+      "language": "ts",
+      "text": "// A socket in setup asks for the turn status at resume_complete."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 279,
+      "language": "ts",
+      "text": "/* onclose decides */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 296,
+      "language": "ts",
+      "text": "// wrong_user: the account changed. ChatProvider closes this session."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 361,
+      "language": "ts",
+      "text": "// Replay content waits for resume_complete. A preconnect without a turn drops it."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 383,
+      "language": "ts",
+      "text": "// The server has no trigger for this turn, so no replayed row is part of it."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 386,
+      "language": "ts",
+      "text": "// Replay content does not reset the turn timer."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 491,
+      "language": "ts",
+      "text": "/** A loss that the app did not ask for. Spec 1 section 9, failure handling. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 520,
+      "language": "ts",
+      "text": "/** A native socket hides the HTTP status of a failed upgrade. Ask the access route once per cycle. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 553,
+      "language": "ts",
+      "text": "/** At most one forced refresh in one recovery cycle. A second auth rejection shows sign-in. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 601,
+      "language": "ts",
+      "text": "// Too late to renew: the server closes with 4401 at expiry, and the auth recovery runs."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 625,
+      "language": "ts",
+      "text": "// A suspended app reads no frames. The turn and setup limits count foreground time only."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 667,
+      "language": "ts",
+      "text": "/** Closes the socket on purpose. Its later callbacks do nothing, because this.conn changes first. */"
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 680,
+      "language": "ts",
+      "text": "// The socket is already closing."
+    },
+    {
+      "file": "src/lib/chat/stream/DirectChatSession.ts",
+      "line": 700,
+      "language": "ts",
+      "text": "// onclose starts the recovery."
+    },
+    {
+      "file": "src/lib/chat/stream/events.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/**\n * Events streamed over one chat turn, from the Fastify proxy or from the Worker direct route.\n * Every turn ends with exactly one of {type:'done'} or {type:'error'}\n * from the client's point of view. A transport failure rejects the turn\n * promise instead of emitting either event.\n */"
+    },
+    {
+      "file": "src/lib/chat/stream/events.ts",
+      "line": 23,
+      "language": "ts",
+      "text": "/** Wire seq. Deltas share a seq with the later block_end under the Worker doc. */"
+    },
+    {
+      "file": "src/lib/chat/stream/events.ts",
+      "line": 31,
+      "language": "ts",
+      "text": "/** Wire seq. Deltas share a seq with the later block_end under the Worker doc. */"
+    },
+    {
+      "file": "src/lib/chat/stream/events.ts",
+      "line": 55,
+      "language": "ts",
+      "text": "/** Row seq from the frame. */"
+    },
+    {
+      "file": "src/lib/chat/stream/events.ts",
+      "line": 64,
+      "language": "ts",
+      "text": "/** Row seq from the frame. */"
+    },
+    {
+      "file": "src/lib/chat/stream/events.ts",
+      "line": 72,
+      "language": "ts",
+      "text": "/** Row seq from the frame. */"
+    },
+    {
+      "file": "src/lib/chat/stream/events.ts",
+      "line": 83,
+      "language": "ts",
+      "text": "/**\n * Direct route only (spec 1 section 8). Replay starts after `after_seq`.\n * The app removes its provisional content of the turn above that seq before the replay arrives.\n */"
+    },
+    {
+      "file": "src/lib/chat/stream/worker-frames.ts",
+      "line": 41,
+      "language": "ts",
+      "text": "/**\n * Build a Worker DO turn frame. The frame carries only the messages.\n * It does not include `category` from ChatTransportSendRequest.\n * The proxy reads the profile of the signed-in user from Supabase, and the Worker DO adds it to each turn.\n */"
+    },
+    {
+      "file": "src/lib/chat/stream/worker-frames.ts",
+      "line": 115,
+      "language": "ts",
+      "text": "// Resume replays persisted rows as block_end. Display tools then still become cards."
+    },
+    {
+      "file": "src/lib/chat/transport-config.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/**\n * Which server the chat socket and the chat HTTP calls use (spec 1 section 11).\n * One value selects the socket transport. In phase 1 the chat HTTP calls stay on the RealDose API in both modes.\n */"
+    },
+    {
+      "file": "src/lib/chat/transport-config.ts",
+      "line": 11,
+      "language": "ts",
+      "text": "/** EXPO_PUBLIC_CHAT_API_URL. Empty or unset keeps the Railway transport. */"
+    },
+    {
+      "file": "src/lib/chat/transport-config.ts",
+      "line": 13,
+      "language": "ts",
+      "text": "/** The resolved EXPO_PUBLIC_API_URL. The legacy transport uses it. */"
+    },
+    {
+      "file": "src/lib/chat/transport-config.ts",
+      "line": 15,
+      "language": "ts",
+      "text": "/** True only in a development build. Only a development build can use http. */"
+    },
+    {
+      "file": "src/lib/chat/transport-config.ts",
+      "line": 23,
+      "language": "ts",
+      "text": "/** An invalid value makes chat unavailable. It never selects Railway. */"
+    },
+    {
+      "file": "src/lib/css-color.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/** Uniwind returns a CSS variable as a string or a number. A React Native color must be a string. */"
+    },
+    {
+      "file": "src/lib/device-store.ts",
+      "line": 5,
+      "language": "ts",
+      "text": "/** Older builds kept a copy of the profile (health data) on the phone. The server copy is now the only copy. */"
+    },
+    {
+      "file": "src/lib/device-store.ts",
+      "line": 13,
+      "language": "ts",
+      "text": "/** The chat that the app opens at launch. A different account does not get it. */"
+    },
+    {
+      "file": "src/lib/device-store.ts",
+      "line": 34,
+      "language": "ts",
+      "text": "/**\n * Removes the device state of a signed-in account that left.\n * Add each new per-account key here. If you do not, the key survives a sign-out.\n */"
+    },
+    {
+      "file": "src/lib/device-store.ts",
+      "line": 42,
+      "language": "ts",
+      "text": "/** The app calls this at each start, with or without a session, so an old copy cannot outlive a lost session. */"
+    },
+    {
+      "file": "src/lib/mentions/draft.ts",
+      "line": 12,
+      "language": "ts",
+      "text": "/** What Send does with the draft (spec 04b R6, R7, R8, R17, R18). Length is in UTF-16 units, as String.length counts. */"
+    },
+    {
+      "file": "src/lib/mentions/draft.ts",
+      "line": 25,
+      "language": "ts",
+      "text": "/** False when the field already holds 10 mentions (spec 04b R6). */"
+    },
+    {
+      "file": "src/lib/mentions/draft.ts",
+      "line": 34,
+      "language": "ts",
+      "text": "/** The counter from 7,500 characters on, for example \"7,600 / 8,000\". Null below that. */"
+    },
+    {
+      "file": "src/lib/mentions/html.ts",
+      "line": 37,
+      "language": "ts",
+      "text": "/**\n * Read mention tags from the editor HTML.\n * One item per tag, in text order. The label is the text attribute without the leading @.\n */"
+    },
+    {
+      "file": "src/lib/mentions/html.ts",
+      "line": 92,
+      "language": "ts",
+      "text": "/**\n * Build the HTML a sent bubble can give to EnrichedText.\n * Mentions are applied in list order. Each @label must stand on its own.\n */"
+    },
+    {
+      "file": "src/lib/mentions/items.ts",
+      "line": 9,
+      "language": "ts",
+      "text": "/** Keep items the history and the send frame can both trust. */"
+    },
+    {
+      "file": "src/lib/mentions/items.ts",
+      "line": 24,
+      "language": "ts",
+      "text": "/** One item per type and id, in first-seen order. Stops at max items. */"
+    },
+    {
+      "file": "src/lib/mentions/items.ts",
+      "line": 38,
+      "language": "ts",
+      "text": "/** Read the first mentions block with v equal to 1. */"
+    },
+    {
+      "file": "src/lib/mentions/rules.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/** Limits and copy from Spec v3. The composer reads these. It does not invent its own. */"
+    },
+    {
+      "file": "src/lib/mentions/search.ts",
+      "line": 18,
+      "language": "ts",
+      "text": "/** Search for the text after @. A newer call replaces an older one (spec 04b R4). */"
+    },
+    {
+      "file": "src/lib/mentions/search.ts",
+      "line": 20,
+      "language": "ts",
+      "text": "/** Stop all work and report idle. */"
+    },
+    {
+      "file": "src/lib/mentions/sensitive.ts",
+      "line": 154,
+      "language": "ts",
+      "text": "/** Kinds present in the text. Mention labels are not checked. */"
+    },
+    {
+      "file": "src/lib/mentions/sensitive.ts",
+      "line": 171,
+      "language": "ts",
+      "text": "/** Body of the send alert. The title is SENSITIVE_ALERT_TITLE. */"
+    },
+    {
+      "file": "src/lib/preconnect-flag.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/** Preconnect is on unless the public flag is exactly `0`. */"
+    },
+    {
+      "file": "src/lib/score-scale.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/** A v3 rubric score is out of 10. Every other rubric is out of 5. */"
+    },
+    {
+      "file": "src/lib/score-scale.ts",
+      "line": 12,
+      "language": "ts",
+      "text": "/**\n * Color band from the score as a fraction of its scale. Same bands as RealDose.\n * The theme classes score-<tone> and score-<tone>-ink hold the colors (spec 04c R8).\n */"
+    },
+    {
+      "file": "src/lib/secure-store-adapter.ts",
+      "line": 4,
+      "language": "ts",
+      "text": "/** Keychain items are about 2 KB. Supabase sessions are larger, so values are split. */"
+    },
+    {
+      "file": "src/lib/secure-store-adapter.ts",
+      "line": 26,
+      "language": "ts",
+      "text": "// Private mode and quota failures leave the session in memory for this tab."
+    },
+    {
+      "file": "src/lib/secure-store-adapter.ts",
+      "line": 34,
+      "language": "ts",
+      "text": "// Already gone."
+    },
+    {
+      "file": "src/lib/secure-store-adapter.ts",
+      "line": 108,
+      "language": "ts",
+      "text": "// The unchunked key is absent when the previous value was already split."
+    },
+    {
+      "file": "src/lib/secure-store-adapter.ts",
+      "line": 130,
+      "language": "ts",
+      "text": "// The unchunked key is absent when the value was stored in parts."
+    },
+    {
+      "file": "src/lib/secure-store-adapter.ts",
+      "line": 147,
+      "language": "ts",
+      "text": "// Ignore quota and availability failures."
+    },
+    {
+      "file": "src/lib/secure-store-adapter.ts",
+      "line": 155,
+      "language": "ts",
+      "text": "// Already gone."
+    },
+    {
+      "file": "src/lib/trace-flag.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "/** Reasoning bubbles stay hidden unless this public flag is exactly `1`. */"
+    },
+    {
+      "file": "src/opus-code-review-attack.test.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Adversarial scenarios from internal/opus-code-review.md (subagent bc-d817d896-36f2-5589-b9a2-7e4d78010286)."
+    },
+    {
+      "file": "src/opus-code-review-attack.test.ts",
+      "line": 2,
+      "language": "ts",
+      "text": "// Ran against kyaloon-ios-chat@d30d5d6 via absolute imports: A1, A2, C, D, E fail; the positive case passes."
+    },
+    {
+      "file": "src/opus-code-review-attack.test.ts",
+      "line": 3,
+      "language": "ts",
+      "text": "// Drop into src/ as-is; imports are relative to src/."
+    },
+    {
+      "file": "src/opus-code-review-attack.test.ts",
+      "line": 140,
+      "language": "ts",
+      "text": "// Needs preconnect(lastSeq) to pass the first half."
+    },
+    {
+      "file": "src/raw.d.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Vitest (Vite) loads a file as text when the import path ends in ?raw."
+    },
+    {
+      "file": "src/sign-out.test.ts",
+      "line": 10,
+      "language": "ts",
+      "text": "// The Keychain is the only native part. A map takes its place."
+    },
+    {
+      "file": "src/sign-out.test.ts",
+      "line": 19,
+      "language": "ts",
+      "text": "/** The raw Keychain value that older builds wrote under `kyaloon_user_profile`. */"
+    },
+    {
+      "file": "src/theme-palette.test.ts",
+      "line": 12,
+      "language": "ts",
+      "text": "/** Spec 04c, table 5.1: HeroUI variable and Kyaloon value (light theme). */"
+    },
+    {
+      "file": "src/theme-palette.test.ts",
+      "line": 37,
+      "language": "ts",
+      "text": "/** Kyaloon colors that HeroUI Native does not define (spec 04c R8, spec 04b R3). */"
+    },
+    {
+      "file": "src/theme-palette.test.ts",
+      "line": 65,
+      "language": "ts",
+      "text": "// Spec 04c AC4: a phone in dark mode still shows the light Kyaloon colors."
+    },
+    {
+      "file": "src/ui-guard.test.ts",
+      "line": 17,
+      "language": "ts",
+      "text": "/**\n * Spec 04c R11 and R12: these files use kit components and theme classes only.\n * styles = how many style={{ … }} blocks the file may keep. Each one holds a safe-area inset or flex: 1,\n * or styles an enriched-html view, which takes no className. Colors in a style come from CSS variables.\n */"
+    },
+    {
+      "file": "src/ui-guard.test.ts",
+      "line": 46,
+      "language": "ts",
+      "text": "// Spec 04c R18: gesture-handler 3 has no TextInput, so this component fails when it renders."
+    },
+    {
+      "file": "vitest.config.mts",
+      "line": 7,
+      "language": "ts",
+      "text": "// Load global.css as text for the palette test. Vitest returns other CSS files empty."
+    }
+  ]
+}
