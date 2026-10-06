@@ -36,12 +36,23 @@
 - `npx expo prebuild --clean`: generate `ios/` again after a config change.
 - `npx expo install <package>`: add an Expo or React Native package at the SDK 58 version.
 - `npx expo install --check`: check the SDK 58 versions.
+- `npm run lint:comments:ts` and `npm run lint:comments:swift`: find code comments in the staged files. Add `--all` to check all tracked files. Add `--fix` to remove the comments.
 
 ## Native code and config (CNG)
 
 - Expo generates `ios/`. Git ignores it. Never edit a file in `ios/`.
 - Change native settings only in `app.json` or in a config plugin. Then run prebuild with `--clean`.
 - Some packages apply a config plugin when you install them (for example expo-location and expo-notifications). After each install, check the generated Info.plist and entitlements for new permissions and background modes.
+
+## Code comments
+
+- Never add a code comment in TypeScript, JavaScript or Swift. This rule applies to each person and each agent (owner decision, 2026-10-06).
+- The pre-commit hook (`.husky/pre-commit`) runs the two comment linters in `scripts/comment-lint`. A staged file with a comment stops the commit.
+- Never skip the hook with `git commit --no-verify`.
+- If the hook stops a commit, run the `--fix` command that it shows. Then stage the files again.
+- The linters skip `src/agent/contracts/` (the mirror) and `src/uniwind-types.d.ts` (Metro makes it again). They allow `/// <reference ... />` and `// swift-tools-version:`, because tools read these lines.
+- `npm install` runs `husky` (the `prepare` script), which installs the hook. Each new worktree needs `npm install` before the hook runs.
+- The removed comments are in `docs/comment-archive/2026-10-06-removed-comments.md`.
 
 ## TypeScript
 
@@ -54,7 +65,8 @@
 - Keep Expo packages at the SDK 58 versions. Do not upgrade one Expo package alone.
 - `typescript` and `@types/react` follow the SDK 58 pins.
 - Make `package-lock.json` again only on macOS, from an empty `node_modules`. The lockfile must keep the rolldown binding entries, or vitest cannot start.
-- `npx expo install` and `npm uninstall` can drop the rolldown binding entries (npm bug npm/cli#4828). After either one, delete `node_modules` and `package-lock.json`, run `npm install`, and check that `grep -c '"node_modules/@rolldown/binding-' package-lock.json` prints 15.
+- `npx expo install`, `npm install <package>` and `npm uninstall` can drop the rolldown binding entries (npm bug npm/cli#4828). After any of them, delete `node_modules` and `package-lock.json`, run `npm install`, and check that `grep -c '"node_modules/@rolldown/binding-' package-lock.json` prints 15.
+- Keep `web-tree-sitter` and `@repomix/tree-sitter-wasms` at exact versions, and update them together. A newer `web-tree-sitter` can fail to load an older Swift grammar wasm.
 - `package.json` has one temporary `overrides` entry: `"react-native": "$react-native"`. React Native 0.88.0-rc.3 is a pre-release, and without the entry `npm ci` fails on peer ranges. Remove the entry when Expo SDK 58 bundles React Native 0.88.0 final. Add no other override without the owner's approval.
 
 ## Env and secrets
@@ -92,4 +104,4 @@
 
 ## Writing
 
-- Write docs, PR text, and code comments in ASD-STE100 Simplified Technical English: active voice, one idea per sentence, short sentences.
+- Write docs and PR text in ASD-STE100 Simplified Technical English: active voice, one idea per sentence, short sentences.
