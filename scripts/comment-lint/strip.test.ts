@@ -45,6 +45,14 @@ describe('stripComments', () => {
     expect(stripTs(source)).toBe('export const C = () => (\n  <View>\n    <Text />\n  </View>\n)\n')
   })
 
+  it('leaves {} where a comment was the only content of a one-line block', () => {
+    expect(stripTs('try { run() } catch { /* ignore */ }\n', 'file.ts')).toBe('try { run() } catch {}\n')
+  })
+
+  it('joins a multi-line block that only had a comment into {}', () => {
+    expect(stripTs('try {\n  run()\n} catch {\n  // ignore\n}\n', 'file.ts')).toBe('try {\n  run()\n} catch {}\n')
+  })
+
   it('leaves one blank line where a comment stood between two blank lines', () => {
     expect(stripTs('const a = 1\n\n// note\n\nconst b = 2\n')).toBe('const a = 1\n\nconst b = 2\n')
   })

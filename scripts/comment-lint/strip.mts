@@ -26,6 +26,9 @@ const tidyAround = (source: string, lineStart: number): string => {
   const atEnd = lineStart >= source.length
   const current = source.slice(lineStart, lineEndAt(source, lineStart))
   if (isBlank(previous) && (atEnd || isBlank(current) || closesBlock(current))) return removeLine(source, previousStart)
+  if (previous.trimEnd().endsWith('{') && current.trimStart().startsWith('}')) {
+    return source.slice(0, previousStart + previous.trimEnd().length) + source.slice(lineStart + current.length - current.trimStart().length)
+  }
   if (opensBlock(previous) && !atEnd && isBlank(current)) return removeLine(source, lineStart)
   return source
 }
@@ -42,6 +45,9 @@ const removeRange = (source: string, start: number, end: number): string => {
   }
   if (isBlank(after)) return source.slice(0, lineStart + before.trimEnd().length) + source.slice(lineEnd)
   if (isBlank(before)) return source.slice(0, start) + source.slice(end + spaceAfter)
+  if (before.trimEnd().endsWith('{') && after.trimStart().startsWith('}')) {
+    return source.slice(0, lineStart + before.trimEnd().length) + source.slice(end + spaceAfter)
+  }
 
   const cutStart = spaceAfter > 0 ? start : lineStart + before.trimEnd().length
   const cutEnd = end + spaceAfter
