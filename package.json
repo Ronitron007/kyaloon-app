@@ -7,7 +7,10 @@
     "start": "expo start --dev-client",
     "ios": "expo start --dev-client --ios",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepare": "husky",
+    "lint:comments:ts": "node scripts/comment-lint/cli.mts ts",
+    "lint:comments:swift": "node scripts/comment-lint/cli.mts swift"
   },
   "dependencies": {
     "@gorhom/bottom-sheet": "^5.2.14",
@@ -52,12 +55,15 @@
     "zod": "3.25.76"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.18"
   },
   "devDependencies": {
+    "@repomix/tree-sitter-wasms": "0.1.17",
     "@types/react": "~19.3.0",
+    "husky": "9.1.7",
     "typescript": "~6.0.3",
-    "vitest": "^5.0.2"
+    "vitest": "^5.0.2",
+    "web-tree-sitter": "0.26.3"
   },
   "overrides": {
     "react-native": "$react-native",
