@@ -1,7 +1,5 @@
 import Foundation
 
-/// The string API that the Expo adapter calls. Each method takes one JSON request and returns
-/// one JSON envelope: `{"ok":true,"value":...}` or `{"ok":false,"error":"<code>"}` (spec section 3).
 public final class BrowserBridge {
   private let runner: StepRunner
 

@@ -3,22 +3,6 @@ import { mentionItemsFromBlocks } from '../mentions/items'
 import { TRACE_ENABLED } from '../trace-flag'
 import { labelForProxyTool, PROXY_DATA_TOOLS, type AgentStep } from './agent-steps'
 
-/**
- * Decode the Worker chat history envelope into the frontend's `ChatMessage[]`.
- * Used for history replay (switchConversation) and 409 version-conflict resync.
- *
- * Worker returns Anthropic-style blocks (`{type:'text'}`, `{type:'tool_use'}`,
- * `{type:'tool_result'}`, `{type:'thinking'}`).
- * We flatten this to the legacy ChatMessage shape so the existing renderer can display it.
- *
- * Blocks skipped or collapsed in UI:
- *   - thinking: hidden by default. Surfaced as a "Thinking" dropdown when
- *     NEXT_PUBLIC_CLAUDE_TRACE=1 (TRACE_ENABLED).
- *   - data toolUse (search_products, etc.) and agent_activity blocks: collapsed
- *     into a single agent_steps row per assistant message.
- *   - toolResult: internal dummy ack or real data result; not user-facing.
- */
-
 export type ChatHistoryContentBlock =
   | { type: 'text'; text: string }
   | { type: 'agent_activity'; tool_use_id: string; name: string; label: string; status: 'running' | 'complete' | 'error' }
@@ -36,18 +20,10 @@ export interface ChatHistoryMessage {
 
 export interface ChatHistoryEnvelope {
   version: number
-  /** Direct route only: all public content at or below this seq is settled (spec 1 section 8). */
   resume_seq?: number
   messages: ChatHistoryMessage[]
 }
 
-/**
- * Render-tool name → frontend dispatcher `tool_type`.
- * Must stay in sync with the Worker frontend tool surface.
- *
- * `show_user_profile_form` intentionally absent — per ADR 2026-04-14 decision 4,
- * the form is triggered by a future `form_request` SSE event, not a render tool.
- */
 export const RENDER_TOOL_MAP: Record<string, string> = {
   render_products: 'product_render',
   show_product_recommendations: 'product_recommendations',
@@ -83,7 +59,6 @@ export function renderToolToChatMessage(
     ...(seq !== undefined && { seq }),
   }
 }
-
 
 function extractToolResultJson(block: ChatHistoryContentBlock): unknown {
   if (!block || typeof block !== 'object' || block.type !== 'tool_result') return undefined
@@ -125,17 +100,11 @@ function isAgentActivityBlock(block: ChatHistoryContentBlock): block is Extract<
     && (block.status === 'running' || block.status === 'complete' || block.status === 'error')
 }
 
-/** Decode a full `{version, messages}` envelope into {version, messages: ChatMessage[]}.
- *  Second pass pairs `show_multiple_choice_questions` toolUse blocks with their
- *  matching tool_result (by tool_use_id) and attaches the answers for read-only render.
- */
 export function decodeChatHistory(env: ChatHistoryEnvelope): {
   version: number
-  /** The resume cursor: resume_seq on the direct route, else version. */
   resumeSeq: number
   messages: ChatMessage[]
 } {
-  // Pass 1: collect MCQ tool_results by tool_use_id.
   const mcqResults = new Map<string, unknown>()
   for (const msg of env.messages ?? []) {
     if (msg.role !== 'user' || !Array.isArray(msg.content)) continue
@@ -148,8 +117,6 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
     }
   }
 
-  // Pass 2: decode messages, inject `submitted` into MCQ blocks when paired,
-  // and synthesize one collapsed agent_steps row for worker/proxy tool activity.
   const messages: ChatMessage[] = []
   const historyMessages = env.messages ?? []
   for (let msgIndex = 0; msgIndex < historyMessages.length; msgIndex++) {
@@ -243,7 +210,6 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
         }
         continue
       }
-      // tool_result / thinking / unknown — skip.
     }
     if (msg.role === 'assistant' && steps.length > 0) {
       messages.push({

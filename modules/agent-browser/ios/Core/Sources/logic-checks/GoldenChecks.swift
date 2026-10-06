@@ -1,15 +1,12 @@
 import Foundation
 import AgentBrowserLogic
 
-/// The golden replies in modules/agent-browser/golden/. The app test
-/// src/agent/browser/nativeGolden.test.ts checks every file with the node 06 schema,
-/// so these files prove that the Swift output is contract-valid.
 let goldenDirectory = URL(fileURLWithPath: #filePath)
-  .deletingLastPathComponent()  // logic-checks
-  .deletingLastPathComponent()  // Sources
-  .deletingLastPathComponent()  // Core
-  .deletingLastPathComponent()  // ios
-  .deletingLastPathComponent()  // agent-browser
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
   .appendingPathComponent("golden")
 
 func goldenCases() -> [(file: String, json: String)] {
@@ -24,7 +21,6 @@ func goldenCases() -> [(file: String, json: String)] {
     setup(runner, driver, runtime)
     let request = Fixture.request(actions)
     let reply = try! runner.step(request)
-    // The request goes next to the reply, so the app test can check the reply against its call (contract I04).
     cases.append(("StepRequest.\(name).json", ContractCoding.encode(request)))
     cases.append(("StepReply.\(name).json", ContractCoding.encode(reply)))
   }

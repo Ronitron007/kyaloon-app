@@ -7,7 +7,6 @@ import {
   writeLastActiveChat,
 } from './lib/device-store'
 
-// The Keychain is the only native part. A map takes its place.
 const { keychain } = vi.hoisted(() => ({ keychain: new Map<string, string>() }))
 
 vi.mock('./lib/secure-store-adapter', () => ({
@@ -16,7 +15,6 @@ vi.mock('./lib/secure-store-adapter', () => ({
   removeDeviceValue: async (key: string) => { keychain.delete(key) },
 }))
 
-/** The raw Keychain value that older builds wrote under `kyaloon_user_profile`. */
 const legacyDeviceProfile = JSON.stringify({
   data: { name: 'Asha', age: 41, gender: 'female', goals: ['better sleep'], activity_level: 'light' },
   updated_at: '2026-10-01T09:00:00.000Z',

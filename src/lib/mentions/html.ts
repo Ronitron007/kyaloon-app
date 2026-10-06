@@ -34,10 +34,6 @@ function readAttrs(source: string): Record<string, string> {
   return attrs
 }
 
-/**
- * Read mention tags from the editor HTML.
- * One item per tag, in text order. The label is the text attribute without the leading @.
- */
 export function mentionsFromHtml(html: string): MentionData[] {
   const raw: MentionData[] = []
   for (const match of html.matchAll(MENTION_TAG)) {
@@ -89,10 +85,6 @@ function mentionTag(mention: MentionData): string {
   return `<mention text="${escapeAttr(shown)}" indicator="@" data-id="${escapeAttr(mention.id)}" data-type="${mention.type}">${escapeText(shown)}</mention>`
 }
 
-/**
- * Build the HTML a sent bubble can give to EnrichedText.
- * Mentions are applied in list order. Each @label must stand on its own.
- */
 export function htmlForMentions(text: string, mentions: MentionData[]): string {
   let html = ''
   let cursor = 0

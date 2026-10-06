@@ -1,6 +1,3 @@
-// Node 12: the typed client of the agent-browser Expo module.
-// The native module takes one JSON string and returns one JSON envelope (spec section 3).
-// This client checks each request and each reply with the node 06 schemas.
 import { parseContract } from '../agent-contracts'
 import type {
   CancelReply,
@@ -20,7 +17,6 @@ import type {
   StepRequest,
 } from '../agent-contracts'
 
-/** The JSON-string methods of `modules/agent-browser`. */
 export interface AgentBrowserNative {
   configureTask(json: string): Promise<string>
   loadUrl(json: string): Promise<string>
@@ -31,18 +27,11 @@ export interface AgentBrowserNative {
   getMode(): Promise<string>
 }
 
-/** The codes that the native bridge sends in an error envelope. */
 export const NATIVE_ERROR_CODES = ['invalid_call', 'no_running_task', 'busy', 'no_view'] as const
 export type NativeErrorCode = (typeof NATIVE_ERROR_CODES)[number]
 export type AgentBrowserErrorCode = NativeErrorCode | 'invalid_request' | 'invalid_reply' | 'native_unresponsive'
 
-/**
- * Owner decision, 2026-10-05: Swift is the only clock for a step. The client waits for the
- * Swift reply and gives up only when Swift does not answer by `deadline_ms + BACKSTOP_EXTRA_MS`.
- * The 70 s cover the bot-check wait of up to 60 s (spec section 7) plus 10 s of margin.
- */
 export const BACKSTOP_EXTRA_MS = 70_000
-/** The backstop of a call that carries no deadline: configureTask, cancel, clearTask, getMode. */
 export const QUICK_CALL_BACKSTOP_MS = 15_000
 
 export class AgentBrowserError extends Error {
@@ -89,7 +78,6 @@ async function call<R extends SchemaName>(
   return unwrap(replySchema, await withBackstop(send(JSON.stringify(request)), backstopMs))
 }
 
-/** Waits for the native reply. Only a missing reply at the backstop ends the wait. A late reply is ignored. */
 function withBackstop<T>(reply: Promise<T>, backstopMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new AgentBrowserError('native_unresponsive')), backstopMs)
@@ -106,7 +94,6 @@ function withBackstop<T>(reply: Promise<T>, backstopMs: number): Promise<T> {
   })
 }
 
-/** Reads one native envelope. Anything that is not a valid envelope is `invalid_reply`. */
 export function unwrap<R extends SchemaName>(schema: R, text: string): ContractType<R> {
   let envelope: unknown
   try {

@@ -1,8 +1,6 @@
 import Dispatch
 import Foundation
 
-/// Runs native calls in the order of spec section 4.1. Each call blocks the calling thread,
-/// so the adapter calls it on a background queue.
 public final class StepRunner {
   public static let navigateDeadlineMs = 30_000
   public static let backDeadlineMs = 15_000
@@ -26,9 +24,6 @@ public final class StepRunner {
     self.clock = clock
   }
 
-  // MARK: Task
-
-  /// Installs the task scope. It does not navigate. A second call replaces the task.
   public func configure(_ context: NativeTaskContext) -> ConfigureTaskReply {
     locked { scope = TaskScope(context: context) }
     return ConfigureTaskReply(ok: true, error: nil)
@@ -39,14 +34,11 @@ public final class StepRunner {
     return ClearTaskReply(ok: true)
   }
 
-  // MARK: Calls
-
   public func observe(_ request: ObserveRequest) throws -> PageSnapshot {
     _ = try requireTask(request.taskId)
     return page()
   }
 
-  /// Code-only load of a pinned target URL (node 06 section 12.1).
   public func loadUrl(_ request: LoadUrlRequest) throws -> LoadUrlReply {
     let scope = try requireTask(request.taskId)
     guard (1_000...30_000).contains(request.deadlineMs) else { throw BrowserError.invalidCall }
@@ -125,8 +117,6 @@ public final class StepRunner {
     return StepReply(results: results, page: snapshot, timings: timings, takeoverMs: nil, screenshotId: nil)
   }
 
-  // MARK: Actions
-
   private func run(_ action: ActionPayload, index: Int, remainingMs: Int, scope: TaskScope) -> ActionResult {
     switch action.type {
     case "navigate":
@@ -160,8 +150,6 @@ public final class StepRunner {
     }
   }
 
-  /// Contract I04: each result carries the ref of its action, and the target_id of a navigate
-  /// action, for every status. The check of a result against its call needs both.
   static func echo(_ result: ActionResult, _ action: ActionPayload) -> ActionResult {
     var echoed = result
     echoed.ref = action.ref
@@ -175,12 +163,9 @@ public final class StepRunner {
     case .timedOut: return ActionResult(index: index, type: type, status: .ok, detail: "load_incomplete")
     case .noHistory: return ActionResult(index: index, type: type, status: .notRun, reason: "no_history")
     case .failed: return ActionResult(index: index, type: type, status: .noEffect, reason: "no_change", detail: "load_failed")
-    // The navigation may or may not have reached the server, so the outcome is unknown.
     case .processTerminated: return ActionResult(index: index, type: type, status: .outcomeUnknown, reason: "process_terminated")
     }
   }
-
-  // MARK: State
 
   private func page() -> PageSnapshot {
     let facts = driver.currentPage()

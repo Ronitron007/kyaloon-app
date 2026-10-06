@@ -5,33 +5,20 @@ import WebKit
 import AgentBrowserLogic
 #endif
 
-/// The WKWebView side of `PageDriver` (spec sections 2, 6.1 and 7, phase A part).
-///
-/// Every WebKit call runs on the main thread. The step runner calls this class on its own
-/// queue and waits with `Deadline`. A call on the main thread returns `.failed` at once,
-/// because a wait on the main thread would block WebKit itself.
 public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate {
   private let configuration: WKWebViewConfiguration
   private var tabs: [WKWebView] = []
   private var active = 0
-  /// Pending navigations, keyed by the navigation, with the web view that started each one.
   private var pending: [ObjectIdentifier: (webView: ObjectIdentifier, finish: (LoadOutcome) -> Void)] = [:]
-  /// The HTTP method of the latest main-frame navigation of each web view.
   private var mainFrameMethod: [ObjectIdentifier: String] = [:]
-  /// The last committed page of each web view that a GET request made. A POST page is never kept.
   private var lastCommittedGet: [ObjectIdentifier: URL] = [:]
-  /// Web views whose content process died. A commit clears the mark.
   private var terminated: Set<ObjectIdentifier> = []
 
-  /// Called on the main thread when the active tab changes.
   public var onActiveTabChange: ((WKWebView) -> Void)?
-  /// Called on the main thread after a web content process dies. The Bool says if the driver reloaded the page.
   public var onProcessTerminated: ((Bool) -> Void)?
 
-  /// The number of pending navigations. Main thread only. The tests use it.
   var pendingNavigationCount: Int { pending.count }
 
-  /// Call on the main thread.
   public init(dataStoreId: UUID) {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: dataStoreId)
@@ -42,10 +29,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     tabs = [makeWebView()]
   }
 
-  /// The web view of the active tab. Main thread only.
   public var activeWebView: WKWebView { tabs[active] }
-
-  // MARK: PageDriver
 
   public func currentPage() -> PageFacts {
     onMain {
@@ -82,8 +66,6 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     }
   }
 
-  // MARK: WKNavigationDelegate
-
   public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     resolve(navigation, .finished)
   }
@@ -106,10 +88,6 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     }
   }
 
-  /// Spec section 11 and owner decision of 2026-10-05: the web content process died.
-  /// End every pending navigation of this web view, and reload the last committed GET page
-  /// only when `TabRecovery.mayReload` allows it for that page and for the page on screen.
-  /// Never reload a checkout, payment or cart-add page.
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     let id = ObjectIdentifier(webView)
     terminated.insert(id)
@@ -125,8 +103,6 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     onProcessTerminated?(reloaded)
   }
 
-  /// Phase A: `NavigationRule` decides. Phase C adds the full navigation policy.
-  /// The method of each main-frame navigation is kept, so a POST page is never reloaded.
   public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
     guard NavigationRule.allows(scheme: navigationAction.request.url?.scheme,
                                 isFormResubmission: navigationAction.navigationType == .formResubmitted) else { return .cancel }
@@ -135,8 +111,6 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     }
     return .allow
   }
-
-  // MARK: Private
 
   private func makeWebView() -> WKWebView {
     let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -147,11 +121,6 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     return webView
   }
 
-  /// Starts a navigation on the main thread and waits for its finish or failure.
-  ///
-  /// `settlesAt`: WebKit sends no `didFinish` for a back navigation to an entry that
-  /// `history.pushState` made (a single-page site). So the wait also ends when the web view
-  /// shows that URL and does not load. Both properties are public and observable.
   private func navigate(deadlineMs: Int, settlesAt target: URL? = nil, start: @escaping (WKWebView) -> WKNavigation?) -> LoadOutcome {
     guard !Thread.isMainThread else { return .failed }
     let watch = SettleWatch()
@@ -193,7 +162,6 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
   }
 }
 
-/// The observations of one wait. Main thread only.
 private final class SettleWatch {
   var observations: [NSKeyValueObservation] = []
 }

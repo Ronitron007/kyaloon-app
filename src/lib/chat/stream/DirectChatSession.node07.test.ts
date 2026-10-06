@@ -42,7 +42,6 @@ describe('node 07 replies to an MCQ answer', () => {
   it('a late answer shows the late reply in its open turn, then ends on the turn_end', async () => {
     const { session } = makeSession()
     const { events, outcome, socket } = await opened(session)
-    // The Worker runs the late continuation under the submission ID, so it streams in this turn.
     socket.emit({ type: 'tool_result_ack', turn_id: 'turn-1', tool_use_id: 'tu_2_0', disposition: 'late_recorded', result_seq: 6 })
     socket.emit({ type: 'turn_begin', turn_id: 'turn-1', seq: 6 })
     socket.emit({ type: 'delta', seq: 7, block: { type: 'text', text: 'Thanks, sleep it is.' } })

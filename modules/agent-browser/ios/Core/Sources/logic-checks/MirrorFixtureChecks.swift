@@ -1,20 +1,15 @@
 import Foundation
 import AgentBrowserLogic
 
-/// The repository root, found from the path of this file.
 let repoRoot = URL(fileURLWithPath: #filePath)
-  .deletingLastPathComponent()  // logic-checks
-  .deletingLastPathComponent()  // Sources
-  .deletingLastPathComponent()  // Core
-  .deletingLastPathComponent()  // ios
-  .deletingLastPathComponent()  // agent-browser
-  .deletingLastPathComponent()  // modules
-  .deletingLastPathComponent()  // the repository root
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
+  .deletingLastPathComponent()
 
-/// Owner decision, 2026-10-05: drift in the Swift types must fail a check.
-/// Every valid native request fixture of the app mirror must decode in Swift.
-/// A request that is invalid only by a bound (a deadline, a cap, an extra key) is the job of the
-/// TypeScript client: it refuses such a request before the request reaches native code (Task 7).
 func mirrorFixtureChecks(_ c: Checker) {
   let decoders: [String: (String) throws -> Void] = [
     "NativeTaskContext": { json in _ = try ContractCoding.decode(NativeTaskContext.self, from: json) },
@@ -50,7 +45,6 @@ func mirrorFixtureChecks(_ c: Checker) {
       }
     }
   }
-  // Release 3 has 7 valid native request fixtures and 16 valid Action fixtures.
   c.check("mirror: every valid request fixture was found", decoded >= 23, "decoded \(decoded)")
   c.equal("mirror: a request with no task_id is invalid_call",
           rejection { try ContractCoding.decode(ClearTaskRequest.self, from: "{}") }, .invalidCall)

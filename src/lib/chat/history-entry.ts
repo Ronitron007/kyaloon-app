@@ -1,7 +1,6 @@
 import type { ChatEntry, ChatMessage, MultipleChoiceQuestionsContent } from '../chat-types'
 import { makeEmptyEntry } from './reduce-entry'
 
-/** The last question card that has no answers yet. */
 function openQuestionId(messages: ChatMessage[]): string | null {
   const open = [...messages].reverse().find(
     message => typeof message.content !== 'string'
@@ -13,7 +12,6 @@ function openQuestionId(messages: ChatMessage[]): string | null {
     : null
 }
 
-/** A chat entry from a decoded history. The entry version is the resume cursor. */
 export function entryFromHistory(decoded: { version: number; resumeSeq: number; messages: ChatMessage[] }): ChatEntry {
   return {
     ...makeEmptyEntry(),

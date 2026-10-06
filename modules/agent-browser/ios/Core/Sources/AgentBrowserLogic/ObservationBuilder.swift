@@ -1,12 +1,10 @@
 import Foundation
 
-/// What the native layer knows about the active tab.
 public struct PageFacts: Equatable {
   public var url: URL?
   public var title: String
   public var tabIndex: Int
   public var tabCount: Int
-  /// True after the web content process of the tab dies, until the next navigation commits.
   public var terminated: Bool
 
   public init(url: URL?, title: String, tabIndex: Int = 0, tabCount: Int = 1, terminated: Bool = false) {
@@ -18,16 +16,12 @@ public struct PageFacts: Equatable {
   }
 }
 
-/// Builds the phase A page snapshot. Node 13 replaces the content block later.
-/// Until then the content is `unavailable reason=loading`, which format v1 allows.
-/// After the web content process dies, the content is `unavailable reason=process_terminated`.
 public enum ObservationBuilder {
   public static let unavailableURL = "https://invalid.local/unavailable"
 
   public static func snapshot(_ facts: PageFacts) -> PageSnapshot {
     let location = snapshotLocation(facts.url) ?? (host: "invalid.local", path: "/unavailable")
     let url = "https://\(location.host)\(location.path)"
-    // The content reason and the observation_meta fallback must agree (node 06 invariant I06).
     let reason = facts.terminated ? "process_terminated" : "loading"
     let lines = [
       "<<PAGE>>",
@@ -49,7 +43,6 @@ public enum ObservationBuilder {
     )
   }
 
-  /// User mode: no page data leaves the phone (D51).
   public static func withheld(_ facts: PageFacts) -> PageSnapshot {
     PageSnapshot(
       observation: "",
@@ -62,7 +55,6 @@ public enum ObservationBuilder {
     )
   }
 
-  /// The host and the raw path of an HTTPS page, or nil when the contract cannot carry it.
   static func snapshotLocation(_ url: URL?) -> (host: String, path: String)? {
     guard let url, url.scheme?.lowercased() == "https",
           let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -74,7 +66,6 @@ public enum ObservationBuilder {
     return (host, path)
   }
 
-  /// Two or more DNS labels of lowercase ASCII, and a top label that is not all digits.
   static func isHostname(_ host: String) -> Bool {
     guard host.count <= 253 else { return false }
     let labels = host.split(separator: ".", omittingEmptySubsequences: false)
@@ -86,7 +77,6 @@ public enum ObservationBuilder {
     return !(labels.last ?? "").allSatisfy({ ("0"..."9").contains($0) })
   }
 
-  /// The contract path characters, and every `%` followed by two hex digits.
   static func isPath(_ path: String) -> Bool {
     let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:@/%")
     let chars = Array(path)

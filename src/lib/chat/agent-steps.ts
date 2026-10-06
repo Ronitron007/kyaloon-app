@@ -16,11 +16,6 @@ export interface AgentStepsContent {
   steps: AgentStep[]
 }
 
-/**
- * Data tools the proxy executes. The browser never sees their tool_use frames
- * live; history can still contain them, and those blocks collapse into steps.
- * The set matches api/src/chat/workerProxy.ts WORKER_PROXY_DATA_TOOLS.
- */
 export const PROXY_TOOL_LABELS: Record<string, string> = {
   search_products: 'Searching products',
   recommend_stack: 'Building your stack',

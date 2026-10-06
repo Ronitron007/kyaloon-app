@@ -19,7 +19,6 @@ import { buildWorkerTurnFrame, isOutboundTextEcho, workerFrameToEvent, type Work
 
 export type ChatTurnErrorKind = 'retryable' | 'auth' | 'unavailable' | 'invalid' | 'closed' | 'config'
 
-/** A turn that ended with no answer. The kind tells the chat screen what to offer. */
 export class ChatTurnError extends Error {
   readonly kind: ChatTurnErrorKind
 
@@ -36,23 +35,19 @@ export interface AppLifecycle {
 }
 
 export interface DirectChatSessionDeps {
-  /** HTTPS origin of the Worker, from EXPO_PUBLIC_CHAT_API_URL. */
   origin: string
   chatId: string
   userId: string
   auth: ChatAuth
   createWebSocket: (url: string, protocols?: string | string[], options?: ChatSocketOptions) => WebSocket
   makeTurnId: () => string
-  /** GET /v1/chat/access with the token of the failed upgrade. Phase 2 only. */
   checkAccess?: (chatId: string, token: string) => Promise<AccessCheck>
-  /** resume_seq of a new history get. The session uses it once after invalid_cursor. */
   fetchResumeSeq: (chatId: string) => Promise<number>
   lifecycle?: AppLifecycle
   onAuthFailed?: () => void
   onChatIdChange?: (oldId: string, newId: string) => void
   random?: () => number
   now?: () => number
-  /** Structured events only. Never pass a token, a header, or a frame body. */
   log?: (event: string, fields: Record<string, unknown>) => void
 }
 
@@ -84,9 +79,7 @@ interface Connection {
   setupTimer: ReturnType<typeof setTimeout> | null
   renewTimer: ReturnType<typeof setTimeout> | null
   startedAt: number
-  /** after_seq of resume_begin. The rebuild waits for resume_complete. */
   rebuildAfter: number | null
-  /** Replayed rows. They wait for resume_complete, which says whether they belong to the open turn. */
   replay: Array<Record<string, unknown>>
 }
 
@@ -96,14 +89,11 @@ interface OpenTurn {
   onEvent: (event: ChatStreamEvent) => void
   resolve: () => void
   reject: (error: Error) => void
-  /** Texts of the user row, used to drop its echo while its seq is not known. */
   echoTexts: Map<string, number>
-  /** Seq of the user row of this turn, from turn_begin or the first echo. */
   triggerSeq: number | null
   timer: ReturnType<typeof setTimeout> | null
 }
 
-/** One recovery cycle ends at the next resume_complete. */
 interface RecoveryCycle {
   attempt: number
   refreshUsed: boolean
@@ -128,11 +118,6 @@ function textCounts(frame: WorkerTurnFrame): Map<string, number> {
   return counts
 }
 
-/**
- * Chat session on the Worker direct route (spec 1 sections 6, 8 and 9).
- * One socket at a time. The Connection object is the generation guard:
- * a callback of a replaced or closed socket finds `this.conn !== conn` and does nothing.
- */
 export class DirectChatSession implements ChatTransportSession {
   chatId: string
   private readonly deps: DirectChatSessionDeps
@@ -166,7 +151,6 @@ export class DirectChatSession implements ChatTransportSession {
   get isOpen(): boolean { return this.conn?.socket?.readyState === SOCKET_OPEN }
   get isClosed(): boolean { return this.closed }
   get inFlight(): boolean { return this.turn !== null }
-  /** The stable resume cursor. Only resume_seq values move it. */
   get confirmedSeq(): number { return this.stableSeq }
 
   preconnect(lastSeq = 0): void {
@@ -196,12 +180,10 @@ export class DirectChatSession implements ChatTransportSession {
       if (!conn) {
         void this.connect()
       } else if (conn.phase === 'ready' && this.sentTurnIds.has(id)) {
-        // A retry of a turn that went out before: ask the server for its status on a new socket.
         this.replaceConnection(conn, 'resume_turn')
       } else if (conn.phase === 'ready') {
         this.sendTurn(conn, turn)
       }
-      // A socket in setup asks for the turn status at resume_complete.
     })
   }
 
@@ -276,7 +258,7 @@ export class DirectChatSession implements ChatTransportSession {
     socket.onmessage = (event: MessageEvent) => {
       if (this.conn === conn) this.onMessage(conn, event.data)
     }
-    socket.onerror = () => { /* onclose decides */ }
+    socket.onerror = () => {}
     socket.onclose = (event: CloseEvent) => {
       if (this.conn !== conn) return
       this.lose(conn, classifyDirectClose(event?.code, event?.reason))
@@ -293,7 +275,6 @@ export class DirectChatSession implements ChatTransportSession {
       this.failTurn(new ChatTurnError('auth', SIGN_IN_TEXT))
       return
     }
-    // wrong_user: the account changed. ChatProvider closes this session.
     this.failTurn(new ChatTurnError('closed', CLOSED_TEXT))
   }
 
@@ -358,7 +339,6 @@ export class DirectChatSession implements ChatTransportSession {
       this.onResumeComplete(conn, complete)
       return
     }
-    // Replay content waits for resume_complete. A preconnect without a turn drops it.
     if (this.turn) conn.replay.push(frame)
   }
 
@@ -380,10 +360,8 @@ export class DirectChatSession implements ChatTransportSession {
     if (!turn) return
     if (conn.rebuildAfter !== null) turn.onEvent({ type: 'rebuild', after_seq: conn.rebuildAfter })
     if (status === 'not_found') {
-      // The server has no trigger for this turn, so no replayed row is part of it.
       if (replay.length > 0) this.log('chat_direct.replay_not_for_turn', { frames: replay.length })
     } else {
-      // Replay content does not reset the turn timer.
       for (const frame of replay) this.forwardContent(turn, frame, false)
     }
     switch (status) {
@@ -488,7 +466,6 @@ export class DirectChatSession implements ChatTransportSession {
     void this.connect()
   }
 
-  /** A loss that the app did not ask for. Spec 1 section 9, failure handling. */
   private lose(conn: Connection, action: DirectCloseAction): void {
     const opened = conn.opened
     const token = conn.token
@@ -517,7 +494,6 @@ export class DirectChatSession implements ChatTransportSession {
     }
   }
 
-  /** A native socket hides the HTTP status of a failed upgrade. Ask the access route once per cycle. */
   private async diagnose(token: string): Promise<void> {
     const checkAccess = this.deps.checkAccess
     if (checkAccess === undefined) {
@@ -550,7 +526,6 @@ export class DirectChatSession implements ChatTransportSession {
     }
   }
 
-  /** At most one forced refresh in one recovery cycle. A second auth rejection shows sign-in. */
   private async recoverAuth(): Promise<void> {
     const turn = this.turn
     if (!turn) return
@@ -598,7 +573,6 @@ export class DirectChatSession implements ChatTransportSession {
     const expiresMs = conn.expiresAt * 1000
     const renewAt = expiresMs - RENEW_BEFORE_EXPIRY_MS - Math.floor(this.random() * RENEW_JITTER_MS)
     const delay = Math.max(renewAt - this.now(), MIN_RENEW_DELAY_MS)
-    // Too late to renew: the server closes with 4401 at expiry, and the auth recovery runs.
     if (this.now() + delay >= expiresMs) return
     conn.renewTimer = setTimeout(() => {
       conn.renewTimer = null
@@ -622,7 +596,6 @@ export class DirectChatSession implements ChatTransportSession {
       conn.renewTimer = null
       conn.setupTimer = null
     }
-    // A suspended app reads no frames. The turn and setup limits count foreground time only.
     const turn = this.turn
     if (turn) {
       this.clearTimer(turn.timer)
@@ -664,7 +637,6 @@ export class DirectChatSession implements ChatTransportSession {
     void this.connect()
   }
 
-  /** Closes the socket on purpose. Its later callbacks do nothing, because this.conn changes first. */
   private dropConnection(conn: Connection, reason: string): void {
     if (this.conn === conn) this.conn = null
     this.clearTimer(conn.setupTimer)
@@ -676,9 +648,7 @@ export class DirectChatSession implements ChatTransportSession {
     if (socket && socket.readyState <= SOCKET_OPEN) {
       try {
         socket.close(1000, reason)
-      } catch {
-        // The socket is already closing.
-      }
+      } catch {}
     }
   }
 
@@ -696,9 +666,7 @@ export class DirectChatSession implements ChatTransportSession {
   private sendJson(conn: Connection, value: unknown): void {
     try {
       conn.socket?.send(JSON.stringify(value))
-    } catch {
-      // onclose starts the recovery.
-    }
+    } catch {}
   }
 
   private armTurnTimer(turn: OpenTurn): void {

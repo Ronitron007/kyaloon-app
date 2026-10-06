@@ -9,7 +9,6 @@ function declares(name: string, value: string): boolean {
   return new RegExp(`${escape(name)}:\\s*${escape(value)};`, 'i').test(css)
 }
 
-/** Spec 04c, table 5.1: HeroUI variable and Kyaloon value (light theme). */
 const LIGHT: Array<[string, string]> = [
   ['--background', '#F6F3EA'],
   ['--foreground', '#1C1C1A'],
@@ -34,7 +33,6 @@ const LIGHT: Array<[string, string]> = [
   ['--radius', '0.75rem'],
 ]
 
-/** Kyaloon colors that HeroUI Native does not define (spec 04c R8, spec 04b R3). */
 const EXTRA: Array<[string, string]> = [
   ['--color-score-green', '#769B37'],
   ['--color-score-gold', '#d4a843'],
@@ -62,7 +60,6 @@ describe('global.css', () => {
     expect(css).toContain("@source './node_modules/heroui-native/lib';")
   })
 
-  // Spec 04c AC4: a phone in dark mode still shows the light Kyaloon colors.
   it('repeats the light values in the dark variant', () => {
     const blocks = new Map<string, string>()
     for (const match of css.matchAll(/@variant (light|dark) \{([^}]*)\}/g)) blocks.set(match[1] ?? '', match[2] ?? '')

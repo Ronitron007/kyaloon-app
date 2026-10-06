@@ -6,7 +6,6 @@ function isMentionType(value: unknown): value is MentionData['type'] {
   return value === 'product' || value === 'category'
 }
 
-/** Keep items the history and the send frame can both trust. */
 export function validMentionItems(items: unknown): MentionData[] {
   if (!Array.isArray(items)) return []
   const out: MentionData[] = []
@@ -21,7 +20,6 @@ export function validMentionItems(items: unknown): MentionData[] {
   return out
 }
 
-/** One item per type and id, in first-seen order. Stops at max items. */
 export function uniqueMentions(items: MentionData[], max: number = Number.POSITIVE_INFINITY): MentionData[] {
   const seen = new Set<string>()
   const out: MentionData[] = []
@@ -35,7 +33,6 @@ export function uniqueMentions(items: MentionData[], max: number = Number.POSITI
   return out
 }
 
-/** Read the first mentions block with v equal to 1. */
 export function mentionItemsFromBlocks(content: unknown): MentionData[] {
   if (!Array.isArray(content)) return []
   for (const block of content) {

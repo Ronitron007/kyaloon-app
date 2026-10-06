@@ -5,7 +5,6 @@ import { useChatContext } from './ChatProvider'
 
 type InlineKind = 'bold' | 'italic' | 'code' | 'footnote'
 
-// Nested Text inherits the parent font and color, so each inline part sets only what it changes.
 function parseInline(text: string): ReactNode[] {
   const parts: ReactNode[] = []
   let remaining = text

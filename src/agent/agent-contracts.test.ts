@@ -31,7 +31,6 @@ describe('agent-contracts mirror (C1)', () => {
 })
 
 describe('agent-contracts fixtures (C2)', () => {
-  // JSON.parse keeps a "__proto__" key as data. A JSON module import would not.
   const fixtures = [...files]
     .filter(([path]) => path.startsWith('examples/'))
     .flatMap(([, text]) => JSON.parse(text) as Array<{ fixture_id: string }>)

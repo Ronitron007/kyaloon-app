@@ -19,11 +19,8 @@ export interface ChatSessionDeps {
   onChatIdChange?: (oldId: string, newId: string) => void
   createWebSocket?: (url: string, protocols?: string | string[], options?: ChatSocketOptions) => WebSocket
   makeTurnId?: () => string
-  /** Called before every new socket, including reconnect. Return the current access token. */
   refreshAuthToken?: () => Promise<string | null | undefined>
-  /** Called once, before the auth retry. Return a newly issued access token. */
   forceRefreshAuthToken?: () => Promise<string | null | undefined>
-  /** Called when the auth retry also fails. The app shows the sign-in screen. */
   onAuthFailed?: () => void
   socketOptions?: ChatSocketOptions
 }
@@ -52,11 +49,9 @@ export class ChatSession implements ChatTransportSession {
   private currentRejector: ((err: Error) => void) | null = null
   private resumeCompleteOnSocket = false
 
-  /** Highest seq confirmed by block_end, tool_use, or a turn-matching turn_end. Deltas do not move this. */
   private resumeCursor = 0
   private sentinelWatchdogId: ReturnType<typeof setTimeout> | null = null
   private readonly SENTINEL_WATCHDOG_MS = 8_000
-  /** Bookkeeping for seqs seen as deltas. Not the resume cursor. */
   private currentTurnStreamedSeqs = new Set<number>()
   private retryDelaysMs = [1000, 2000, 5000]
   private retryAttempt = 0
@@ -109,7 +104,6 @@ export class ChatSession implements ChatTransportSession {
     this.setAuthToken(token)
   }
 
-  /** Issue a new access token, then close so the one auth retry opens with it. */
   private async refreshForAuthRetry(closeSocket: () => void): Promise<void> {
     try {
       if (this.forceRefreshAuthToken) {
@@ -134,7 +128,6 @@ export class ChatSession implements ChatTransportSession {
     socket.send(JSON.stringify({ type: 'resume', last_seq: this.resumeCursor }))
   }
 
-  /** Proxy treats any non-string turn_id as the resume sentinel, including null. */
   private isResumeSentinel(raw: Record<string, unknown>): boolean {
     return raw.type === 'turn_end' && typeof raw.turn_id !== 'string'
   }
@@ -166,12 +159,11 @@ export class ChatSession implements ChatTransportSession {
     this.sentinelWatchdogId = null
   }
 
-  /** Proxy getUser can drop the first resume. Close so the retry path runs. */
   private armSentinelWatchdog(socket: WebSocket): void {
     this.clearSentinelWatchdog()
     this.sentinelWatchdogId = setTimeout(() => {
       if (!this._inFlight || this.resumeCompleteOnSocket || this.socket !== socket) return
-      try { socket.close() } catch { /* onclose retries */ }
+      try { socket.close() } catch {}
     }, this.SENTINEL_WATCHDOG_MS)
   }
 
@@ -250,7 +242,7 @@ export class ChatSession implements ChatTransportSession {
           console.info('chat_ws.reconnect_exhausted', { chat_id: this.chatId, attempts: this.retryAttempt })
         }
         this._isClosed = true
-        try { this.socket?.close() } catch { /* already closed */ }
+        try { this.socket?.close() } catch {}
         this.socket = null
         reject(err)
       }
@@ -329,7 +321,7 @@ export class ChatSession implements ChatTransportSession {
             if (!this.authMismatchRetryUsed) {
               this.authMismatchRetryUsed = true
               void this.refreshForAuthRetry(() => {
-                try { socket.close() } catch { /* onclose retries once */ }
+                try { socket.close() } catch {}
               })
               return
             }
@@ -339,7 +331,7 @@ export class ChatSession implements ChatTransportSession {
           }
 
           if (!userMsgSent && this.isProxyFailure(raw)) {
-            try { socket.close() } catch { /* onclose retries */ }
+            try { socket.close() } catch {}
             return
           }
 
@@ -411,9 +403,7 @@ export class ChatSession implements ChatTransportSession {
           if (converted.type === 'error') finishTurn()
         }
 
-        socket.onerror = () => {
-          // onclose drives retry.
-        }
+        socket.onerror = () => {}
 
         socket.onclose = () => {
           this.clearSentinelWatchdog()
@@ -522,19 +512,19 @@ export class ChatSession implements ChatTransportSession {
             this.authMismatchRetryUsed = true
             this.preconnectAuthRetry = true
             void this.refreshForAuthRetry(() => {
-              try { socket.close() } catch { /* onclose reopens once */ }
+              try { socket.close() } catch {}
             })
             return
           }
           this.preconnectAuthRetry = false
           this.onAuthFailed?.()
-          try { socket.close() } catch { /* stay closed */ }
+          try { socket.close() } catch {}
           return
         }
         if (this.isResumeSentinel(raw)) this.resumeCompleteOnSocket = true
       }
 
-      socket.onerror = () => { /* onclose resets idle state */ }
+      socket.onerror = () => {}
 
       socket.onclose = () => {
         if (this._inFlight) return
@@ -554,7 +544,7 @@ export class ChatSession implements ChatTransportSession {
     }
     void this.ensureFreshToken().then(() => {
       start()
-    }).catch(() => { /* send() is the backstop */ })
+    }).catch(() => {})
   }
 
   abort(): void {
@@ -590,7 +580,7 @@ export class ChatSession implements ChatTransportSession {
       this.currentRejector = null
     }
     if (this.socket && this.socket.readyState !== 3) {
-      try { this.socket.close() } catch { /* already closed */ }
+      try { this.socket.close() } catch {}
     }
     this.socket = null
   }

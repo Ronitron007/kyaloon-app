@@ -61,11 +61,6 @@ function replaceAt(prev: ChatMessage[], index: number, text: string, seq: number
     : msg)
 }
 
-/**
- * A delta appends only to an open bubble. block_end finalizes one bubble:
- * the one already carrying this seq, else the open prefix/same-seq bubble,
- * else a new finalized bubble. A later block therefore cannot erase the previous one.
- */
 export function appendAssistantBlock(
   prev: ChatMessage[],
   text: string,
@@ -143,7 +138,6 @@ function isContentEvent(event: ChatStreamEvent): event is ContentEvent {
     || event.type === 'render_start' || event.type === 'agent_activity'
 }
 
-/** A replay can resend a row that the history or an earlier turn already shows. Show it once. */
 function shownByAnotherTurn(entry: ChatEntry, turnId: string, seq: number | undefined): boolean {
   if (seq === undefined) return false
   return entry.messages.some(message => message.seq === seq && message.turn_id !== turnId)
@@ -154,7 +148,6 @@ function isPendingCard(message: ChatMessage, pendingToolUseId: string | null): b
   return 'tool_use_id' in message.content && message.content.tool_use_id === pendingToolUseId
 }
 
-/** Spec 1 section 8: remove the provisional content of this turn above the replay start. */
 function rebuildTurn(entry: ChatEntry, turnId: string, afterSeq: number): ChatEntry {
   return {
     ...entry,

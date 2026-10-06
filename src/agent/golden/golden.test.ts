@@ -1,6 +1,3 @@
-// Node 06 golden harness (spec 13.1). It checks the fixture, the page file and the
-// normalization rules. It does not claim browser parity: node 16 runs these pages in
-// Playwright WebKit and in a real WKWebView.
 import { describe, expect, it } from 'vitest'
 import {
   compareActionResults,

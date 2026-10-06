@@ -1,16 +1,12 @@
 import Foundation
 
-/// Page text rules of observation format v1 (node 06 `sanitizePageText` and `quote`).
 public enum PageString {
-  /// The cap of a label, such as the page title, in UTF-16 code units (`LABEL_UNITS`).
   public static let labelUnits = 120
 
-  /// Replaces page `<` with U+2039 and page `{` with U+FF5B.
   public static func sanitize(_ raw: String) -> String {
     raw.replacingOccurrences(of: "<", with: "\u{2039}").replacingOccurrences(of: "{", with: "\u{FF5B}")
   }
 
-  /// Keeps at most `units` UTF-16 code units. It never cuts a surrogate pair.
   public static func cap(_ value: String, units: Int) -> String {
     var used = 0
     var out = String.UnicodeScalarView()
@@ -23,8 +19,6 @@ public enum PageString {
     return String(out)
   }
 
-  /// One JSON string literal with the same bytes as JavaScript `JSON.stringify`,
-  /// plus `\u` escapes for U+007F to U+009F, U+2028 and U+2029.
   public static func quote(_ value: String) -> String {
     var out = "\""
     for scalar in value.unicodeScalars {
@@ -48,7 +42,6 @@ public enum PageString {
     return out + "\""
   }
 
-  /// A page string for the observation: sanitize, cap, quote.
   public static func render(_ raw: String, units: Int = labelUnits) -> String {
     quote(cap(sanitize(raw), units: units))
   }

@@ -2,7 +2,6 @@ import type { ChatMetadata, HistoryResponse } from '../chat-types'
 import type { ChatAuth, ChatTokenResult } from './auth-coordinator'
 import type { ChatHistoryMessage } from './history-decode'
 
-/** Spec 1 section 5. Status 0 means that no HTTP response came back. */
 export class ChatHttpError extends Error {
   readonly status: number
   readonly code: string
@@ -21,7 +20,6 @@ export class ChatHttpError extends Error {
 
 export interface DirectHistoryEnvelope {
   version: number
-  /** All public content at or below this seq is settled (spec 1 section 8). */
   resume_seq: number
   messages: ChatHistoryMessage[]
 }
@@ -42,14 +40,12 @@ export interface DirectChatHttpDeps {
   origin: string
   auth: ChatAuth
   fetch: FetchLike
-  /** Called when no session is left, or a refreshed token is also rejected. The app shows sign-in. */
   onAuthFailed?: () => void
 }
 
 export interface DirectChatHttp {
   history(userId: string): Promise<HistoryResponse>
   get(userId: string, chatId: string): Promise<DirectHistoryEnvelope>
-  /** Diagnose a failed socket upgrade. Uses the given token. Does not refresh it (spec 1 section 9). */
   access(chatId: string, token: string): Promise<AccessCheck>
 }
 
@@ -132,7 +128,6 @@ export function createDirectChatHttp(deps: DirectChatHttpDeps): DirectChatHttp {
     }
   }
 
-  /** One forced refresh after a 401. A second 401 shows sign-in. */
   const call = async (userId: string, method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> => {
     let token = requireToken(await deps.auth.token(userId))
     let res = await send(method, path, token, body)
