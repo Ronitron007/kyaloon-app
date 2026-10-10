@@ -26,6 +26,7 @@
 - After any change under `src/agent/runtime/`, run `npm run build:runtime` and commit the regenerated `RuntimeSource.generated.swift` in the same commit. CI runs `--check`.
 - The runtime gets each action as the JSON object the Worker sent (`StepRequest.rawActions`), never an `ActionPayload` encoded again. `ActionPayload` drops release 4 fields.
 - Contract names (reasons, statuses, stages, field classes, layer kinds, frame classes, `Signals` keys) come from `src/agent/contracts/agent-contracts.ts`. Do not invent a name. A missing one is a contract change.
+- Open PR #15 bans code comments. If it has merged when work starts: new code has no comments, and Task 2 adds `src/agent/runtime/vendor/**` and `RuntimeSource.generated.swift` to the linter exceptions. Apache-2.0 section 4 requires the license and change notices in the vendored files.
 - PR to `main`.
 
 ## Review Focus
@@ -368,3 +369,4 @@
 3. The highlight box in phase B (P10), or later with node 22?
 4. React 18 UMD files in `tests/runtime/pages/vendor/` (MIT, about 140 KB) for the React input test: OK?
 5. Model `reload` refused on checkout, payment and cart-add pages (P15): OK, or allow it?
+6. Merge order: #15 (comment ban) before phase B, or after? Both edit `StepRunner`, `Ports`, `ContractTypes`.
