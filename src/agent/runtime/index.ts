@@ -15,4 +15,10 @@ declare global {
   }
 }
 
+if (typeof Element.prototype.checkVisibility !== 'function') {
+  Element.prototype.checkVisibility = function (this: Element): boolean {
+    return this.getClientRects().length > 0
+  }
+}
+
 globalThis.__ky = { version: 1, observe, act, locate, settle, signals: readSignals }

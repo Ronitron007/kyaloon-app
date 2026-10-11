@@ -249,3 +249,55 @@ test.describe('layers.html', () => {
     expect(forty.blocking[0]?.items.map(line).slice(0, 2)).toEqual(['heading 2 "Forty"', '*button "B1"'])
   })
 })
+
+test.describe('a WebKit with no Element.checkVisibility, as on iOS 17.0 to 17.3', () => {
+  test('observe on product.html works and drops display none elements, and the fallback agrees with the native method', async ({ page }) => {
+    await page.addInitScript(() => {
+      const view = window as Window & { __native?: unknown }
+      view.__native = Element.prototype.checkVisibility
+      Reflect.deleteProperty(Element.prototype, 'checkVisibility')
+    })
+    await open(page, 'product.html')
+    await page.evaluate(() => {
+      const hidden = document.createElement('button')
+      hidden.textContent = 'Hidden offer'
+      hidden.style.display = 'none'
+      const wrapper = document.createElement('div')
+      wrapper.style.display = 'none'
+      wrapper.innerHTML = '<button type="button">Buried offer</button>'
+      document.querySelector('header')?.append(hidden, wrapper)
+    })
+    const shown = names(contentItems(await observe(page)))
+    expect(shown).toContain('Go back')
+    expect(shown).not.toContain('Hidden offer')
+    expect(shown).not.toContain('Buried offer')
+
+    const verdicts = await page.evaluate(() => {
+      const native = (window as Window & { __native?: unknown }).__native
+      if (typeof native !== 'function' || Element.prototype.checkVisibility === native) throw new Error('the page still has the native checkVisibility')
+      const stage = document.createElement('div')
+      stage.innerHTML = [
+        '<button id="shown">Shown</button>',
+        '<button id="none" style="display:none">None</button>',
+        '<div style="display:none"><button id="inside-none">Inside none</button></div>',
+        '<button id="invisible" style="visibility:hidden">Invisible</button>',
+        '<button id="clear" style="opacity:0">Clear</button>',
+        '<div id="contents" style="display:contents"><span>Contents</span></div>',
+        '<span id="empty"></span>',
+        '<select><option id="option">One</option></select>',
+        '<svg width="10" height="10"><rect id="rect" width="10" height="10"></rect></svg>',
+        '<div id="host"><span id="unslotted">Unslotted</span></div>',
+      ].join('')
+      document.body.append(stage)
+      stage.querySelector('#host')?.attachShadow({ mode: 'open' })
+      const elements: Array<[string, Element | null]> = [...stage.querySelectorAll('[id]')].map((element) => [element.id, element])
+      elements.push(['detached', document.createElement('button')])
+      return elements.map(([name, element]) => {
+        if (element === null) throw new Error(`no element ${name}`)
+        return { name, fallback: element.checkVisibility(), native: Boolean(native.call(element)) }
+      })
+    })
+    expect(verdicts).toHaveLength(12)
+    for (const { name, fallback, native } of verdicts) expect(fallback, name).toBe(native)
+  })
+})
