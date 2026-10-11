@@ -18,6 +18,23 @@ public struct PageFacts: Equatable {
   }
 }
 
+struct PageLine {
+  let text: String
+  let url: String
+  let stage: String
+  let tab: TabInfo
+
+  init(_ facts: PageFacts, stage: String) {
+    let location = ObservationBuilder.snapshotLocation(facts.url)
+    let host = location?.host ?? "invalid.local"
+    let path = location?.path ?? "/unavailable"
+    self.stage = location == nil ? "unknown" : stage
+    url = "https://\(host)\(path)"
+    tab = TabInfo(index: facts.tabIndex, count: facts.tabCount)
+    text = "[page] host=\(PageString.quote(host)) path=\(PageString.quote(path)) stage=\(self.stage) tab=\(facts.tabIndex) tabs=\(facts.tabCount) title=\(PageString.render(facts.title))"
+  }
+}
+
 /// Builds the phase A page snapshot. Node 13 replaces the content block later.
 /// Until then the content is `unavailable reason=loading`, which format 2 allows.
 /// After the web content process dies, the content is `unavailable reason=process_terminated`.
@@ -25,13 +42,12 @@ public enum ObservationBuilder {
   public static let unavailableURL = "https://invalid.local/unavailable"
 
   public static func snapshot(_ facts: PageFacts) -> PageSnapshot {
-    let location = snapshotLocation(facts.url) ?? (host: "invalid.local", path: "/unavailable")
-    let url = "https://\(location.host)\(location.path)"
+    let page = PageLine(facts, stage: "unknown")
     // The content reason and the observation_meta fallback must agree (node 06 invariant I06).
     let reason = facts.terminated ? "process_terminated" : "loading"
     let lines = [
       "<<PAGE>>",
-      "[page] host=\(PageString.quote(location.host)) path=\(PageString.quote(location.path)) stage=unknown tab=\(facts.tabIndex) tabs=\(facts.tabCount) title=\(PageString.render(facts.title))",
+      page.text,
       "[content] unavailable reason=\(reason)",
       "[signals]",
       "<</PAGE>>",
@@ -40,9 +56,9 @@ public enum ObservationBuilder {
     meta.fallback = reason
     return PageSnapshot(
       observation: lines.joined(separator: "\n"),
-      stage: "unknown",
-      url: url,
-      tab: TabInfo(index: facts.tabIndex, count: facts.tabCount),
+      stage: page.stage,
+      url: page.url,
+      tab: page.tab,
       signals: Signals(),
       observationMeta: meta,
       withheld: nil

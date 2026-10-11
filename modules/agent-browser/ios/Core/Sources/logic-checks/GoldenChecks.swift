@@ -36,6 +36,9 @@ func goldenCases() -> [(file: String, json: String)] {
   var dead = facts
   dead.terminated = true
   cases.append(("PageSnapshot.terminated.json", ContractCoding.encode(ObservationBuilder.snapshot(dead))))
+  cases.append(("PageSnapshot.runtime-product.json", ContractCoding.encode(ObservationComposer.compose(facts: productFacts, parts: productParts(), reads: []))))
+  cases.append(("PageSnapshot.runtime-budget.json", ContractCoding.encode(ObservationComposer.compose(facts: composerFacts, parts: budgetParts(), reads: []))))
+  cases.append(("PageSnapshot.runtime-fallback.json", ContractCoding.encode(ObservationComposer.compose(facts: composerFacts, parts: fallbackParts(), reads: []))))
   step("navigate-ok", [navigate])
   step("navigate-incomplete", [navigate]) { _, driver, _ in driver.loadOutcome = .timedOut }
   step("navigate-failed", [navigate]) { _, driver, _ in driver.loadOutcome = .failed }
