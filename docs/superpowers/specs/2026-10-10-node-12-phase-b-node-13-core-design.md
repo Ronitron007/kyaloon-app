@@ -112,8 +112,8 @@ The types live in `src/agent/runtime/bridge.ts` (zod) and in `RuntimeBridgeTypes
 |---|---|---|
 | `__ky.version` | – | `1` |
 | `observe` | `{ref_base, payment_hosts}` | `{stage, view?, blocking[], content, offscreen?, frames?, signals}` |
-| `act` | `{index, action, ref_base}` | `{status, reason?, detail?, ref_hint?, read?: {kind, lines[], truncated}, before?: {href, cart_count?, stage}}` |
-| `settle` | `{action, before?, poll_ms, quiet_ms, cap_ms}` | `{result: 'ok' \| 'expect_failed' \| 'challenge', ms, stage}` |
+| `act` | `{index, action, ref_base, payment_hosts}` | `{status, reason?, detail?, ref_hint?, read?: {kind, lines[], truncated}, before?: {href, cart_count?, stage}}` |
+| `settle` | `{action, before?, payment_hosts, poll_ms, quiet_ms, cap_ms}` | `{result: 'ok' \| 'expect_failed' \| 'challenge', ms, stage}` |
 | `locate` | `{action, ref_base}` | `{rect: {x, y, width, height}}` or `{reason}` |
 | `signals` | `{}` | `Signals` |
 
@@ -122,6 +122,10 @@ The types live in `src/agent/runtime/bridge.ts` (zod) and in `RuntimeBridgeTypes
 `action` is the action's JSON object exactly as the Worker sent it. Swift does not decode and encode it again, because the phase A `ActionPayload` drops the fields it does not know (`selector`, `match`, `x`, `y`, `key` and others).
 
 `act` returns the state before the action as `before`: the URL, the cart count and the stage. Swift passes `before` to `settle`. So settle keeps no state in the page, and it still works when the action loads a new document.
+
+`act` and `settle` get `payment_hosts`, as `observe` does. Thus the stage in `before` and in the settle reply uses the same payment rule as `observe` (ruling PB-19).
+
+Only an action that can change the page carries `before`: `click`, `hover`, `input_text`, `select_option` and `press_key`. It carries `before` also when it returns `not_run`. A read, a scroll, `scroll_to_text`, `scroll_and_collect` and `wait_for` have no `before`, because no settle follows them (ruling PB-25).
 
 ## 5. The page runtime
 
@@ -192,11 +196,15 @@ Signals in phase B: `cart_count`, `price_inr`, `out_of_stock`, `challenge`, `log
 - The label words are a subset of the Chromium autofill patterns (BSD-3-Clause), in English with Hindi additions. The notice is in `reader/fields.ts`.
 - The value of a secret field is `{{secret}}` when it is not empty or when the browser filled it. An empty secret field has the value `""`. A `password` field never shows a value. The runtime reads the value live, so a value that a script or the browser set is masked as well. A field that is not secret shows its value (an empty field shows `""`). A select of a secret class (for example a card expiry month or year) shows `{{secret}}` when an option other than the empty placeholder is chosen, else `""`, and sends no option list. A select of another class, and a field that is not an `input` or a `textarea`, have no value.
 - `input_text` into a secret field or a `search` field returns `not_run`, reason `field_not_allowed`. The user types secrets in a handoff (#71, #73). Site search stays forbidden (#32).
+- `select_option` into a select of a secret class (for example a card expiry, class `card`) also returns `not_run`, reason `field_not_allowed` (ruling PB-24).
 
 ### 5.5 Targets and actionability
 
 - `ref`: the registry element. `selector` with `match`: the first element of `querySelectorAll` whose visible text contains `match`; none gives `selector_none`. `x`, `y`: `elementFromPoint`; outside the viewport gives `point_outside`.
-- Before an action on an element: scroll it into view (center), then check visible, stable for 2 animation frames, enabled, and not covered. A covered element returns `not_run`, reason `covered`, with `ref_hint` when the cover has a ref. An element still outside the viewport after the scroll gets its events anyway and the detail `offscreen_target` (the Zepto cart drawer case).
+- Before an action on an element: scroll it into view (center), then check that it is visible.
+- A pointer action (`click`, `hover`) also checks that the element is stable for 2 animation frames and not covered. `click` also checks that the element is enabled. A covered element returns `not_run`, reason `covered`, with `ref_hint` when the cover has a ref (ruling PB-23).
+- `input_text`, `select_option` and `press_key` act on the element itself and send no pointer event, so they have no cover check. `input_text` checks that the element is enabled and editable. `select_option` checks that it is enabled.
+- An element still outside the viewport after the scroll gets its events anyway and the detail `offscreen_target` (the Zepto cart drawer case).
 
 ### 5.6 Actions
 

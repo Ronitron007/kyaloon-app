@@ -35,6 +35,9 @@ export const PHASE_B_ACTIONS: ReadonlySet<ActionType> = new Set<ActionType>([
   'scroll_and_collect',
 ])
 
+/** The actions that can change the page. Only their replies carry `before`, which settle needs (ruling PB-25). */
+const PAGE_CHANGING_ACTIONS: ReadonlySet<ActionType> = new Set<ActionType>(['click', 'hover', 'input_text', 'select_option', 'press_key'])
+
 // The checks of each action, as in Playwright: a pointer action needs a still element and the hit test, typing needs an
 // editable field. Every action scrolls the element into view and needs it visible.
 const CLICK_CHECKS: ReadonlySet<Check> = new Set(['stable', 'enabled', 'hit'])
@@ -195,12 +198,13 @@ async function run(action: Action, registry: RefRegistry): Promise<ActOutcome> {
 }
 
 /**
- * Runs one action on the page (spec 5.6). An action outside phase B is not sent. Every action that starts carries
- * `before`, the state of the page before it.
+ * Runs one action on the page (spec 5.6). An action outside phase B is not sent. The reply of an action that can
+ * change the page carries `before`, the state of the page before it, also when the action does not run.
  */
 export async function actWith(call: ActCall, registry: RefRegistry): Promise<ActOutcome> {
   if (!PHASE_B_ACTIONS.has(call.action.type)) return PHASE_UNAVAILABLE
   registry.setBase(call.ref_base)
+  if (!PAGE_CHANGING_ACTIONS.has(call.action.type)) return run(call.action, registry)
   const before = readBefore(call.payment_hosts)
   return { ...(await run(call.action, registry)), before }
 }

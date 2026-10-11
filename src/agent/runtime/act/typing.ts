@@ -75,10 +75,14 @@ function optionEnabled(option: HTMLOptionElement): boolean {
   return !getAriaDisabled(option)
 }
 
-/** `select_option` (spec 5.6): a native select only. The option whose visible text is `option_text`, then `input` and `change`. */
+/**
+ * `select_option` (spec 5.6): a native select only. The option whose visible text is `option_text`, then `input` and
+ * `change`. A select of a secret class (a card expiry) never gets a choice (spec 5.4, ruling PB-24).
+ */
 export function selectOption(element: Element, optionText: string): ActOutcome {
   const select = retarget(element, 'follow-label')
   if (!(select instanceof HTMLSelectElement)) return { status: 'not_run', reason: 'not_select' }
+  if (isSecretField(fieldClassOf(select))) return { status: 'not_run', reason: 'field_not_allowed' }
   const wanted = normalizeWhiteSpace(optionText)
   const options = Array.from(select.options).filter(optionEnabled)
   const option =

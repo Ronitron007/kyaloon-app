@@ -153,6 +153,14 @@ test.describe('typing, options and keys', () => {
     expect(await act(page, { type: 'select_option', selector: '#pack', option_text: '10 lb' })).toMatchObject({ status: 'not_run', reason: 'option_missing' })
   })
 
+  test('select_option into a select of a secret class is refused', async ({ page }) => {
+    await openFixture(page, 'expiry-select')
+    expect(await act(page, { type: 'select_option', selector: '[name=exp-month]', option_text: '12' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('[name=exp-month]')).toBe('07')
+    expect((await act(page, { type: 'select_option', selector: '[name=slot]', option_text: 'Morning' })).status).toBe('ok')
+    expect(await page.inputValue('[name=slot]')).toBe('a')
+  })
+
   test('Space presses a button, and Backspace deletes the character before the caret', async ({ page }) => {
     await openFixture(page, 'actions')
     await page.evaluate(() => document.getElementById('plain')?.addEventListener('click', () => Reflect.set(window, 'compared', true)))
@@ -339,6 +347,43 @@ test.describe('reads', () => {
     })
     for (const outcome of outcomes) expect(ActOutcome.parse(outcome).status).toBe('ok')
     expect(during).toBe(0)
+  })
+})
+
+test.describe('the state before an action', () => {
+  test('only an action that can change the page carries before', async ({ page }) => {
+    await openFixture(page, 'actions')
+    const before = { href: `${FIXTURE_ORIGIN}/actions.html`, stage: 'product' }
+    const changing: Action[] = [
+      { type: 'hover', selector: '#tip' },
+      { type: 'input_text', selector: '#name', text: 'Asha' },
+      { type: 'select_option', selector: '#pack', option_text: '5 lb' },
+      { type: 'press_key', key: 'Escape' },
+      { type: 'click', selector: '#plain' },
+    ]
+    for (const action of changing) expect((await act(page, action)).before, action.type).toEqual(before)
+    const others: Action[] = [
+      { type: 'get_text' },
+      { type: 'get_readable' },
+      { type: 'find_elements', selector: 'button' },
+      { type: 'get_page_info' },
+      { type: 'extract', query: 'protein' },
+      { type: 'scroll', direction: 'down' },
+      { type: 'scroll', selector: '#end' },
+      { type: 'scroll_to_text', text: 'Reviews' },
+      { type: 'scroll_and_collect', direction: 'up', max_scrolls: 1 },
+      { type: 'wait_for', url_contains: 'actions', timeout_ms: 100 },
+    ]
+    for (const action of others) {
+      const outcome = await act(page, action)
+      expect(outcome.status, action.type).toBe('ok')
+      expect(outcome, action.type).not.toHaveProperty('before')
+    }
+  })
+
+  test('a not_run reply of a page action still carries before', async ({ page }) => {
+    await openFixture(page, 'actions')
+    expect(await act(page, { type: 'click', ref: 12 })).toEqual({ status: 'not_run', reason: 'ref_unknown', before: { href: `${FIXTURE_ORIGIN}/actions.html`, stage: 'product' } })
   })
 })
 

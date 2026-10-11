@@ -238,6 +238,8 @@ describe('ActOutcome', () => {
 
   it('carries a read only with an ok status, within the read budgets', () => {
     expect(read.read?.kind).toBe('text')
+    // A read cannot change the page, so its reply has no state before it (ruling PB-25).
+    expect(read).not.toHaveProperty('before')
     expect(accepts(ActOutcome, { ...read, status: 'no_effect', reason: 'no_change' })).toBe(false)
     const lines = (count: number, size: number) => Array.from({ length: count }, () => units(size))
     expect(accepts(ActOutcome, { status: 'ok', read: { kind: 'text', lines: lines(20, 300), truncated: 0 } })).toBe(true)

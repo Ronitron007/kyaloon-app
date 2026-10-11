@@ -105,6 +105,7 @@ private func goldenContentChecks(_ c: Checker) {
   c.equal("runtime bridge: act.read-text carries a text read", text?.read?.kind, "text")
   c.equal("runtime bridge: act.read-text keeps its lines", text?.read?.lines.last, "Delivery in \u{2039} 10 minutes")
   c.equal("runtime bridge: act.read-text cut nothing", text?.read?.truncated, 0)
+  c.equal("runtime bridge: act.read-text has no state before (a read cannot change the page)", text?.before, nil)
   c.equal("runtime bridge: a before without a cart count has none", text?.before?.cartCount, nil)
   c.equal("runtime bridge: settle.ok", loadGolden(SettleOutcome.self, "settle.ok.json"), SettleOutcome(result: .ok, ms: 412, stage: "cart"))
   c.equal("runtime bridge: settle.challenge", loadGolden(SettleOutcome.self, "settle.challenge.json"), SettleOutcome(result: .challenge, ms: 1180, stage: "challenge"))
