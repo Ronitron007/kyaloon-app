@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add address | Blinkit</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  .top { padding: 12px 16px; border-bottom: 1px solid #eee; }
+  main { padding: 16px; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  label { display: block; margin: 8px 0; }
+  input, select { display: block; width: 100%; box-sizing: border-box; font-size: 16px; padding: 6px; }
+</style>
+</head>
+<body>
+<header class="top"><a href="/login">Sign in</a></header>
+<main>
+  <h1>Add a delivery address</h1>
+  <form>
+    <label>Full name <input name="receiver" value="Test Buyer"></label>
+    <label>Mobile number <input type="tel" name="phone" value="9876543210"></label>
+    <label>Flat, House no., Building <input name="line1" value="12B"></label>
+    <label>Area, Street, Sector, Village <input name="line2"></label>
+    <label>Pincode <input name="zip" inputmode="numeric" maxlength="6" value="560001"></label>
+    <label>City <input name="city" value="Bengaluru"></label>
+    <label>State <select name="state"><option>Karnataka</option><option>Kerala</option></select></label>
+    <button type="button">Save address</button>
+  </form>
+</main>
+</body>
+</html>

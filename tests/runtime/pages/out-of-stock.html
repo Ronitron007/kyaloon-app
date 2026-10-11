@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aashirvaad Select Atta 5 kg | Blinkit</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  h1 { font-size: 19px; margin: 0 0 6px; }
+  p { margin: 2px 0; }
+  .add { display: inline-block; margin: 6px 0; padding: 4px 20px; border: 1px solid #318616; border-radius: 6px; color: #318616; font-weight: 600; cursor: pointer; }
+  .tag { color: #b3261e; font-weight: 600; }
+  .shelf { margin-top: 900px; }
+  .card { margin: 8px 0; padding: 8px; border: 1px solid #eee; border-radius: 8px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <section id="main-item">
+    <h1>Aashirvaad Select Atta 5 kg</h1>
+    <p>₹349</p>
+    <p class="tag" id="stock-tag">Out of stock</p>
+    <button type="button" id="notify">Notify me</button>
+    <div class="add" id="add" hidden>ADD</div>
+  </section>
+  <section class="shelf">
+    <h2>Similar products</h2>
+    <div class="card"><p>Fortune Chakki Atta 5 kg</p><p>₹239</p><div class="add">ADD</div></div>
+    <div class="card"><p>Annapurna Atta 5 kg</p><p>₹225</p><div class="add">ADD</div></div>
+  </section>
+</main>
+<script>
+  // #in-stock: the main item is in stock, and one far item in the shelf is sold out.
+  if (location.hash === '#in-stock') {
+    document.getElementById('stock-tag').hidden = true
+    document.getElementById('notify').hidden = true
+    document.getElementById('add').hidden = false
+    const sold = document.createElement('p')
+    sold.className = 'tag'
+    sold.textContent = 'Sold out'
+    document.querySelector('.shelf .card').append(sold)
+  }
+</script>
+</body>
+</html>

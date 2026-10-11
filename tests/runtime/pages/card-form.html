@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pay by card | Blinkit</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  label { display: block; margin: 8px 0; }
+  input { display: block; width: 100%; box-sizing: border-box; font-size: 16px; padding: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pay by card</h1>
+  <form>
+    <label>Card number <input name="cardnumber" autocomplete="cc-number" value="4111 1111 1111 1111"></label>
+    <label>Expiry <input name="exp" autocomplete="cc-exp" placeholder="MM / YY" value="12/29"></label>
+    <label>CVV <input name="cvv" autocomplete="cc-csc" value="737"></label>
+    <label>Name on card <input name="holder" value="Test Buyer"></label>
+    <label>Coupon code <input name="coupon" value="SAVE10"></label>
+    <button type="button">Pay</button>
+  </form>
+</main>
+</body>
+</html>

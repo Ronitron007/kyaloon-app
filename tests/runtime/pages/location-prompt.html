@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blinkit</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  .top { padding: 12px 16px; border-bottom: 1px solid #eee; }
+  main { padding: 16px; }
+  .modal { position: fixed; left: 5vw; right: 5vw; top: 25vh; padding: 16px; background: #fff; border: 1px solid #ccc; border-radius: 12px; z-index: 5; }
+  .modal h2 { font-size: 18px; margin: 0 0 8px; }
+  .modal input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<header class="top"><a href="/">Change location</a></header>
+<main>
+  <h1>Groceries in 10 minutes</h1>
+  <p>Pick a place to see what we deliver.</p>
+</main>
+<div class="modal" role="dialog" aria-label="Choose your location">
+  <h2>Select delivery location</h2>
+  <input type="text" placeholder="Search delivery location" aria-label="Search delivery location">
+  <button type="button">Detect my location</button>
+</div>
+<script>
+  // #header-only: the dialog is gone, and only the header link with a location word stays.
+  if (location.hash === '#header-only') document.querySelector('.modal').remove()
+</script>
+</body>
+</html>

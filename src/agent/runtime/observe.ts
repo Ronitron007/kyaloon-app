@@ -1,5 +1,6 @@
 import type { BlockingLayerPart, ObservationItemPart, ObserveCall, ObserveParts, OffscreenPart } from './bridge'
 import { readAriaTree } from './reader/aria'
+import { frameParts } from './reader/frames'
 import { collectItems, toItem, type Candidate, type ItemDraft } from './reader/items'
 import {
   boxOf,
@@ -18,6 +19,9 @@ import {
   type Layer,
   type Viewport,
 } from './reader/layout'
+import { scanPage } from './reader/scan'
+import { readSignals } from './reader/signals'
+import { readStage } from './reader/stage'
 import { documentRefs, type RefRegistry } from './refs'
 import { LABEL_UNITS, pageString } from './text'
 import { beginAriaCaches, endAriaCaches, getElementAccessibleNameText } from './vendor/playwright/injected/roleUtils'
@@ -51,7 +55,7 @@ function withPosition(item: ObservationItemPart, element: Element, body: Element
   return pos === undefined ? item : { ...item, attrs: { ...item.attrs, pos } }
 }
 
-function readPage(body: HTMLElement, registry: RefRegistry): ObserveParts {
+function readPage(body: HTMLElement, registry: RefRegistry, paymentHosts: readonly string[]): ObserveParts {
   const viewport = readViewport()
   const groups = findLayers(body, viewport).map((layer, index): LayerGroup => ({ layer, listed: index < MAX_LAYERS, items: [], texts: [] }))
   const groupOf = new Map(groups.map((group) => [group.layer.element, group]))
@@ -94,13 +98,24 @@ function readPage(body: HTMLElement, registry: RefRegistry): ObserveParts {
     }
   }
   const offscreen: OffscreenPart = landmarks.length > 0 ? { above, below, landmarks_below: landmarks } : { above, below }
+  const blocking = groups.filter((group) => group.listed).map((group) => layerPart(group, viewport))
+  const scan = scanPage(
+    body,
+    groups.map((group) => group.layer),
+  )
+  const signals = readSignals(scan)
+  // The [blocking] kinds and the app_wall signal must agree, so the signal follows the kinds that the reply shows.
+  if (blocking.some((layer) => layer.kind === 'app_wall')) signals.app_wall = true
+  else delete signals.app_wall
+  const frames = frameParts(scan.frames(), paymentHosts)
   return {
-    stage: 'unknown',
+    stage: readStage(paymentHosts, scan),
     view: readView(viewport),
-    blocking: groups.filter((group) => group.listed).map((group) => layerPart(group, viewport)),
+    blocking,
     content: { items: content, truncated: 0 },
     offscreen,
-    signals: {},
+    ...(frames.length > 0 ? { frames } : {}),
+    signals,
   }
 }
 
@@ -111,7 +126,7 @@ export function observeWith(call: ObserveCall, registry: RefRegistry): ObservePa
   registry.beginObserve()
   beginAriaCaches()
   try {
-    return readPage(body, registry)
+    return readPage(body, registry, call.payment_hosts)
   } finally {
     endAriaCaches()
     registry.endObserve()

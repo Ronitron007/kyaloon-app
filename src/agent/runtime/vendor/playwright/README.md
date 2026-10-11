@@ -28,7 +28,7 @@ The spec names 8 files. `isomorphic/ariaSnapshotRenderer.ts` imports two functio
 
 ## Changes
 
-Changes 1 to 8 do not change what the code does. Except for the first-line comment, each of them is a type change or an import path. Change 9 changes how a node gets its ref. Change 10 exports a function.
+Changes 1 to 8 do not change what the code does. Except for the first-line comment, each of them is a type change or an import path. Change 9 changes how a node gets its ref. Change 10 exports a function. Change 11 changes which text a name holds.
 
 1. All files: a new first line, `/*! Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0. Modified by Kyaloon. */`. esbuild keeps a `/*!` comment as a legal comment. The original header stays below the new line.
 
@@ -61,5 +61,7 @@ Changes 4 to 8 remove each `any`, because the repo allows no `any`, also in vend
    - Playwright gave a new ref when the role or the name of an element changed. The registry maps elements only, so one element keeps one number while it lives.
 
 10. `injected/ariaSnapshot.ts`: `ariaNodeElement` is exported. The page reader uses it to get the element of each node.
+
+11. `injected/roleUtils.ts`: the value of an `input` or a `textarea` no longer goes into the name of another element. Two places in `getTextAlternativeInternal`, in the rule for an embedded control: the textbox branch and the `input` fallback of the combobox branch now return an empty string, in place of the value. The accessible name rule (step 2E) puts the value of a text field that sits in a label, a button or a `aria-labelledby` target into the name of that label or button. A secret value, for example the boxes of a one-time code in one label, then reaches the reply in a name. The field keeps its own name, and the reader shows its own value separately, masked when it is secret.
 
 Add each later change to this list.

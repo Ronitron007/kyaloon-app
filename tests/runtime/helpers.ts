@@ -28,6 +28,10 @@ export async function gotoFixture(page: Page, name: string, hash = ''): Promise<
   await page.goto(`${FIXTURE_ORIGIN}${path}${hash}`)
 }
 
+export async function routeStub(page: Page, origin: string, stub = 'frame.html'): Promise<void> {
+  await page.route(`${origin}/**`, (route) => route.fulfill({ path: `${testDir()}/pages/stubs/${stub}` }))
+}
+
 export async function openFixture(page: Page, name: string, hash = ''): Promise<void> {
   await loadRuntime(page)
   await gotoFixture(page, name, hash)

@@ -6,6 +6,7 @@ import { isElementHiddenForAria } from '../vendor/playwright/injected/roleUtils'
 import { hasPointerCursor, type AriaNode } from '../vendor/playwright/isomorphic/ariaSnapshot'
 import { normalizeWhiteSpace } from '../vendor/playwright/isomorphic/stringUtils'
 import type { AriaRead } from './aria'
+import { readFieldAttributes } from './fields'
 import { isDialog } from './layout'
 
 type ElementItem = Extract<ObservationItemPart, { kind: 'element' }>
@@ -37,6 +38,7 @@ const ROLE_ALIASES: ReadonlyMap<string, ElementRole> = new Map([
 const CONTROL_ROLES: ReadonlySet<string> = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem'])
 const FIELD_ROLES: ReadonlySet<string> = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider'])
 const PHRASING_ROLES: ReadonlySet<string> = new Set(['strong', 'emphasis', 'code', 'mark', 'deletion', 'insertion', 'subscript', 'superscript', 'time', 'term'])
+const CLASSED_ROLES: ReadonlySet<ElementRole> = new Set(['textbox', 'spinbutton', 'combobox'])
 const MAX_OPTIONS = 20
 
 function elementRole(role: string): ElementRole {
@@ -51,8 +53,13 @@ function isTextual(node: AriaNode): boolean {
   return node.children.every((child) => typeof child === 'string' || (PHRASING_ROLES.has(child.role) && isTextual(child)))
 }
 
+// The children of a field hold its value, so the text of a node never reads a field.
 function textOf(node: AriaNode): string {
-  return normalizeWhiteSpace(node.children.map((child) => (typeof child === 'string' ? child : child.name || textOf(child))).join(' '))
+  const parts = node.children.map((child) => {
+    if (typeof child === 'string') return child
+    return isField(child, ariaNodeElement(child)) ? '' : child.name || textOf(child)
+  })
+  return normalizeWhiteSpace(parts.join(' '))
 }
 
 function isField(node: AriaNode, element: Element): boolean {
@@ -82,7 +89,7 @@ function headingLevel(level: number | undefined): number {
   return level === undefined || level < 1 ? 2 : Math.min(level, 6)
 }
 
-function attributes(node: AriaNode, element: Element): ElementItem['attrs'] {
+function attributes(node: AriaNode, element: Element, role: ElementRole, name: string): ElementItem['attrs'] {
   const attrs: ElementItem['attrs'] = {}
   if (node.checked === true) attrs.checked = true
   if (node.selected === true) attrs.selected = true
@@ -91,6 +98,8 @@ function attributes(node: AriaNode, element: Element): ElementItem['attrs'] {
   if (node.expanded === true) attrs.expanded = true
   if (node.expanded === false) attrs.collapsed = true
   if (element instanceof HTMLSelectElement && node.role === 'combobox') attrs.options = element.options.length
+  // The class and the masked value of a field are set here, inside the page, so a secret never leaves it.
+  if (CLASSED_ROLES.has(role)) Object.assign(attrs, readFieldAttributes(element, name))
   return attrs
 }
 
@@ -122,11 +131,12 @@ export function collectItems(read: AriaRead, layerRoots: ReadonlySet<Element>): 
 
   const pushElement = (node: AriaNode, name: string, at = candidates.length) => {
     const element = ariaNodeElement(node)
+    const role = elementRole(node.role)
     const draft: ElementDraft = {
       kind: 'element',
-      role: elementRole(node.role),
+      role,
       name: pageString(name, LABEL_UNITS),
-      attrs: attributes(node, element),
+      attrs: attributes(node, element, role, name),
       options: options(node, element),
     }
     candidates.splice(at, 0, { draft, element, hitTest: true })

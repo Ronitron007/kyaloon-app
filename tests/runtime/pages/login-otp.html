@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in | Blinkit</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  label { display: block; margin: 8px 0; }
+  input { font-size: 16px; padding: 6px; }
+  .otp { display: flex; gap: 8px; margin: 8px 0; }
+  .otp input { width: 36px; text-align: center; }
+  button { font-size: 16px; padding: 8px 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Verify your number</h1>
+  <form id="login">
+    <label>Mobile number <input type="tel" name="mobile" autocomplete="tel" value="9876543210"></label>
+    <p>Enter the 4-digit code we sent to +91 98765 43210</p>
+    <div class="otp">
+      <input maxlength="1" inputmode="numeric" aria-label="Digit 1">
+      <input maxlength="1" inputmode="numeric" aria-label="Digit 2">
+      <input maxlength="1" inputmode="numeric" aria-label="Digit 3">
+      <input maxlength="1" inputmode="numeric" aria-label="Digit 4">
+    </div>
+    <label>Password <input type="password" name="pwd"></label>
+    <label>Verification code <input name="verification" autocomplete="one-time-code"></label>
+    <label>Referral note <input name="note" value="from a friend"></label>
+    <button type="button">Verify</button>
+  </form>
+</main>
+<script>
+  // The page fills the secret fields itself: no user input and no input event.
+  const boxes = document.querySelectorAll('.otp input')
+  '1234'.split('').forEach((digit, index) => { boxes[index].value = digit })
+  document.querySelector('[name=pwd]').value = 'hunter2'
+  document.querySelector('[name=verification]').value = '998877'
+</script>
+</body>
+</html>

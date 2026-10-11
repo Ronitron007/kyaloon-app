@@ -750,8 +750,9 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
       // Searchbox is a subclass of textbox, so it is handled the same way.
       if (role === 'textbox' || role === 'searchbox') {
         options.visitedElements.add(element);
+        // Kyaloon: the value of an input never goes into the name of another element, because it can be a secret.
         if (tagName === 'INPUT' || tagName === 'TEXTAREA')
-          return compositeString((element as HTMLInputElement | HTMLTextAreaElement).value, element, options.collectElements);
+          return emptyCompositeString();
         return compositeString(element.textContent, element, options.collectElements);
       }
       if (['combobox', 'listbox'].includes(role)) {
@@ -769,7 +770,8 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
           // SPEC DIFFERENCE:
           // This fallback is not explicitly mentioned in the spec, but all browsers and
           // wpt test name_heading-combobox-focusable-alternative-manual.html do this.
-          return compositeString((element as HTMLInputElement).value, element, options.collectElements);
+          // Kyaloon: the value of an input never goes into the name of another element, because it can be a secret.
+          return emptyCompositeString();
         }
         return joinCompositeString(selectedOptions.map(option => getTextAlternativeInternal(option, childOptions)), ' ', options.collectElements);
       }

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fresh groceries | Zepto</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; overflow-x: hidden; }
+  main { padding: 16px; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  .card { margin: 8px 0; padding: 8px; border: 1px solid #eee; border-radius: 8px; }
+  .add { display: inline-block; padding: 4px 20px; border: 1px solid #3b0f8c; border-radius: 6px; color: #3b0f8c; font-weight: 600; cursor: pointer; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 100%; box-sizing: border-box; padding: 16px; background: #fff; z-index: 10; }
+  .drawer.parked { transform: translateX(100%); }
+  .head { display: flex; align-items: center; gap: 12px; }
+  .head h2 { font-size: 18px; margin: 0; }
+  .lines { list-style: none; margin: 12px 0; padding: 0; }
+  .lines li { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .lines .name { flex: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fresh groceries</h1>
+  <div class="card"><p>Amul Taaza Milk 500 ml</p><p>₹29</p><div class="add">ADD</div></div>
+  <div class="card"><p>Tata Sampann Toor Dal 1 kg</p><p>₹194</p><div class="add">ADD</div></div>
+  <div class="card"><p>Aashirvaad Atta 5 kg</p><p>₹249</p><div class="add">ADD</div></div>
+</main>
+<aside class="drawer" id="drawer" role="dialog" aria-label="My Cart">
+  <div class="head">
+    <h2>My Cart</h2>
+    <span>2 items</span>
+    <button type="button" aria-label="Close cart">Close</button>
+  </div>
+  <ul class="lines">
+    <li><span class="name">Tata Sampann Toor Dal 1 kg</span><span>₹194</span><button type="button" aria-label="Remove one">-</button><span>1</span><button type="button" aria-label="Add one">+</button></li>
+    <li><span class="name">Amul Taaza Milk 500 ml</span><span>₹29</span><button type="button" aria-label="Remove one">-</button><span>1</span><button type="button" aria-label="Add one">+</button></li>
+  </ul>
+  <p>Bill total ₹223</p>
+  <button type="button">Proceed to pay</button>
+</aside>
+<script>
+  if (location.hash === '#parked') document.getElementById('drawer').classList.add('parked')
+</script>
+</body>
+</html>

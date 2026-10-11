@@ -1,5 +1,5 @@
 import type { BlockingLayerPart, ObservationItemPart, ViewPart } from '../bridge'
-import { computeBox, getElementComputedStyle, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
+import { computeBox, getElementComputedStyle, isElementVisible, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
 import { getAriaRole } from '../vendor/playwright/injected/roleUtils'
 
 type LayerKind = BlockingLayerPart['kind']
@@ -129,12 +129,29 @@ export function isDialog(element: Element): boolean {
   return role === 'dialog' || role === 'alertdialog' || element.getAttribute('aria-modal') === 'true'
 }
 
+export function coverage(part: Box, viewport: Viewport): number {
+  return Math.round((100 * area(part)) / (viewport.width * viewport.height))
+}
+
+/**
+ * An element is present when a reader can count it as part of the page now. A pinned element (fixed or in a bar) must
+ * be in the viewport, because a parked drawer is pinned and sits outside it. An element in the page flow counts at any
+ * height, but not when it sits beside the viewport.
+ */
+export function isPresent(element: Element, body: Element, viewport: Viewport): boolean {
+  if (!isElementVisible(element)) return false
+  const box = boxOf(element)
+  if (box === undefined) return false
+  if (positionOf(element, body, viewport) !== undefined) return visiblePart(box, viewport) !== undefined
+  return box.right > 0 && box.left < viewport.width
+}
+
 function shownLayer(element: Element, viewport: Viewport): Layer | undefined {
   if (!computeBox(element).visible) return undefined
   const box = boxOf(element)
   const part = box && visiblePart(box, viewport)
   if (part === undefined) return undefined
-  return { element, part, covers: Math.round((100 * area(part)) / (viewport.width * viewport.height)) }
+  return { element, part, covers: coverage(part, viewport) }
 }
 
 function stackLevel(element: Element, body: Element): number {

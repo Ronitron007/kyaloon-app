@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Just a moment...</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  iframe { border: 0; display: block; margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>shop.kyaloon.test</h1>
+  <p>Verifying you are human. This may take a few seconds.</p>
+  <iframe title="Cloudflare challenge" width="300" height="65" src="https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv/0x4AAAA/light/normal"></iframe>
+</main>
+<script>
+  // #waf: an AWS WAF bot check. A script from token.awswaf.com and no text.
+  if (location.hash === '#waf') {
+    document.title = 'Zepto'
+    document.querySelector('main').remove()
+    const script = document.createElement('script')
+    script.src = 'https://abc123.us-east-1.token.awswaf.com/abc123/challenge.js'
+    document.head.append(script)
+  }
+  // #widget: a normal sign-up page that holds a Turnstile widget and a lot of text.
+  if (location.hash === '#widget') {
+    document.title = 'Create your account'
+    document.querySelector('h1').textContent = 'Create your account'
+    document.querySelector('p').textContent = 'Join to save your addresses and track every order. '.repeat(12)
+  }
+  // #waf-text: a normal page that holds the AWS WAF script and a lot of text.
+  if (location.hash === '#waf-text') {
+    document.title = 'Zepto'
+    document.querySelector('iframe').remove()
+    document.querySelector('p').textContent = 'Fresh groceries in ten minutes, delivered to your door. '.repeat(10)
+    const script = document.createElement('script')
+    script.src = 'https://abc123.us-east-1.token.awswaf.com/abc123/challenge.js'
+    document.head.append(script)
+  }
+</script>
+</body>
+</html>
