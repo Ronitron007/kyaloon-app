@@ -161,7 +161,7 @@ function isCodeLength({ inputmode, type, maxlength }: FieldFacts): boolean {
   return numeric && maxlength !== undefined && maxlength >= CODE_LENGTHS.min && maxlength <= CODE_LENGTHS.max
 }
 
-export function isPasswordInput(element: Element): boolean {
+function isPasswordInput(element: Element): boolean {
   return element instanceof HTMLInputElement && element.type === 'password'
 }
 

@@ -97,6 +97,32 @@ test.describe('settle.html', () => {
     expect(outcome.result).toBe('expect_failed')
   })
 
+  test('value_equals on a one-time-code field or a CVV field is expect_failed, also when the value is equal', async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => {
+      for (const [label, autocomplete, value] of [
+        ['Enter OTP', 'one-time-code', '482916'],
+        ['CVV', 'cc-csc', '123'],
+      ]) {
+        const input = document.createElement('input')
+        input.setAttribute('aria-label', label)
+        input.setAttribute('autocomplete', autocomplete)
+        input.value = value
+        input.style.display = 'block'
+        document.querySelector('h1')?.after(input)
+      }
+    })
+    const parts = await observe(page)
+    const results: string[] = []
+    for (const [name, value] of [
+      ['Enter OTP', '482916'],
+      ['CVV', '123'],
+    ]) {
+      results.push((await settle(page, settleCall({ kind: 'value_equals', ref: refNamed(parts, name), value }, await takeBefore(page)))).result)
+    }
+    expect(results).toEqual(['expect_failed', 'expect_failed'])
+  })
+
   test('gone is ok after the page removes the toast', async ({ page }) => {
     await open(page)
     const call = settleCall({ kind: 'gone', ref: refNamed(await observe(page), 'Free delivery unlocked') }, await takeBefore(page))

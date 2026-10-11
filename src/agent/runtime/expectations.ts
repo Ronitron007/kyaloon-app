@@ -1,6 +1,6 @@
 import type { Expect } from '../agent-contracts'
 import type { ActBefore } from './bridge'
-import { controlValue, isPasswordInput } from './reader/fields'
+import { controlValue, isSecretField } from './reader/fields'
 import { readSignals } from './reader/signals'
 import { refs } from './refs'
 import { normalizeWhiteSpace } from './text'
@@ -43,7 +43,7 @@ function holds(expect: Expect, before: ActBefore | undefined): boolean {
 }
 
 function valueOf(element: Element | undefined): string | undefined {
-  return element === undefined || isPasswordInput(element) ? undefined : controlValue(element)
+  return element === undefined || isSecretField(element) ? undefined : controlValue(element)
 }
 
 function pageText(): string {
