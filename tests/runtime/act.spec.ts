@@ -1,0 +1,366 @@
+import { expect, test, type Page } from '@playwright/test'
+import { ActCall, ActOutcome, LocateCall, LocateOutcome, ObserveParts, type ActBefore, type ActRead } from '../../src/agent/runtime/bridge'
+
+const REF_BASE = 300000
+
+type Item = ObserveParts['blocking'][number]['items'][number]
+type ElementItem = Extract<Item, { kind: 'element' }>
+type ActionsState = { log: string[]; adds: number; notifies: number; hovers: number; submits: number; changes: string[] }
+
+async function open(page: Page, file: string): Promise<void> {
+  await page.addInitScript({ path: 'src/agent/runtime/.build/runtime.js' })
+  await page.goto(`file://${test.info().config.rootDir}/pages/${file}`)
+}
+
+async function act(page: Page, action: Record<string, unknown>): Promise<ActOutcome> {
+  const call = ActCall.parse({ index: 0, action, ref_base: REF_BASE })
+  return ActOutcome.parse(await page.evaluate((input) => globalThis.__ky.act(input), call))
+}
+
+async function locate(page: Page, action: Record<string, unknown>): Promise<LocateOutcome> {
+  const call = LocateCall.parse({ action, ref_base: REF_BASE })
+  return LocateOutcome.parse(await page.evaluate((input) => globalThis.__ky.locate(input), call))
+}
+
+async function observe(page: Page): Promise<ObserveParts> {
+  return ObserveParts.parse(await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: REF_BASE, payment_hosts: [] as string[] }))
+}
+
+function refNamed(parts: ObserveParts, name: string): number {
+  const items = 'items' in parts.content ? parts.content.items : []
+  const item = items.find((candidate): candidate is ElementItem => candidate.kind === 'element' && candidate.name === name)
+  expect(item, `the observation has an element named ${name}`).toBeDefined()
+  return item?.ref ?? 0
+}
+
+function split(outcome: ActOutcome): { result: Record<string, unknown>; before: ActBefore | undefined } {
+  const { before, ...result } = outcome
+  return { result, before }
+}
+
+function readOf(outcome: ActOutcome): ActRead {
+  const read = outcome.status === 'ok' ? outcome.read : undefined
+  expect(read, `${JSON.stringify(outcome)} carries a read`).toBeDefined()
+  return read ?? { kind: 'text', lines: [], truncated: 0 }
+}
+
+function units(read: ActRead): number {
+  return read.lines.reduce((sum, line) => sum + line.length, 0)
+}
+
+async function refsOf(page: Page, selector: string): Promise<number[]> {
+  const read = readOf(await act(page, { type: 'find_elements', selector }))
+  return read.lines.map((line) => Number(line.split(' ')[0]))
+}
+
+async function actionsState(page: Page): Promise<ActionsState> {
+  const state = await page.evaluate(() => (window as Window & { __state?: ActionsState }).__state)
+  expect(state, 'the page keeps its state').toBeDefined()
+  return state ?? { log: [], adds: 0, notifies: 0, hovers: 0, submits: 0, changes: [] }
+}
+
+async function centerOf(page: Page, selector: string): Promise<{ x: number; y: number }> {
+  const box = await page.locator(selector).boundingBox()
+  expect(box, `${selector} has a box`).not.toBeNull()
+  return { x: Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2), y: Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2) }
+}
+
+async function inView(page: Page, selector: string): Promise<boolean> {
+  return page.evaluate((query) => {
+    const rect = document.querySelector(query)?.getBoundingClientRect()
+    return rect !== undefined && rect.top >= 0 && rect.bottom <= window.innerHeight
+  }, selector)
+}
+
+test.describe('click', () => {
+  test('a click on the div ADD fires the pointer and mouse events in order, once, and returns the state before it', async ({ page }) => {
+    await open(page, 'actions.html')
+    const parts = await observe(page)
+    const { result, before } = split(await act(page, { type: 'click', ref: refNamed(parts, 'ADD') }))
+
+    expect(result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect(before).toEqual({ href: page.url(), stage: parts.stage })
+    const state = await actionsState(page)
+    expect(state.adds).toBe(1)
+    expect(state.notifies).toBe(0)
+    expect(state.log).toEqual(['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+  })
+
+  test('a selector with match clicks the first .add whose text has the match, not the first .add', async ({ page }) => {
+    await open(page, 'actions.html')
+    const { result, before } = split(await act(page, { type: 'click', selector: '.add', match: 'ADD' }))
+
+    expect(result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect(before?.href).toBe(page.url())
+    expect(await actionsState(page)).toMatchObject({ adds: 1, notifies: 0 })
+  })
+
+  test('a point at the center of ADD clicks it; a point outside the view is point_outside; ref 12 of no document is ref_unknown', async ({ page }) => {
+    await open(page, 'actions.html')
+    const center = await centerOf(page, '[data-add]')
+    expect(split(await act(page, { type: 'click', x: center.x, y: center.y })).result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect((await actionsState(page)).adds).toBe(1)
+
+    expect(await act(page, { type: 'click', x: 5000, y: 100 })).toEqual({ status: 'not_run', reason: 'point_outside' })
+    expect(await act(page, { type: 'click', ref: 12 })).toEqual({ status: 'not_run', reason: 'ref_unknown' })
+    expect(await act(page, { type: 'click', selector: '.missing' })).toEqual({ status: 'not_run', reason: 'selector_none' })
+    expect(await act(page, { type: 'click', selector: 'div[' })).toEqual({ status: 'not_run', reason: 'selector_none' })
+    expect((await actionsState(page)).adds).toBe(1)
+  })
+})
+
+test.describe('covered.html', () => {
+  test('a covered button is covered with the ref of the cover as ref_hint, and a disabled button is disabled; neither runs', async ({ page }) => {
+    await open(page, 'covered.html')
+    await observe(page)
+    const [cover] = await refsOf(page, '.promo')
+    expect(cover).toBeGreaterThan(REF_BASE)
+
+    expect(await act(page, { type: 'click', selector: '#apply' })).toEqual({ status: 'not_run', reason: 'covered', ref_hint: cover })
+    expect(await act(page, { type: 'click', selector: '#pay' })).toEqual({ status: 'not_run', reason: 'disabled' })
+    expect(await page.evaluate(() => (window as Window & { __state?: { applies: number } }).__state?.applies)).toBe(0)
+  })
+
+  test('a button with display none is hidden, and a button that moves on every frame is unstable', async ({ page }) => {
+    await open(page, 'covered.html')
+    expect(await act(page, { type: 'click', selector: '#hidden' })).toEqual({ status: 'not_run', reason: 'hidden' })
+    expect(await act(page, { type: 'click', selector: '#moving' })).toEqual({ status: 'not_run', reason: 'unstable' })
+  })
+})
+
+test.describe('offscreen-drawer.html', () => {
+  test('a click on the minus button of a drawer parked off screen runs, with the detail offscreen_target', async ({ page }) => {
+    await open(page, 'offscreen-drawer.html')
+    const { result, before } = split(await act(page, { type: 'click', selector: '#minus' }))
+
+    expect(result).toEqual({ status: 'ok', detail: 'offscreen_target' })
+    expect(before?.href).toBe(page.url())
+    await expect(page.locator('#quantity')).toHaveText('1')
+    expect(await page.evaluate(() => document.querySelector('#minus')?.getBoundingClientRect().left)).toBeGreaterThanOrEqual(390)
+  })
+})
+
+test.describe('react-input.html', () => {
+  test('input_text into a React 18 controlled input updates the React state', async ({ page }) => {
+    await open(page, 'react-input.html')
+    await page.locator('#pincode').waitFor()
+    const parts = await observe(page)
+    const { result, before } = split(await act(page, { type: 'input_text', ref: refNamed(parts, 'Delivery pincode'), text: '560034' }))
+
+    expect(result).toEqual({ status: 'ok' })
+    expect(before?.href).toBe(page.url())
+    await expect(page.locator('#mirror')).toHaveText('560034')
+    await expect(page.locator('#pincode')).toHaveValue('560034')
+  })
+
+  test('input_text into an input that the page resets is no_effect, no_change, value_reverted', async ({ page }) => {
+    await open(page, 'react-input.html')
+    await page.locator('#locked').waitFor()
+    const { result, before } = split(await act(page, { type: 'input_text', selector: '#locked', text: 'GIFT2026' }))
+
+    expect(result).toEqual({ status: 'no_effect', reason: 'no_change', detail: 'value_reverted' })
+    expect(before?.href).toBe(page.url())
+    await expect(page.locator('#locked')).toHaveValue('')
+  })
+})
+
+test.describe('actions.html: fields and keys', () => {
+  test('select_option sets the native select by its visible text and fires change; a missing option is option_missing', async ({ page }) => {
+    await open(page, 'actions.html')
+    expect(split(await act(page, { type: 'select_option', selector: '#size', option_text: '2 lb' })).result).toEqual({ status: 'ok' })
+    await expect(page.locator('#size')).toHaveValue('2 lb')
+    expect((await actionsState(page)).changes).toEqual(['2 lb'])
+
+    expect(await act(page, { type: 'select_option', selector: '#size', option_text: '3 lb' })).toEqual({ status: 'not_run', reason: 'option_missing' })
+    expect((await actionsState(page)).changes).toEqual(['2 lb'])
+  })
+
+  test('an action on the wrong kind of element is not_editable or not_select', async ({ page }) => {
+    await open(page, 'actions.html')
+    expect(await act(page, { type: 'input_text', selector: '[data-add]', text: 'x' })).toEqual({ status: 'not_run', reason: 'not_editable' })
+    expect(await act(page, { type: 'select_option', selector: '#asker', option_text: '2 lb' })).toEqual({ status: 'not_run', reason: 'not_select' })
+  })
+
+  test('press_key Enter in a form field submits the form once, and Tab moves the focus to the next field', async ({ page }) => {
+    await open(page, 'actions.html')
+    expect(split(await act(page, { type: 'press_key', key: 'Enter', selector: '#asker' })).result).toEqual({ status: 'ok' })
+    expect((await actionsState(page)).submits).toBe(1)
+
+    expect(split(await act(page, { type: 'press_key', key: 'Tab' })).result).toEqual({ status: 'ok' })
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('question')
+    expect((await actionsState(page)).submits).toBe(1)
+  })
+
+  test('hover fires mouseover on the target', async ({ page }) => {
+    await open(page, 'actions.html')
+    expect(split(await act(page, { type: 'hover', selector: '#offers' })).result).toEqual({ status: 'ok' })
+    expect((await actionsState(page)).hovers).toBe(1)
+  })
+})
+
+test.describe('actions.html: scroll and wait', () => {
+  test('scroll down by one screen moves scrollY by 90 % of the view height', async ({ page }) => {
+    await open(page, 'actions.html')
+    const height = await page.evaluate(() => window.innerHeight)
+    expect(split(await act(page, { type: 'scroll', direction: 'down', screens: 1 })).result).toEqual({ status: 'ok' })
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - height * 0.9)).toBeLessThanOrEqual(1)
+  })
+
+  test('scroll_to_text brings the Reviews heading into the view, and a missing text is text_not_found', async ({ page }) => {
+    await open(page, 'actions.html')
+    const reviews = 'section:nth-of-type(3) h2'
+    expect(await inView(page, reviews)).toBe(false)
+    expect(split(await act(page, { type: 'scroll_to_text', text: 'Reviews' })).result).toEqual({ status: 'ok' })
+    expect(await inView(page, reviews)).toBe(true)
+
+    expect(await act(page, { type: 'scroll_to_text', text: 'Never on this page' })).toEqual({ status: 'not_run', reason: 'text_not_found' })
+  })
+
+  test('wait_for dom_stable returns ok only after a 1 s mutation burst ends', async ({ page }) => {
+    await open(page, 'actions.html')
+    await page.evaluate(() => {
+      const view = window as Window & { __burstEnd?: number }
+      const started = performance.now()
+      const timer = setInterval(() => {
+        document.body.append(document.createElement('i'))
+        if (performance.now() - started < 1000) return
+        clearInterval(timer)
+        view.__burstEnd = performance.now()
+      }, 50)
+    })
+    const { result, before } = split(await act(page, { type: 'wait_for', dom_stable: true, timeout_ms: 2000 }))
+
+    expect(result).toEqual({ status: 'ok' })
+    expect(before?.href).toBe(page.url())
+    expect(await page.evaluate(() => (window as Window & { __burstEnd?: number }).__burstEnd)).toBeGreaterThan(0)
+  })
+
+  test('wait_for a text that never shows is timeout, wait_expired', async ({ page }) => {
+    await open(page, 'actions.html')
+    const { result, before } = split(await act(page, { type: 'wait_for', text_visible: 'Never', timeout_ms: 300 }))
+    expect(result).toEqual({ status: 'timeout', reason: 'wait_expired' })
+    expect(before?.href).toBe(page.url())
+  })
+
+  test('wait_for url_contains sees a pushState, and wait_for ref_gone sees a removed element', async ({ page }) => {
+    await open(page, 'actions.html')
+    await page.evaluate(() => setTimeout(() => history.pushState(null, '', '#cart'), 200))
+    expect(split(await act(page, { type: 'wait_for', url_contains: '#cart', timeout_ms: 2000 })).result).toEqual({ status: 'ok' })
+
+    const [offers] = await refsOf(page, '#offers')
+    await page.evaluate(() => setTimeout(() => document.querySelector('#offers')?.remove(), 200))
+    expect(split(await act(page, { type: 'wait_for', ref_gone: offers, timeout_ms: 2000 })).result).toEqual({ status: 'ok' })
+  })
+})
+
+test.describe('actions.html: reads', () => {
+  test('get_text gives lines of at most 300 units, at most 6,000 units in all, wraps a long paragraph, and counts the cut units', async ({ page }) => {
+    await open(page, 'actions.html')
+    const paragraph = 'Paragraph 0: ' + Array.from({ length: 70 }, () => 'powder').join(' ')
+    await page.evaluate((first) => {
+      const section = document.createElement('section')
+      for (let index = 0; index < 40; index++) {
+        const line = document.createElement('p')
+        line.textContent = index === 0 ? first : `Paragraph ${index}: ` + 'whey '.repeat(80)
+        section.append(line)
+      }
+      document.body.append(section)
+    }, paragraph)
+    const outcome = await act(page, { type: 'get_text' })
+    const read = readOf(outcome)
+
+    expect(read.kind).toBe('text')
+    expect(split(outcome).before?.href).toBe(page.url())
+    expect(read.lines.slice(0, 2)).toEqual(['Example Store', 'Example Whey Protein, Chocolate, 2 lb'])
+    for (const line of read.lines) expect(line.length).toBeLessThanOrEqual(300)
+    expect(units(read)).toBeLessThanOrEqual(6000)
+    expect(units(read)).toBeGreaterThan(5700)
+    expect(read.truncated).toBeGreaterThan(5000)
+    const start = read.lines.findIndex((line) => line.startsWith('Paragraph 0: '))
+    expect(read.lines.slice(start, start + 2).join(' ')).toBe(paragraph)
+  })
+
+  test('get_text of a target reads that element, and max_chars cuts the read and counts each cut unit', async ({ page }) => {
+    await open(page, 'actions.html')
+    expect(readOf(await act(page, { type: 'get_text', selector: 'section' }))).toEqual({
+      kind: 'text',
+      lines: [
+        'Product Details',
+        'Example Whey Protein gives 24 g of protein per scoop. Mix one scoop with 200 ml of water or milk after a workout.',
+        'Store in a cool and dry place. Close the lid after use.',
+      ],
+      truncated: 0,
+    })
+    expect(readOf(await act(page, { type: 'get_text', selector: 'section', max_chars: 100 }))).toEqual({
+      kind: 'text',
+      lines: ['Product Details', 'Example Whey Protein gives 24 g of protein per scoop. Mix one scoop with 200 ml of w…'],
+      truncated: 84,
+    })
+  })
+
+  test('find_elements lists the role, name and ref of each button, and that ref clicks the button', async ({ page }) => {
+    await open(page, 'actions.html')
+    const read = readOf(await act(page, { type: 'find_elements', selector: 'button' }))
+    expect(read.kind).toBe('elements')
+    expect(read.lines).toHaveLength(1)
+    expect(read.lines[0]).toMatch(/^3\d{5} button "Send"$/)
+
+    expect(split(await act(page, { type: 'click', ref: Number(read.lines[0]?.split(' ')[0]) })).result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect((await actionsState(page)).submits).toBe(1)
+
+    const notify = readOf(await act(page, { type: 'find_elements', selector: '.add', match: 'notify' }))
+    expect(notify.lines.map((line) => line.replace(/^3\d{5} /, ''))).toEqual(['generic "Notify me"'])
+  })
+
+  test('get_page_info gives five lines: url, title, view size, page size and scroll position', async ({ page }) => {
+    await open(page, 'actions.html')
+    const size = await page.evaluate(() => `${document.documentElement.scrollWidth}x${document.documentElement.scrollHeight}`)
+    expect(readOf(await act(page, { type: 'get_page_info' }))).toEqual({
+      kind: 'page_info',
+      lines: [`url=${page.url()}`, 'title=Example Whey Protein 2 lb', 'viewport=390x664', `page=${size}`, 'scroll=0,0'],
+      truncated: 0,
+    })
+  })
+
+  test('scroll_and_collect reads the page down to its end once and stops there', async ({ page }) => {
+    await open(page, 'actions.html')
+    const steps = await page.evaluate(() => Math.ceil((document.documentElement.scrollHeight - window.innerHeight) / (window.innerHeight * 0.9)))
+    const outcome = await act(page, { type: 'scroll_and_collect', direction: 'down', max_scrolls: 20 })
+    const read = readOf(outcome)
+
+    expect(read.kind).toBe('collect')
+    expect(split(outcome).result).toMatchObject({ status: 'ok', detail: `scrolls:${steps}` })
+    expect(steps).toBeLessThan(20)
+    expect(read.lines.slice(0, 2)).toEqual(['Example Store', 'Example Whey Protein, Chocolate, 2 lb'])
+    expect(read.lines.at(-1)).toBe('End of the page')
+    expect(new Set(read.lines).size).toBe(read.lines.length)
+    expect(await page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1)).toBe(true)
+  })
+})
+
+test.describe('locate', () => {
+  test('locate gives the rect of a target in the view, and the reason of a target it cannot find', async ({ page }) => {
+    await open(page, 'actions.html')
+    const parts = await observe(page)
+    const box = await page.locator('[data-add]').boundingBox()
+    const located = await locate(page, { type: 'click', ref: refNamed(parts, 'ADD') })
+    expect('rect' in located && located.rect).toEqual({ x: box?.x, y: box?.y, width: box?.width, height: box?.height })
+
+    const reviews = await locate(page, { type: 'click', selector: 'section:nth-of-type(3) h2' })
+    expect('rect' in reviews && reviews.rect.y >= 0 && reviews.rect.y + reviews.rect.height <= 664).toBe(true)
+
+    expect(await locate(page, { type: 'click', ref: 12 })).toEqual({ reason: 'ref_unknown' })
+    expect(await locate(page, { type: 'click', selector: '.missing' })).toEqual({ reason: 'selector_none' })
+    expect(await locate(page, { type: 'click', x: 5000, y: 10 })).toEqual({ reason: 'point_outside' })
+  })
+})
+
+test.describe('actions of a later phase', () => {
+  test('execute_js, get_cookies and new_tab are not_run, not_sent, phase_unavailable', async ({ page }) => {
+    await open(page, 'actions.html')
+    for (const action of [{ type: 'execute_js', script: 'document.title = "changed"' }, { type: 'get_cookies' }, { type: 'new_tab', url: 'https://blinkit.com/' }]) {
+      expect(await act(page, action)).toEqual({ status: 'not_run', reason: 'not_sent', detail: 'phase_unavailable' })
+    }
+    expect(await page.title()).toBe('Example Whey Protein 2 lb')
+  })
+})

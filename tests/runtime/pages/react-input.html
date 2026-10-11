@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check delivery</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  .field { display: flex; flex-direction: column; gap: 6px; padding: 12px; }
+  input { height: 36px; padding: 0 8px; }
+</style>
+<script src="vendor/react18/react.production.min.js"></script>
+<script src="vendor/react18/react-dom.production.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  const h = React.createElement
+
+  function Pincode() {
+    const [value, setValue] = React.useState('')
+    return h('div', { className: 'field' },
+      h('label', { htmlFor: 'pincode' }, 'Delivery pincode'),
+      h('input', { id: 'pincode', inputMode: 'numeric', value, onChange: (event) => setValue(event.target.value) }),
+      h('span', { id: 'mirror' }, value))
+  }
+
+  function LockedCode() {
+    return h('div', { className: 'field' },
+      h('label', { htmlFor: 'locked' }, 'Gift card code'),
+      h('input', { id: 'locked', value: '', onChange: () => {} }))
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null, h(Pincode), h(LockedCode)))
+</script>
+</body>
+</html>

@@ -25,6 +25,19 @@ export function normalizeWhiteSpace(raw: string): string {
   return raw.replace(/[​­]/g, '').trim().replace(/\s+/g, ' ')
 }
 
+export function wrapUnits(value: string, max: number): string[] {
+  const pieces: string[] = []
+  let rest = value
+  while (rest.length > max) {
+    let end = rest.lastIndexOf(' ', max)
+    if (end < max / 2) end = isHighSurrogate(rest.charCodeAt(max - 1)) ? max - 1 : max
+    pieces.push(rest.slice(0, end))
+    rest = rest.slice(end).trimStart()
+  }
+  if (rest) pieces.push(rest)
+  return pieces
+}
+
 function isHighSurrogate(unit: number): boolean {
   return unit >= 0xd800 && unit <= 0xdbff
 }

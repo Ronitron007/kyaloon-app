@@ -26,6 +26,10 @@ export class RefRegistry {
     return this.elements.get(ref)?.deref()
   }
 
+  knownRef(el: Element): number | undefined {
+    return this.refs.get(el)
+  }
+
   beginObserve(): void {
     this.freshAbove = this.settled
   }
