@@ -1,5 +1,5 @@
 import { closestCrossShadow } from '../vendor/playwright/injected/domUtils'
-import { FOCUSABLE, type Done, type Point, type Ready } from './targets'
+import { FOCUSABLE, okAt, type Done, type Point, type Ready } from './targets'
 
 type Dispatch = { type: string; event: 'pointer' | 'mouse'; bubbles: boolean; button: -1 | 0; pressed: boolean; clicks: 0 | 1 }
 type Step = Dispatch | 'focus'
@@ -30,7 +30,7 @@ export function click(ready: Ready): Done {
 
 export function hover(ready: Ready): Done {
   play(HOVER, ready)
-  return ready.offscreen ? { status: 'ok', detail: 'offscreen_target' } : { status: 'ok' }
+  return okAt(ready)
 }
 
 function play(steps: Step[], { element, point }: Ready): void {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isWellFormedUnicode, sanitizePageText as contractSanitizePageText } from '../agent-contracts'
+import { BROWSER_ACTION_CONTRACTS, isWellFormedUnicode, READ_BLOCK_UNITS, READ_LINE_UNITS, sanitizePageText as contractSanitizePageText } from '../agent-contracts'
+import { READ_KINDS, READ_UNITS, ReadLines } from './act/reads'
 import { cutUnits, sanitizePageText } from './text'
 
 describe('sanitizePageText', () => {
@@ -28,5 +29,19 @@ describe('cutUnits', () => {
     expect(cut.endsWith('…')).toBe(true)
     expect(isWellFormedUnicode(cut)).toBe(true)
     expect(cut).toBe('😀'.repeat(59) + '…')
+  })
+})
+
+describe('read caps and kinds', () => {
+  it('a read holds at most the contract block units, and each read action has its contract read kind', () => {
+    expect(READ_UNITS).toBe(READ_BLOCK_UNITS)
+    const contractKinds = BROWSER_ACTION_CONTRACTS.filter((contract) => contract.type in READ_KINDS).map((contract) => [contract.type, contract.read_kind])
+    expect(Object.fromEntries(contractKinds)).toEqual(READ_KINDS)
+  })
+
+  it('cuts a line at the contract line units', () => {
+    const lines = new ReadLines(READ_UNITS)
+    lines.text('x'.repeat(READ_LINE_UNITS + 10))
+    expect(lines.read('text').lines.map((line) => line.length)).toEqual([READ_LINE_UNITS, 10])
   })
 })

@@ -1,7 +1,7 @@
 import type { ObservationAttributes, ObservationItem, ObservationOption, Role } from '../../agent-contracts'
-import { LABEL_UNITS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
+import { LABEL_UNITS, MAX_OPTIONS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
 import { refOf, type AriaNodeJSON, type AriaTree } from './aria'
-import { fieldClassOf, maskValue } from './fields'
+import { controlValue, fieldClassOf, maskValue } from './fields'
 
 export type ElementRole = Exclude<Role, 'option'>
 export type StaticItem = Exclude<ObservationItem, { kind: 'element' }>
@@ -30,7 +30,6 @@ const INTERACTIVE: Partial<Record<AriaNodeJSON['role'], ElementRole>> = {
 
 const FORM_ROLES = new Set<string>(['textbox', 'searchbox', 'spinbutton', 'combobox'])
 const INLINE_ROLES = new Set<string>(['strong', 'emphasis', 'code', 'mark', 'superscript', 'subscript', 'time', 'term', 'insertion', 'deletion'])
-const MAX_OPTIONS = 20
 const READABLE_CHARACTER = /^[\p{Nd}\p{Sc}A-Za-z]$/u
 
 export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): Mapped | undefined {
@@ -143,18 +142,12 @@ function attributes(node: AriaNodeJSON, element: Element): ObservationAttributes
   else if (element.getAttribute('aria-expanded')?.toLowerCase() === 'false') attrs.collapsed = true
   if (FORM_ROLES.has(node.role)) {
     const field = fieldClassOf(element)
-    const value = maskValue(element, field, rawValue(node, element))
+    const value = maskValue(element, field, controlValue(element) ?? node.text ?? '')
     if (value !== undefined) attrs.value = value
     attrs.field = field
   }
   if (element instanceof HTMLSelectElement && element.options.length > 0) attrs.options = element.options.length
   return attrs
-}
-
-function rawValue(node: AriaNodeJSON, element: Element): string {
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value
-  if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
-  return node.text ?? ''
 }
 
 function optionsOf(element: Element): ObservationOption[] {

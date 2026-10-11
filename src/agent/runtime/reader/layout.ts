@@ -6,13 +6,16 @@ export type Viewport = { width: number; height: number }
 export type View = { screen: number; screens: number; width: number; height: number; scrolled: number }
 export type Location = { placement: 'inside'; part: Box } | { placement: 'above' | 'below' | 'aside' }
 
+export function scroller(): Element {
+  return document.scrollingElement ?? document.documentElement
+}
+
 export function viewport(): Viewport {
   return { width: Math.max(1, window.innerWidth), height: Math.max(1, window.innerHeight) }
 }
 
 export function view(vp: Viewport): View {
-  const scroller = document.scrollingElement ?? document.documentElement
-  const total = Math.max(scroller.scrollHeight, vp.height)
+  const total = Math.max(scroller().scrollHeight, vp.height)
   const top = Math.max(0, window.scrollY)
   const screens = Math.max(1, Math.ceil(total / vp.height))
   const screen = Math.min(screens, Math.floor((top + 0.5) / vp.height) + 1)

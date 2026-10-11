@@ -1,8 +1,7 @@
 import type { NativeAction } from '../../agent-contracts'
 import { fieldClassOf, isSecretField } from '../reader/fields'
-import type { RefRegistry } from '../refs'
 import { normalizeWhiteSpace } from '../text'
-import { actionable, resolveTarget, TEXT_INPUT_TYPES, type Done, type Prepared, type Ready } from './targets'
+import { actionable, okAt, resolveTarget, TEXT_INPUT_TYPES, type Done, type Prepared, type Ready } from './targets'
 import { nextFrame } from './wait'
 
 type InputAction = Extract<NativeAction, { type: 'input_text' }>
@@ -11,27 +10,27 @@ type Field = HTMLInputElement | HTMLTextAreaElement
 
 const VALUE_REVERTED: Done = { status: 'no_effect', reason: 'no_change', detail: 'value_reverted' }
 
-export async function prepareInput(action: InputAction, registry: RefRegistry): Promise<Prepared> {
-  const resolved = resolveTarget(action, registry)
-  if ('reason' in resolved) return { status: 'not_run', reason: resolved.reason }
+export async function prepareInput(action: InputAction): Promise<Prepared> {
+  const resolved = resolveTarget(action)
+  if ('status' in resolved) return resolved
   const field = resolved.element
   if (!isEditable(field)) return { status: 'not_run', reason: 'not_editable' }
   if (isSecretField(field) || fieldClassOf(field) === 'search') return { status: 'not_run', reason: 'field_not_allowed' }
-  const ready = await actionable(field, action, registry)
+  const ready = await actionable(field, action)
   if ('status' in ready) return ready
   return { run: () => typeInto(field, action.text, ready) }
 }
 
-export async function prepareSelect(action: SelectAction, registry: RefRegistry): Promise<Prepared> {
-  const resolved = resolveTarget(action, registry)
-  if ('reason' in resolved) return { status: 'not_run', reason: resolved.reason }
+export async function prepareSelect(action: SelectAction): Promise<Prepared> {
+  const resolved = resolveTarget(action)
+  if ('status' in resolved) return resolved
   const select = resolved.element
   if (!(select instanceof HTMLSelectElement)) return { status: 'not_run', reason: 'not_select' }
   const wanted = normalizeWhiteSpace(action.option_text).toLowerCase()
   const option = Array.from(select.options).find((candidate) => normalizeWhiteSpace(candidate.text).toLowerCase() === wanted)
   if (option === undefined) return { status: 'not_run', reason: 'option_missing' }
   if (option.disabled) return { status: 'not_run', reason: 'disabled' }
-  const ready = await actionable(select, action, registry)
+  const ready = await actionable(select, action)
   if ('status' in ready) return ready
   return { run: () => choose(select, option, ready) }
 }
@@ -55,7 +54,7 @@ async function typeInto(field: Field, text: string, ready: Ready): Promise<Done>
     await nextFrame()
   }
   if (!holds(field.value, text)) return VALUE_REVERTED
-  return ready.offscreen ? { status: 'ok', detail: 'offscreen_target' } : { status: 'ok' }
+  return okAt(ready)
 }
 
 function setNativeValue(field: Field, text: string): void {
@@ -79,5 +78,5 @@ async function choose(select: HTMLSelectElement, option: HTMLOptionElement, read
   select.dispatchEvent(new Event('change', { bubbles: true }))
   await nextFrame()
   if (!option.selected) return VALUE_REVERTED
-  return ready.offscreen ? { status: 'ok', detail: 'offscreen_target' } : { status: 'ok' }
+  return okAt(ready)
 }

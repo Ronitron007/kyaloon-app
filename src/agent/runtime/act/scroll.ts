@@ -1,5 +1,4 @@
 import type { NativeAction } from '../../agent-contracts'
-import type { RefRegistry } from '../refs'
 import { normalizeWhiteSpace } from '../text'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { pageRoot, ReadLines, READ_KINDS, READ_UNITS, textBlocks, type Block } from './reads'
@@ -11,15 +10,15 @@ type ScrollToTextAction = Extract<NativeAction, { type: 'scroll_to_text' }>
 type CollectAction = Extract<NativeAction, { type: 'scroll_and_collect' }>
 type Direction = 'up' | 'down'
 
-const SCREEN = 0.9
+export const SCREEN = 0.9
 const COLLECT_SCROLLS = 10
 const COLLECT_QUIET_MS = 150
 const COLLECT_WAIT_MS = 1000
 
-export function prepareScroll(action: ScrollAction, registry: RefRegistry): Prepared {
+export function prepareScroll(action: ScrollAction): Prepared {
   if ('direction' in action) return { run: () => scrollPage(action.direction, action.screens ?? 1) }
-  const resolved = resolveTarget(action, registry)
-  if ('reason' in resolved) return { status: 'not_run', reason: resolved.reason }
+  const resolved = resolveTarget(action)
+  if ('status' in resolved) return resolved
   const { element } = resolved
   if (!isElementVisible(element)) return { status: 'not_run', reason: 'hidden' }
   return {

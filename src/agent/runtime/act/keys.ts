@@ -1,12 +1,11 @@
 import type { KeyName, NativeAction } from '../../agent-contracts'
-import type { RefRegistry } from '../refs'
+import { scroller } from '../reader/layout'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
+import { SCREEN } from './scroll'
 import { actionable, FOCUSABLE, resolveTarget, targetOf, type Done, type Prepared } from './targets'
 
 type KeyAction = Extract<NativeAction, { type: 'press_key' }>
 type Key = { key: string; code: string; keyCode: number; press: (element: Element) => void }
-
-const PAGE_SCREEN = 0.9
 
 const KEYS: Record<KeyName, Key> = {
   Enter: { key: 'Enter', code: 'Enter', keyCode: 13, press: enter },
@@ -21,15 +20,15 @@ const KEYS: Record<KeyName, Key> = {
   ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, press: (element) => stepSelect(element, 1) },
   Home: { key: 'Home', code: 'Home', keyCode: 36, press: () => window.scrollTo({ top: 0, behavior: 'instant' }) },
   End: { key: 'End', code: 'End', keyCode: 35, press: () => window.scrollTo({ top: pageHeight(), behavior: 'instant' }) },
-  PageUp: { key: 'PageUp', code: 'PageUp', keyCode: 33, press: () => window.scrollBy({ top: -PAGE_SCREEN * window.innerHeight, behavior: 'instant' }) },
-  PageDown: { key: 'PageDown', code: 'PageDown', keyCode: 34, press: () => window.scrollBy({ top: PAGE_SCREEN * window.innerHeight, behavior: 'instant' }) },
+  PageUp: { key: 'PageUp', code: 'PageUp', keyCode: 33, press: () => window.scrollBy({ top: -SCREEN * window.innerHeight, behavior: 'instant' }) },
+  PageDown: { key: 'PageDown', code: 'PageDown', keyCode: 34, press: () => window.scrollBy({ top: SCREEN * window.innerHeight, behavior: 'instant' }) },
 }
 
-export async function prepareKey(action: KeyAction, registry: RefRegistry): Promise<Prepared> {
+export async function prepareKey(action: KeyAction): Promise<Prepared> {
   if (targetOf(action) === undefined) return { run: async () => press(KEYS[action.key], document.activeElement ?? document.documentElement) }
-  const resolved = resolveTarget(action, registry)
-  if ('reason' in resolved) return { status: 'not_run', reason: resolved.reason }
-  const ready = await actionable(resolved.element, action, registry)
+  const resolved = resolveTarget(action)
+  if ('status' in resolved) return resolved
+  const ready = await actionable(resolved.element, action)
   if ('status' in ready) return ready
   return {
     run: async () => {
@@ -93,5 +92,5 @@ function tabOrder(): HTMLElement[] {
 }
 
 function pageHeight(): number {
-  return (document.scrollingElement ?? document.documentElement).scrollHeight
+  return scroller().scrollHeight
 }

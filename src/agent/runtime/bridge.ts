@@ -25,13 +25,11 @@ import {
   type ObservationItem,
 } from '../agent-contracts'
 
+import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS, MAX_LAYERS, MAX_OPTIONS, TEXT_UNITS } from './text'
+
 export const BRIDGE_VERSION = 1
 
 export { Signals }
-
-const LABEL_UNITS = 120
-const TEXT_UNITS = 300
-const LANDMARK_UNITS = 40
 
 type Members<T extends string> = { [K in T]: K }
 
@@ -74,7 +72,7 @@ const Item: z.ZodType<ObservationItem> = z.discriminatedUnion('kind', [
     role: Role.exclude(['option']),
     name: pageText(LABEL_UNITS),
     attrs: Attributes,
-    options: z.array(z.strictObject({ text: pageText(LABEL_UNITS), selected: z.boolean() })).max(20),
+    options: z.array(z.strictObject({ text: pageText(LABEL_UNITS), selected: z.boolean() })).max(MAX_OPTIONS),
   }),
   z.strictObject({ kind: z.literal('heading'), level: z.number().int().min(1).max(6), text: pageText(TEXT_UNITS) }),
   z.strictObject({ kind: z.literal('text'), text: pageText(TEXT_UNITS) }),
@@ -90,7 +88,7 @@ const Layer = z.strictObject({
   kind: z.enum({ bottom_sheet: 'bottom_sheet', modal: 'modal', banner: 'banner', app_wall: 'app_wall', overlay: 'overlay' } satisfies Members<LayerKind>),
   label: pageText(LABEL_UNITS),
   covers: Percent,
-  items: z.array(Item).max(30),
+  items: z.array(Item).max(MAX_LAYER_ITEMS),
 })
 
 const Frame = z.strictObject({
@@ -105,10 +103,10 @@ export type ObserveCall = z.infer<typeof ObserveCall>
 export const ObserveParts = z.strictObject({
   stage: Stage,
   view: View.optional(),
-  blocking: z.array(Layer).max(8),
+  blocking: z.array(Layer).max(MAX_LAYERS),
   content: z.union([z.strictObject({ items: z.array(Item), truncated: Count }), z.strictObject({ unavailable: z.literal('loading') })]),
-  offscreen: z.strictObject({ above: Count, below: Count, landmarks_below: z.array(pageText(LANDMARK_UNITS)).max(5).optional() }).optional(),
-  frames: z.array(Frame).max(10).optional(),
+  offscreen: z.strictObject({ above: Count, below: Count, landmarks_below: z.array(pageText(LANDMARK_UNITS)).max(MAX_LANDMARKS).optional() }).optional(),
+  frames: z.array(Frame).max(MAX_FRAMES).optional(),
   signals: Signals,
 })
 export type ObserveParts = z.infer<typeof ObserveParts>

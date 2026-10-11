@@ -1,14 +1,15 @@
 import type { Expect } from '../agent-contracts'
 import type { ActBefore } from './bridge'
+import { controlValue, isPasswordInput } from './reader/fields'
 import { readSignals } from './reader/signals'
-import type { RefRegistry } from './refs'
+import { refs } from './refs'
 import { normalizeWhiteSpace } from './text'
 import { isElementVisible } from './vendor/playwright/injected/domUtils'
 
 export type Condition = { holds(): boolean; stop(): void }
 
-export function expectation(expect: Expect, before: ActBefore | undefined, registry: RefRegistry): Condition {
-  return { holds: () => holds(expect, before, registry), stop: () => undefined }
+export function expectation(expect: Expect, before: ActBefore | undefined): Condition {
+  return { holds: () => holds(expect, before), stop: () => undefined }
 }
 
 export function domQuiet(quietMs: number): Condition {
@@ -20,16 +21,16 @@ export function domQuiet(quietMs: number): Condition {
   return { holds: () => performance.now() - changed >= quietMs, stop: () => observer.disconnect() }
 }
 
-function holds(expect: Expect, before: ActBefore | undefined, registry: RefRegistry): boolean {
+function holds(expect: Expect, before: ActBefore | undefined): boolean {
   switch (expect.kind) {
     case 'url_changes':
       return before === undefined || location.href !== before.href
     case 'url_contains':
       return location.href.includes(expect.value)
     case 'value_equals':
-      return valueOf(registry.element(expect.ref)) === expect.value
+      return valueOf(refs.element(expect.ref)) === expect.value
     case 'gone': {
-      const element = registry.element(expect.ref)
+      const element = refs.element(expect.ref)
       return element === undefined || !element.isConnected || !isElementVisible(element)
     }
     case 'appears':
@@ -42,9 +43,7 @@ function holds(expect: Expect, before: ActBefore | undefined, registry: RefRegis
 }
 
 function valueOf(element: Element | undefined): string | undefined {
-  if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
-  if (element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && element.type !== 'password')) return element.value
-  return undefined
+  return element === undefined || isPasswordInput(element) ? undefined : controlValue(element)
 }
 
 function pageText(): string {

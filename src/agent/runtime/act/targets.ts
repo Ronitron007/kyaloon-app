@@ -1,6 +1,6 @@
 import type { NativeAction } from '../../agent-contracts'
 import type { ActOutcome } from '../bridge'
-import type { RefRegistry } from '../refs'
+import { refs } from '../refs'
 import { normalizeWhiteSpace } from '../text'
 import { isElementVisible, isInsideScope, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
 import { getAriaDisabled, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
@@ -13,6 +13,8 @@ export type Prepared = NotRun | { run(): Promise<Done> }
 export type Point = { x: number; y: number }
 export type Target = { kind: 'ref'; ref: number } | { kind: 'selector'; selector: string; match: string | undefined } | { kind: 'point'; x: number; y: number }
 export type Ready = { element: Element; point: Point; offscreen: boolean }
+
+export type Unresolved = { status: 'not_run'; reason: 'ref_unknown' | 'selector_none' | 'point_outside' }
 
 export type TargetFields = { type: string; ref?: number; selector?: string; match?: string; x?: number; y?: number }
 
@@ -29,24 +31,28 @@ export function targetOf(action: TargetFields): Target | undefined {
   return undefined
 }
 
-export function resolveTarget(action: NativeAction, registry: RefRegistry): { element: Element } | { reason: 'ref_unknown' | 'selector_none' | 'point_outside' } {
+export function resolveTarget(action: NativeAction): { element: Element } | Unresolved {
   const target = targetOf(action)
   switch (target?.kind) {
     case 'ref': {
-      const element = registry.element(target.ref)
-      return element?.isConnected ? { element } : { reason: 'ref_unknown' }
+      const element = refs.element(target.ref)
+      return element?.isConnected ? { element } : { status: 'not_run', reason: 'ref_unknown' }
     }
     case 'selector': {
       const element = queryAll(target.selector)?.find((candidate) => target.match === undefined || hasText(candidate, target.match))
-      return element === undefined ? { reason: 'selector_none' } : { element }
+      return element === undefined ? { status: 'not_run', reason: 'selector_none' } : { element }
     }
     case 'point': {
       const element = inViewport(target) ? elementAt(target) : undefined
-      return element === undefined ? { reason: 'point_outside' } : { element }
+      return element === undefined ? { status: 'not_run', reason: 'point_outside' } : { element }
     }
     case undefined:
-      return { reason: 'ref_unknown' }
+      return { status: 'not_run', reason: 'ref_unknown' }
   }
+}
+
+export function okAt(ready: Ready): Done {
+  return ready.offscreen ? { status: 'ok', detail: 'offscreen_target' } : { status: 'ok' }
 }
 
 export function queryAll(selector: string): Element[] | undefined {
@@ -67,7 +73,7 @@ export function visibleText(element: Element): string {
   return normalizeWhiteSpace(element instanceof HTMLElement ? element.innerText : (element.textContent ?? ''))
 }
 
-export async function actionable(element: Element, action: TargetFields, registry: RefRegistry): Promise<Ready | NotRun> {
+export async function actionable(element: Element, action: TargetFields): Promise<Ready | NotRun> {
   const target = targetOf(action)
   const given = target?.kind === 'point' ? { x: target.x, y: target.y } : undefined
   if (!isElementVisible(element)) return { status: 'not_run', reason: 'hidden' }
@@ -79,7 +85,7 @@ export async function actionable(element: Element, action: TargetFields, registr
   const hit = elementAt(point)
   if (hit !== undefined && isInsideScope(element, hit)) return { element, point, offscreen: false }
   const cover = hit === undefined ? undefined : coverOf(hit, element)
-  const ref = cover === undefined ? undefined : registry.knownRef(cover)
+  const ref = cover === undefined ? undefined : refs.knownRef(cover)
   return ref === undefined ? { status: 'not_run', reason: 'covered' } : { status: 'not_run', reason: 'covered', ref_hint: ref }
 }
 

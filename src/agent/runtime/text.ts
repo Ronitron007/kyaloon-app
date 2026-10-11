@@ -1,6 +1,11 @@
 export const LABEL_UNITS = 120
 export const TEXT_UNITS = 300
 export const LANDMARK_UNITS = 40
+export const MAX_LAYERS = 8
+export const MAX_LAYER_ITEMS = 30
+export const MAX_LANDMARKS = 5
+export const MAX_FRAMES = 10
+export const MAX_OPTIONS = 20
 
 const PAGE_LESS_THAN = '‹'
 const PAGE_LEFT_BRACE = '｛'

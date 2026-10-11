@@ -1,7 +1,7 @@
 import type { ObservationItem } from '../../agent-contracts'
 import type { ObserveCall, ObserveParts } from '../bridge'
 import { refs } from '../refs'
-import { LABEL_UNITS, LANDMARK_UNITS, pageString } from '../text'
+import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS, MAX_LAYERS, pageString } from '../text'
 import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
 import { readFrames } from './frames'
@@ -13,11 +13,6 @@ import { readStage, rememberPaymentHosts } from './stage'
 type LayerParts = ObserveParts['blocking'][number]
 type Layer = { parts: LayerParts; root: AriaNodeJSON; element: Element }
 type Scope = { box: Box; element: Element; layer: Layer | undefined }
-
-const MAX_LAYERS = 8
-const MAX_LAYER_ITEMS = 30
-const MAX_LANDMARKS = 5
-const MAX_FRAMES = 10
 
 export function observe(call: ObserveCall): ObserveParts {
   refs.setBase(call.ref_base)

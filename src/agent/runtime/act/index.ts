@@ -45,8 +45,8 @@ export async function act(call: ActCall): Promise<ActOutcome> {
 
 export function locate(call: LocateCall): LocateOutcome {
   refs.setBase(call.ref_base)
-  const resolved = resolveTarget(call.action, refs)
-  if ('reason' in resolved) return { reason: resolved.reason }
+  const resolved = resolveTarget(call.action)
+  if ('status' in resolved) return { reason: resolved.reason }
   const { element } = resolved
   if (!isElementVisible(element)) return { reason: 'hidden' }
   if (targetOf(call.action)?.kind !== 'point') bringIntoView(element)
@@ -71,25 +71,25 @@ async function prepare(action: PhaseBAction): Promise<Prepared> {
     case 'hover':
       return onElement(action, hover)
     case 'input_text':
-      return prepareInput(action, refs)
+      return prepareInput(action)
     case 'select_option':
-      return prepareSelect(action, refs)
+      return prepareSelect(action)
     case 'press_key':
-      return prepareKey(action, refs)
+      return prepareKey(action)
     case 'scroll':
-      return prepareScroll(action, refs)
+      return prepareScroll(action)
     case 'scroll_to_text':
       return prepareScrollToText(action)
     case 'scroll_and_collect':
       return prepareCollect(action)
     case 'wait_for':
-      return prepareWait(action, refs)
+      return prepareWait(action)
     case 'get_text':
-      return prepareGetText(action, refs)
+      return prepareGetText(action)
     case 'get_readable':
       return { run: async () => ({ status: 'ok', read: readable() }) }
     case 'find_elements':
-      return prepareFind(action, refs)
+      return prepareFind(action)
     case 'get_page_info':
       return { run: async () => ({ status: 'ok', read: pageInfo() }) }
     case 'extract':
@@ -98,9 +98,9 @@ async function prepare(action: PhaseBAction): Promise<Prepared> {
 }
 
 async function onElement(action: PhaseBAction, run: (ready: Ready) => Done): Promise<Prepared> {
-  const resolved = resolveTarget(action, refs)
-  if ('reason' in resolved) return { status: 'not_run', reason: resolved.reason }
-  const ready = await actionable(resolved.element, action, refs)
+  const resolved = resolveTarget(action)
+  if ('status' in resolved) return resolved
+  const ready = await actionable(resolved.element, action)
   if ('status' in ready) return ready
   return { run: async () => run(ready) }
 }

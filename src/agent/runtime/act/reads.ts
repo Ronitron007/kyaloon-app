@@ -1,7 +1,8 @@
 import type { NativeAction, ReadKind } from '../../agent-contracts'
 import type { ActRead } from '../bridge'
-import { fieldClassOf, maskValue } from '../reader/fields'
-import type { RefRegistry } from '../refs'
+import { controlValue, fieldClassOf, maskValue } from '../reader/fields'
+import { scroller } from '../reader/layout'
+import { refs } from '../refs'
 import { cutUnits, LABEL_UNITS, normalizeWhiteSpace, pageString, sanitizePageText, wrapUnits } from '../text'
 import { elementSafeTagName, isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { getAriaChecked, getAriaDisabled, getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
@@ -12,7 +13,7 @@ type FindAction = Extract<NativeAction, { type: 'find_elements' }>
 
 export type Block = { element: Element; text: string; heading: boolean; nodes: Text[] }
 
-export const LINE_UNITS = 300
+const LINE_UNITS = 300
 export const READ_UNITS = 6000
 export const READ_KINDS = {
   get_text: 'text',
@@ -114,20 +115,20 @@ export function textBlocks(root: Element, skip: (element: Element) => boolean = 
   return blocks
 }
 
-export function prepareGetText(action: GetTextAction, registry: RefRegistry): Prepared {
+export function prepareGetText(action: GetTextAction): Prepared {
   const cap = action.max_chars ?? READ_UNITS
   if (targetOf(action) === undefined) return { run: async () => readOk(textRead(pageRoot(), cap, READ_KINDS.get_text)) }
-  const resolved = resolveTarget(action, registry)
-  if ('reason' in resolved) return { status: 'not_run', reason: resolved.reason }
+  const resolved = resolveTarget(action)
+  if ('status' in resolved) return resolved
   const { element } = resolved
   if (!isElementVisible(element)) return { status: 'not_run', reason: 'hidden' }
   return { run: async () => readOk(textRead(element, cap, READ_KINDS.get_text)) }
 }
 
-export function prepareFind(action: FindAction, registry: RefRegistry): Prepared {
+export function prepareFind(action: FindAction): Prepared {
   const found = queryAll(action.selector)
   if (found === undefined) return { status: 'not_run', reason: 'selector_none' }
-  return { run: async () => readOk(findElements(found, action.match, action.limit ?? FIND_LIMIT, registry)) }
+  return { run: async () => readOk(findElements(found, action.match, action.limit ?? FIND_LIMIT)) }
 }
 
 export function readable(): ActRead {
@@ -136,13 +137,13 @@ export function readable(): ActRead {
 }
 
 export function pageInfo(): ActRead {
-  const scroller = document.scrollingElement ?? document.documentElement
+  const page = scroller()
   const out = new ReadLines(READ_UNITS)
   for (const line of [
     `url=${location.protocol}//${location.host}${location.pathname}`,
     `title=${document.title}`,
     `viewport=${window.innerWidth}x${window.innerHeight}`,
-    `page=${scroller.scrollWidth}x${scroller.scrollHeight}`,
+    `page=${page.scrollWidth}x${page.scrollHeight}`,
     `scroll=${Math.round(window.scrollX)},${Math.round(window.scrollY)}`,
   ])
     out.line(clean(line))
@@ -179,17 +180,17 @@ function textRead(root: Element, cap: number, kind: ReadKind, skip?: (element: E
   return out.read(kind)
 }
 
-function findElements(found: Element[], match: string | undefined, limit: number, registry: RefRegistry): ActRead {
+function findElements(found: Element[], match: string | undefined, limit: number): ActRead {
   const listed = found.filter((element) => isElementVisible(element) && (match === undefined || hasText(element, match)))
   const out = new ReadLines(READ_UNITS)
-  for (const element of listed.slice(0, limit)) out.line(elementLine(element, registry))
-  for (const element of listed.slice(limit, limit + FIND_COUNTED)) out.skip(elementLine(element, registry).length)
+  for (const element of listed.slice(0, limit)) out.line(elementLine(element))
+  for (const element of listed.slice(limit, limit + FIND_COUNTED)) out.skip(elementLine(element).length)
   return out.read(READ_KINDS.find_elements)
 }
 
-function elementLine(element: Element, registry: RefRegistry): string {
+function elementLine(element: Element): string {
   const name = pageString(getElementAccessibleNameText(element, false) || visibleText(element), LABEL_UNITS)
-  const parts = [`${registry.refFor(element)} ${getAriaRole(element) ?? 'generic'} ${JSON.stringify(name)}`]
+  const parts = [`${refs.refFor(element)} ${getAriaRole(element) ?? 'generic'} ${JSON.stringify(name)}`]
   const value = shownValue(element)
   if (value !== undefined) parts.push(`value=${JSON.stringify(value)}`)
   if (getAriaChecked(element) === true) parts.push('checked')
@@ -203,10 +204,8 @@ function shownValue(element: Element): string | undefined {
 }
 
 function rawValue(element: Element): string | undefined {
-  if (element instanceof HTMLInputElement) return TEXT_INPUT_TYPES.has(element.type) ? element.value : undefined
-  if (element instanceof HTMLTextAreaElement) return element.value
-  if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
-  return undefined
+  if (element instanceof HTMLInputElement && !TEXT_INPUT_TYPES.has(element.type)) return undefined
+  return controlValue(element)
 }
 
 function readOk(read: ActRead): Done {

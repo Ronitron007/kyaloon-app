@@ -1,4 +1,4 @@
-export class RefRegistry {
+class RefRegistry {
   private base = 0
   private baseSet = false
   private count = 0
