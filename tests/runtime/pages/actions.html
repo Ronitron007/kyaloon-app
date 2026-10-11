@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optimum Nutrition Gold Standard Whey 2 lb | Shop</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  .add { display: inline-block; margin: 6px 4px; padding: 4px 20px; border: 1px solid #318616; border-radius: 6px; color: #318616; font-weight: 600; cursor: pointer; }
+  label { display: block; margin: 8px 0; }
+  input, select { font-size: 16px; padding: 6px; }
+  .story p { margin: 6px 0; }
+  .tip { display: inline-block; padding: 4px 8px; border: 1px dashed #888; }
+  section { padding-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Optimum Nutrition Gold Standard Whey 2 lb</h1>
+  <div class="buy">
+    <p>₹2,499</p>
+    <div class="add" id="save">Save for later</div>
+    <div class="add" id="add">ADD</div>
+  </div>
+  <div class="row"><label for="pack">Pack size</label> <select id="pack"><option>1 lb</option><option>2 lb</option><option>5 lb</option></select></div>
+  <div class="tip" id="tip">Hover for offers</div>
+  <button type="button" id="plain">Compare</button>
+  <form id="delivery">
+    <label>Full name <input id="name" name="fullname"></label>
+    <label>Enter PIN code to verify delivery <input id="pin" name="pin" inputmode="numeric" maxlength="6"></label>
+  </form>
+  <label>Search the store <input id="find" type="search" placeholder="Search products"></label>
+  <div id="burst">idle</div>
+  <section class="story" id="story"></section>
+  <section>
+    <h2>Reviews</h2>
+    <p>4.6 out of 5 from 1,204 ratings.</p>
+  </section>
+  <p id="end">End of the page.</p>
+</main>
+<script>
+  window.addCount = 0
+  window.events = []
+  window.submits = 0
+  window.changes = []
+  window.hovered = 0
+  const add = document.getElementById('add')
+  for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    add.addEventListener(type, () => window.events.push(type))
+  }
+  add.addEventListener('click', () => { window.addCount += 1 })
+  document.getElementById('tip').addEventListener('mouseover', () => { window.hovered += 1 })
+  document.getElementById('pack').addEventListener('change', (event) => window.changes.push(event.target.value))
+  document.getElementById('delivery').addEventListener('submit', (event) => { event.preventDefault(); window.submits += 1 })
+  window.startBurst = () => {
+    const box = document.getElementById('burst')
+    const end = Date.now() + 1000
+    const timer = setInterval(() => {
+      box.textContent = `tick ${Date.now()}`
+      if (Date.now() >= end) clearInterval(timer)
+    }, 50)
+  }
+  // About 7,800 units of text, so a read of the whole page reaches the 6,000-unit budget.
+  const story = document.getElementById('story')
+  const sentence = 'Each scoop gives 24 g of protein with low fat and low sugar, and it mixes well with water or milk. '
+  const long = document.createElement('p')
+  long.id = 'long'
+  long.textContent = sentence.repeat(8)
+  story.append(long)
+  for (let index = 1; index <= 30; index += 1) {
+    const paragraph = document.createElement('p')
+    paragraph.textContent = `Note ${index}. ${sentence}${sentence}`
+    story.append(paragraph)
+  }
+</script>
+</body>
+</html>

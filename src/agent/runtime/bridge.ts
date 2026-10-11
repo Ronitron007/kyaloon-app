@@ -175,7 +175,8 @@ export const ActRead = z
   .refine((read) => read.lines.reduce((sum, line) => sum + line.length, 0) <= READ_BLOCK_UNITS, 'a read holds too many units')
 export type ActRead = z.infer<typeof ActRead>
 
-export const ActCall = z.strictObject({ index: z.literal([0, 1, 2, 3]), action: Action, ref_base: RefBase })
+// `payment_hosts` lets act compute `before.stage` with the same payment rule as observe (ruling PB-19).
+export const ActCall = z.strictObject({ index: z.literal([0, 1, 2, 3]), action: Action, ref_base: RefBase, payment_hosts: z.array(Hostname) })
 export type ActCall = z.infer<typeof ActCall>
 
 export const ActOutcome = z
@@ -210,6 +211,7 @@ export type ActOutcome = z.infer<typeof ActOutcome>
 export const SettleCall = z.strictObject({
   action: Action,
   before: ActBefore.optional(),
+  payment_hosts: z.array(Hostname),
   poll_ms: DurationMs.min(1),
   quiet_ms: DurationMs,
   cap_ms: DurationMs,

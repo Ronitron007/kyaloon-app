@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running shoes | Shop</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  .spacer { height: 900px; }
+  button { font-size: 16px; padding: 8px 20px; margin: 4px 0; }
+  /* A promotion box in the middle of the screen. It covers 21 % of the view, so it is no blocking layer. */
+  .promo { position: fixed; left: 0; right: 0; top: 262px; height: 140px; display: flex; align-items: center; justify-content: center; background: #ffe9a8; cursor: pointer; z-index: 3; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Running shoes</h1>
+  <div class="spacer">Pick a size below.</div>
+  <button type="button" id="target">Add to bag</button>
+  <button type="button" id="off" disabled>Buy now</button>
+  <div class="spacer">More shoes below.</div>
+</main>
+<div class="promo" id="promo">Get 50% off on your first order</div>
+<script>
+  window.bagged = 0
+  document.getElementById('target').addEventListener('click', () => { window.bagged += 1 })
+</script>
+</body>
+</html>

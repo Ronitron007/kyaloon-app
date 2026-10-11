@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fresh groceries | Zepto</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  /* The cart drawer waits beside the screen, as the Zepto drawer does between two openings. */
+  .drawer { position: fixed; top: 0; bottom: 0; left: 390px; width: 320px; box-sizing: border-box; padding: 16px; background: #fff; }
+  .line { display: flex; align-items: center; gap: 8px; }
+  .line button { font-size: 16px; min-width: 32px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Fresh groceries</h1>
+  <p>Amul Taaza Milk 500 ml, ₹29</p>
+</main>
+<aside class="drawer">
+  <h2>My Cart</h2>
+  <div class="line">
+    <span>Amul Taaza Milk 500 ml</span>
+    <button type="button" id="minus" aria-label="Remove one">-</button>
+    <span id="qty">2</span>
+  </div>
+</aside>
+<script>
+  document.getElementById('minus').addEventListener('click', () => {
+    const qty = document.getElementById('qty')
+    qty.textContent = String(Number(qty.textContent) - 1)
+  })
+</script>
+</body>
+</html>

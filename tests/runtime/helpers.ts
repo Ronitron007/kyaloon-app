@@ -1,7 +1,7 @@
 import { test, type Page } from '@playwright/test'
 import { build } from 'esbuild'
 import { runtimeBundleOptions } from '../../scripts/agent-runtime-bundle.mjs'
-import { ObserveParts, type ObserveCall } from '../../src/agent/runtime/bridge'
+import { ActOutcome, LocateOutcome, ObserveParts, type ActCall, type LocateCall, type ObserveCall } from '../../src/agent/runtime/bridge'
 
 export const FIXTURE_ORIGIN = 'https://shop.kyaloon.test'
 
@@ -20,11 +20,13 @@ export async function loadTestBundle(page: Page, entry: string): Promise<void> {
   await page.addInitScript({ content: script })
 }
 
+// A fixture page can load the files under pages/vendor/, for example the React 18 build of react-input.html.
 export async function gotoFixture(page: Page, name: string, hash = ''): Promise<void> {
   const path = `/${name}.html`
-  await page.route(`${FIXTURE_ORIGIN}/**`, (route) =>
-    new URL(route.request().url()).pathname === path ? route.fulfill({ path: `${testDir()}/pages${path}` }) : route.fulfill({ status: 404 }),
-  )
+  await page.route(`${FIXTURE_ORIGIN}/**`, (route) => {
+    const pathname = new URL(route.request().url()).pathname
+    return pathname === path || pathname.startsWith('/vendor/') ? route.fulfill({ path: `${testDir()}/pages${pathname}` }) : route.fulfill({ status: 404 })
+  })
   await page.goto(`${FIXTURE_ORIGIN}${path}${hash}`)
 }
 
@@ -44,4 +46,22 @@ export async function observePage(page: Page, call: ObserveCall): Promise<Observ
     return runtime.observe(input)
   }, call)
   return ObserveParts.parse(parts)
+}
+
+export async function actPage(page: Page, call: ActCall): Promise<ActOutcome> {
+  const outcome = await page.evaluate((input) => {
+    const runtime = globalThis.__ky
+    if (runtime === undefined) throw new Error('the runtime is not loaded')
+    return runtime.act(input)
+  }, call)
+  return ActOutcome.parse(outcome)
+}
+
+export async function locatePage(page: Page, call: LocateCall): Promise<LocateOutcome> {
+  const outcome = await page.evaluate((input) => {
+    const runtime = globalThis.__ky
+    if (runtime === undefined) throw new Error('the runtime is not loaded')
+    return runtime.locate(input)
+  }, call)
+  return LocateOutcome.parse(outcome)
 }

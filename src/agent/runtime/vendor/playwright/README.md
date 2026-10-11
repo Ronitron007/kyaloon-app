@@ -21,6 +21,7 @@ This folder holds a copy of the Playwright aria snapshot reader. The page runtim
 | `isomorphic/cssTokenizer.ts` | `packages/isomorphic/cssTokenizer.ts` |
 | `isomorphic/stringUtils.ts` | `packages/isomorphic/stringUtils.ts` |
 | `isomorphic/yaml.ts` | `packages/isomorphic/yaml.ts` |
+| `injected/actionability.ts` | Functions of `packages/injected/src/injectedScript.ts` (see "Ported functions") |
 | `LICENSE` | `LICENSE` |
 | `NOTICE` | `NOTICE` |
 
@@ -73,3 +74,17 @@ Changes 4 to 8 remove each `any`, because the repo allows no `any`, also in vend
 12. `injected/ariaSnapshot.ts`: the node of an `input` or a `textarea` no longer gets its value as a text child (`result.children = [element.value]`). The distiller (`inlineTextIntoGeneric`) lifts the text child of a nameless generic node into its parent, so a value of an `input` with a generic role could become a text item. The page reader never used this child.
 
 Add each later change to this list.
+
+## Ported functions
+
+`injected/actionability.ts` is not a copy of a whole file. It holds five methods of the `InjectedScript` class in `packages/injected/src/injectedScript.ts` at the same tag, as plain functions. The page actions use them for the target checks of spec 5.5. The file keeps the Apache header and the first-line comment of change 1.
+
+1. `retarget`: unchanged, except that `(element as any).isContentEditable` is now a local `isContentEditable` function.
+
+2. `elementState`: only the states `visible`, `enabled` and `editable`. The runtime runs in the main frame only, so the `frameVisible` argument is removed. For an element that cannot be edited, the `editable` state returns `notEditable`. Playwright throws an error there.
+
+3. `checkElementIsStable` (in Playwright `_checkElementIsStable`): an async loop in place of a chain of `requestAnimationFrame` calls. The caller gives the frame wait and the frame count. The runtime gives a frame wait that also ends after 100 ms, because a hidden web view runs no animation frame. The 15 ms rule for a WebKit bug on Windows is removed. The Playwright retry loop around the checks is not ported.
+
+4. `expectHitTarget`: it returns the hit element and its parents, in place of a text that describes the hit element. The runtime finds the ref of the cover in this list. `getElementComputedStyle` replaces `this.window.getComputedStyle`.
+
+5. `selectText`: unchanged, except for type checks with `instanceof` in place of casts.

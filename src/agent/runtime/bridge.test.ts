@@ -294,20 +294,26 @@ describe('the calls', () => {
     expect(accepts(ObserveCall, { ref_base: 30_000_000 })).toBe(false)
   })
 
-  it('act takes an index of 0 to 3 and the action exactly as the Worker sent it', () => {
-    for (const index of [0, 1, 2, 3]) expect(accepts(ActCall, { index, action: clickAdd, ref_base: 30_000_000 }), String(index)).toBe(true)
-    expect(accepts(ActCall, { index: 4, action: clickAdd, ref_base: 30_000_000 })).toBe(false)
-    expect(accepts(ActCall, { index: 0, action: { type: 'click', selector: '.add', x: 1, y: 2 }, ref_base: 30_000_000 })).toBe(false)
-    expect(accepts(ActCall, { index: 0, action: { type: 'press_key', key: 'Space', ref: 12 }, ref_base: 30_000_000 })).toBe(true)
+  it('act takes an index of 0 to 3, the action exactly as the Worker sent it and the payment hosts', () => {
+    const call = { ref_base: 30_000_000, payment_hosts: ['razorpay.com'] }
+    for (const index of [0, 1, 2, 3]) expect(accepts(ActCall, { index, action: clickAdd, ...call }), String(index)).toBe(true)
+    expect(accepts(ActCall, { index: 4, action: clickAdd, ...call })).toBe(false)
+    expect(accepts(ActCall, { index: 0, action: { type: 'click', selector: '.add', x: 1, y: 2 }, ...call })).toBe(false)
+    expect(accepts(ActCall, { index: 0, action: { type: 'press_key', key: 'Space', ref: 12 }, ...call })).toBe(true)
+    expect(accepts(ActCall, { index: 0, action: clickAdd, ref_base: 30_000_000, payment_hosts: [] })).toBe(true)
+    expect(accepts(ActCall, { index: 0, action: clickAdd, ref_base: 30_000_000 })).toBe(false)
+    expect(accepts(ActCall, { index: 0, action: clickAdd, ref_base: 30_000_000, payment_hosts: ['https://razorpay.com'] })).toBe(false)
   })
 
-  it('settle takes the action, the state before it and the settings from Swift', () => {
+  it('settle takes the action, the state before it, the payment hosts and the settings from Swift', () => {
     const before = { href: 'https://blinkit.com/', stage: 'product' }
-    const settings = { poll_ms: 100, quiet_ms: 300, cap_ms: 2000 }
+    const settings = { payment_hosts: ['razorpay.com'], poll_ms: 100, quiet_ms: 300, cap_ms: 2000 }
     expect(accepts(SettleCall, { action: { ...clickAdd, expect: { kind: 'cart_count_delta', delta: 1 } }, before, ...settings })).toBe(true)
     expect(accepts(SettleCall, { action: clickAdd, ...settings })).toBe(true)
     expect(accepts(SettleCall, { action: clickAdd, before, ...settings, poll_ms: 0 })).toBe(false)
-    expect(accepts(SettleCall, { action: clickAdd, before, quiet_ms: 300, cap_ms: 2000 })).toBe(false)
+    expect(accepts(SettleCall, { action: clickAdd, before, payment_hosts: [], quiet_ms: 300, cap_ms: 2000 })).toBe(false)
+    expect(accepts(SettleCall, { action: clickAdd, before, poll_ms: 100, quiet_ms: 300, cap_ms: 2000 })).toBe(false)
+    expect(accepts(SettleCall, { action: clickAdd, before, ...settings, payment_hosts: ['razorpay.com/pay'] })).toBe(false)
   })
 
   it('locate takes the action and the document base', () => {

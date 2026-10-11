@@ -71,8 +71,11 @@ const CVV = /\bcv[vcnd] ?2?\b|\bcsc\b|\bccv\b|\bcid\b|\bsecurity (?:code|value|n
 const OTP = /\botp\b|\bone time\b|\bverification code\b|\bverify code\b|\b2fa\b|\bsix digit\b|\b(?:\d+|four|six) digit (?:code|otp|pin)\b|\bsms code\b|\bauth(?:entication)? code\b|ओटीपी|वन टाइम|सत्यापन/
 const ONLY_CODE = new Set(['code', 'enter code', 'enter the code', 'otp code'])
 const OTHER_CODE = /coupon|promo|voucher|giftcard|referral|\brefer\b|invite|offer/
-// A code that was sent, received or must be verified. Each part of the hints is tested alone.
-const CODE_SENT = /\bcode\b.{0,40}\b(?:sent|received|verify|verification|otp|one time)\b|\b(?:sent|received|verify|verification|otp|one time)\b.{0,40}\bcode\b|कोड.{0,40}(?:भेजा|प्राप्त|सत्यापन|ओटीपी|वन टाइम)|(?:भेजा|प्राप्त|सत्यापन|ओटीपी|वन टाइम).{0,40}कोड/
+// A code that was sent, received or must be verified. Each part of the hints is tested alone. The OTP rule above
+// already catches the OTP and one-time words, so this rule does not repeat them.
+const CODE_SENT = /\bcode\b.{0,40}\b(?:sent|received|verify|verification)\b|\b(?:sent|received|verify|verification)\b.{0,40}\bcode\b|कोड.{0,40}(?:भेजा|प्राप्त|सत्यापन)|(?:भेजा|प्राप्त|सत्यापन).{0,40}कोड/
+// A delivery PIN code is not a code that was sent: "Enter PIN code to verify delivery" stays a pincode (ruling PB-22).
+const PIN_CODE_WORDS = /\bpin ?code\b|पिन ?कोड/
 const AADHAAR = /\baa?dh?aa?r|uidai|आधार/
 const PAN = /\bpan\b|permanent account|पैन/
 const CARD = /\bcard|\bcc\b|\bccn\b|\bacct\b|\bdebit\b|\bcredit\b|\bexpir|\bexp date\b|\bvalid (?:thru|through|till|until)\b|\bmm yy|\b(?:0000|1234|xxxx) (?:0000|1234|xxxx) (?:0000|1234|xxxx) (?:0000|1234|xxxx)\b|कार्ड/
@@ -148,7 +151,8 @@ function secretByText(text: string, parts: readonly string[]): FieldClass | unde
   if (UPI_PIN.test(text)) return 'upi_pin'
   if (CVV.test(text)) return 'cvv'
   if (OTP.test(text)) return 'otp'
-  if (!OTHER_CODE.test(text) && parts.some((part) => ONLY_CODE.has(part) || CODE_SENT.test(part))) return 'otp'
+  const codeSent = !PIN_CODE_WORDS.test(text)
+  if (!OTHER_CODE.test(text) && parts.some((part) => ONLY_CODE.has(part) || (codeSent && CODE_SENT.test(part)))) return 'otp'
   if (AADHAAR.test(text)) return 'aadhaar'
   if (PAN.test(text)) return 'pan'
   if (CARD.test(text)) return 'card'

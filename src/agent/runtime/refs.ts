@@ -36,6 +36,11 @@ export class RefRegistry<T extends object = Element> {
     return ref
   }
 
+  /** The ref that the element already has. Unlike `refFor`, it never gives a new number. */
+  existingRef(element: T): number | undefined {
+    return this.refs.get(element)
+  }
+
   element(ref: number): T | undefined {
     return this.elements.get(ref)?.deref()
   }

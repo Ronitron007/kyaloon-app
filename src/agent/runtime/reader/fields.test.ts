@@ -77,6 +77,11 @@ const CASES: ReadonlyArray<readonly [string, Partial<FieldFacts>, FieldClass]> =
   ['a real phone field', { type: 'tel', autocomplete: 'tel', label: 'Mobile number' }, 'phone'],
   ['a phone field that says we send a code', { type: 'tel', label: 'Mobile number', placeholder: 'We will send a code' }, 'phone'],
   ['an e-mail name', { name: 'e-mail' }, 'email'],
+  ['a PIN code to verify delivery', { label: 'Enter PIN code to verify delivery', inputmode: 'numeric' }, 'pincode'],
+  ['a pincode that a code was sent for', { placeholder: 'Pincode where the code was sent' }, 'pincode'],
+  ['a Hindi pin code where the order is sent', { label: 'पिन कोड जहाँ ऑर्डर भेजा जाएगा' }, 'pincode'],
+  ['an OTP code label', { label: 'Enter the OTP code' }, 'otp'],
+  ['a one time code label', { label: 'One time code' }, 'otp'],
 ]
 
 describe('classifyField', () => {

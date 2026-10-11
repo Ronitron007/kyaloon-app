@@ -135,6 +135,11 @@ function signalsOf(scan: PageScan): Signals {
   return signals
 }
 
+/** The cart count alone, for the state before an action (`act`, `before.cart_count`). */
+export function readCartCount(known?: PageScan): number | undefined {
+  return withScan(undefined, cartCount, known)
+}
+
 /**
  * The phase B signals. A flag is present only when it is true, and absent otherwise. A page with no body gives none.
  * A caller that already holds a scan of this page passes it in.

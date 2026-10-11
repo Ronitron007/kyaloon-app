@@ -362,17 +362,20 @@ public struct ObserveCall: Equatable {
   }
 }
 
+/// `paymentHosts` lets the runtime compute `before.stage` with the same payment rule as `observe` (ruling PB-19).
 public struct ActCall: Equatable {
   public var index: Int
   public var action: ActionPayload
   public var rawAction: String
   public var refBase: Int
+  public var paymentHosts: [String]
 
-  public init(index: Int, action: ActionPayload, rawAction: String, refBase: Int) {
+  public init(index: Int, action: ActionPayload, rawAction: String, refBase: Int, paymentHosts: [String]) {
     self.index = index
     self.action = action
     self.rawAction = rawAction
     self.refBase = refBase
+    self.paymentHosts = paymentHosts
   }
 }
 
@@ -380,14 +383,16 @@ public struct SettleCall: Equatable {
   public var action: ActionPayload
   public var rawAction: String
   public var before: ActBefore?
+  public var paymentHosts: [String]
   public var pollMs: Int
   public var quietMs: Int
   public var capMs: Int
 
-  public init(action: ActionPayload, rawAction: String, before: ActBefore? = nil, pollMs: Int, quietMs: Int, capMs: Int) {
+  public init(action: ActionPayload, rawAction: String, before: ActBefore? = nil, paymentHosts: [String], pollMs: Int, quietMs: Int, capMs: Int) {
     self.action = action
     self.rawAction = rawAction
     self.before = before
+    self.paymentHosts = paymentHosts
     self.pollMs = pollMs
     self.quietMs = quietMs
     self.capMs = capMs

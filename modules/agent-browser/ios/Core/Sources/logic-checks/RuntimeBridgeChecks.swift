@@ -207,12 +207,20 @@ private func callChecks(_ c: Checker) {
   let raw = #"{"ref":3,"type":"click"}"#
   let observe = ObserveCall(refBase: 30_000_000, paymentHosts: ["razorpay.com"])
   c.equal("runtime bridge: an observe call holds the base and the payment hosts", [String(observe.refBase)] + observe.paymentHosts, ["30000000", "razorpay.com"])
-  let act = ActCall(index: 1, action: action, rawAction: raw, refBase: 30_000_000)
-  c.equal("runtime bridge: an act call holds the typed action and its raw JSON", [String(act.index), act.action.type, act.rawAction, String(act.refBase)], ["1", "click", raw, "30000000"])
+  let act = ActCall(index: 1, action: action, rawAction: raw, refBase: 30_000_000, paymentHosts: ["razorpay.com"])
+  c.equal(
+    "runtime bridge: an act call holds the typed action, its raw JSON and the payment hosts",
+    [String(act.index), act.action.type, act.rawAction, String(act.refBase)] + act.paymentHosts,
+    ["1", "click", raw, "30000000", "razorpay.com"]
+  )
   let before = ActBefore(href: "https://blinkit.com/", cartCount: nil, stage: "product")
-  let settle = SettleCall(action: action, rawAction: raw, before: before, pollMs: 100, quietMs: 300, capMs: 2_000)
-  c.equal("runtime bridge: a settle call holds the state before and the settings", [String(settle.pollMs), String(settle.quietMs), String(settle.capMs), settle.before?.stage ?? ""], ["100", "300", "2000", "product"])
-  c.equal("runtime bridge: a settle call may have no state before", SettleCall(action: action, rawAction: raw, pollMs: 100, quietMs: 300, capMs: 2_000).before, nil)
+  let settle = SettleCall(action: action, rawAction: raw, before: before, paymentHosts: ["razorpay.com"], pollMs: 100, quietMs: 300, capMs: 2_000)
+  c.equal(
+    "runtime bridge: a settle call holds the state before, the payment hosts and the settings",
+    [String(settle.pollMs), String(settle.quietMs), String(settle.capMs), settle.before?.stage ?? ""] + settle.paymentHosts,
+    ["100", "300", "2000", "product", "razorpay.com"]
+  )
+  c.equal("runtime bridge: a settle call may have no state before", SettleCall(action: action, rawAction: raw, paymentHosts: [], pollMs: 100, quietMs: 300, capMs: 2_000).before, nil)
   let locate = LocateCall(rawAction: raw, refBase: 30_000_000)
   c.equal("runtime bridge: a locate call holds the raw JSON and the base", [locate.rawAction, String(locate.refBase)], [raw, "30000000"])
 }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery details | Shop</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  label { display: block; margin: 8px 0; }
+  input { font-size: 16px; padding: 6px; }
+</style>
+<script src="/vendor/react18/react.production.min.js"></script>
+<script src="/vendor/react18/react-dom.production.min.js"></script>
+</head>
+<body>
+<main id="root"></main>
+<script>
+  // A React 18 controlled input mirrors its state into a span. The second input keeps a fixed value: React puts the
+  // value back after each input event, as a page that rejects every change does.
+  const h = React.createElement
+  function Delivery() {
+    const [pincode, setPincode] = React.useState('')
+    return h('form', null,
+      h('label', null, 'Delivery pincode ', h('input', { id: 'pincode', value: pincode, onChange: (event) => setPincode(event.target.value) })),
+      h('p', null, 'You typed: ', h('span', { id: 'mirror' }, pincode)),
+      h('label', null, 'Gift note ', h('input', { id: 'locked', value: 'Happy birthday', onChange: () => {} })),
+    )
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(h(Delivery))
+</script>
+</body>
+</html>

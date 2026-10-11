@@ -29,6 +29,17 @@ describe('RefRegistry', () => {
     expect(registry.element(30_000_003)).toBeUndefined()
   })
 
+  it('looks up the ref of an element without giving a new number', () => {
+    const registry = new RefRegistry<object>()
+    registry.setBase(30_000_000)
+    const known = {}
+    const unknown = {}
+    const ref = numbered(registry, known)
+    expect(registry.existingRef(known)).toBe(ref)
+    expect(registry.existingRef(unknown)).toBeUndefined()
+    expect(registry.refFor(unknown)).toBe(ref + 1)
+  })
+
   it('refuses a base that is not a multiple of 10,000,000 from 0 to 2,130,000,000', () => {
     expect(() => new RefRegistry<object>().setBase(300_000)).toThrow(RangeError)
     expect(() => new RefRegistry<object>().setBase(-10_000_000)).toThrow(RangeError)
