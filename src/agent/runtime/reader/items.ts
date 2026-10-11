@@ -1,5 +1,4 @@
 import type { ObservationItemPart } from '../bridge'
-import type { RefRegistry } from '../refs'
 import { LABEL_UNITS, LANDMARK_UNITS, TEXT_UNITS, pageString } from '../text'
 import { ariaNodeElement } from '../vendor/playwright/injected/ariaSnapshot'
 import { hasPointerCursor, type AriaNode } from '../vendor/playwright/isomorphic/ariaSnapshot'
@@ -10,8 +9,11 @@ type ElementItem = Extract<ObservationItemPart, { kind: 'element' }>
 type ElementRole = ElementItem['role']
 type Mode = 'page' | 'control'
 
+export type ElementDraft = Omit<ElementItem, 'fresh' | 'ref'>
+export type ItemDraft = Exclude<ObservationItemPart, ElementItem> | ElementDraft
+
 export interface Candidate {
-  item: ObservationItemPart
+  draft: ItemDraft
   element: Element
   hitTest: boolean
   landmark?: string
@@ -72,27 +74,31 @@ function options(node: AriaNode, element: Element): ElementItem['options'] {
     .map((option) => ({ text: pageString(option.label, LABEL_UNITS), selected: option.selected }))
 }
 
-export function collectItems(read: AriaRead, registry: RefRegistry): Candidate[] {
+export function toItem(draft: ItemDraft, ref: number | undefined, fresh: boolean): ObservationItemPart | undefined {
+  if (draft.kind !== 'element') return draft
+  if (ref === undefined) return draft.name === '' ? undefined : { kind: 'text', text: draft.name }
+  return { ...draft, fresh, ref }
+}
+
+export function collectItems(read: AriaRead): Candidate[] {
   const candidates: Candidate[] = []
   const nameOf = (node: AriaNode) => read.names.get(node) || node.name
 
   const pushText = (raw: string, owner: AriaNode) => {
     const text = pageString(raw, TEXT_UNITS)
-    if (text !== '') candidates.push({ item: { kind: 'text', text }, element: ariaNodeElement(owner), hitTest: owner.receivesPointerEvents })
+    if (text !== '') candidates.push({ draft: { kind: 'text', text }, element: ariaNodeElement(owner), hitTest: owner.receivesPointerEvents })
   }
 
-  const pushElement = (node: AriaNode, ref: number, name: string, at = candidates.length) => {
+  const pushElement = (node: AriaNode, name: string, at = candidates.length) => {
     const element = ariaNodeElement(node)
-    const item: ElementItem = {
+    const draft: ElementDraft = {
       kind: 'element',
-      fresh: registry.isFresh(ref),
-      ref,
       role: elementRole(node.role),
       name: pageString(name, LABEL_UNITS),
       attrs: attributes(node, element),
       options: options(node, element),
     }
-    candidates.splice(at, 0, { item, element, hitTest: true })
+    candidates.splice(at, 0, { draft, element, hitTest: true })
   }
 
   const visitChildren = (node: AriaNode, mode: Mode) => {
@@ -118,38 +124,38 @@ export function collectItems(read: AriaRead, registry: RefRegistry): Candidate[]
     const raw = nameOf(node) || textOf(node)
     const text = pageString(raw, TEXT_UNITS)
     if (text !== '') {
-      const item = { kind: 'heading' as const, level: headingLevel(node.level), text }
-      candidates.push({ item, element: ariaNodeElement(node), hitTest: node.receivesPointerEvents, landmark: pageString(raw, LANDMARK_UNITS) })
+      const draft = { kind: 'heading' as const, level: headingLevel(node.level), text }
+      candidates.push({ draft, element: ariaNodeElement(node), hitTest: node.receivesPointerEvents, landmark: pageString(raw, LANDMARK_UNITS) })
     }
     visitControlsOnly(node)
   }
 
   const visitImage = (node: AriaNode, mode: Mode) => {
-    if (node.ref !== undefined && mode === 'page' && hasPointerCursor(node)) return pushElement(node, Number(node.ref), nameOf(node))
+    if (node.ref !== undefined && mode === 'page' && hasPointerCursor(node)) return pushElement(node, nameOf(node))
     const text = pageString(nameOf(node), TEXT_UNITS)
-    if (text !== '') candidates.push({ item: { kind: 'img', text }, element: ariaNodeElement(node), hitTest: node.receivesPointerEvents })
+    if (text !== '') candidates.push({ draft: { kind: 'img', text }, element: ariaNodeElement(node), hitTest: node.receivesPointerEvents })
   }
 
-  const visitContainer = (node: AriaNode, ref: number) => {
+  const visitContainer = (node: AriaNode) => {
     const start = candidates.length
     visitChildren(node, 'page')
     const name = nameOf(node)
-    const hasElement = candidates.slice(start).some((candidate) => candidate.item.kind === 'element')
-    if (!LAYER_ROLES.has(node.role) && (name !== '' || (hasPointerCursor(node) && !hasElement))) pushElement(node, ref, name, start)
+    const hasElement = candidates.slice(start).some((candidate) => candidate.draft.kind === 'element')
+    if (!LAYER_ROLES.has(node.role) && (name !== '' || (hasPointerCursor(node) && !hasElement))) pushElement(node, name, start)
   }
 
   const visit = (node: AriaNode, mode: Mode): void => {
     if (node.role === 'iframe') return
     if (node.role === 'heading') return visitHeading(node)
     if (node.role === 'img') return visitImage(node, mode)
-    const ref = node.ref === undefined ? undefined : Number(node.ref)
+    const marked = node.ref !== undefined
     if (isField(node, ariaNodeElement(node))) {
-      if (ref !== undefined) pushElement(node, ref, nameOf(node))
+      if (marked) pushElement(node, nameOf(node))
       return visitFieldChildren(node, mode)
     }
-    if (ref !== undefined && CONTROL_ROLES.has(node.role)) {
+    if (marked && CONTROL_ROLES.has(node.role)) {
       const name = normalizeWhiteSpace(nameOf(node) || textOf(node))
-      pushElement(node, ref, name)
+      pushElement(node, name)
       if (name !== '' && name.length <= LABEL_UNITS) visitControlsOnly(node)
       else visitChildren(node, 'control')
       return
@@ -157,10 +163,10 @@ export function collectItems(read: AriaRead, registry: RefRegistry): Candidate[]
     if (isTextual(node)) {
       const text = textOf(node) || nameOf(node)
       const isTarget = node.role === 'generic' || hasPointerCursor(node)
-      if (ref !== undefined && mode === 'page' && isTarget) return pushElement(node, ref, nameOf(node) || text)
+      if (marked && mode === 'page' && isTarget) return pushElement(node, nameOf(node) || text)
       return pushText(text, node)
     }
-    if (ref !== undefined && mode === 'page') return visitContainer(node, ref)
+    if (marked && mode === 'page') return visitContainer(node)
     visitChildren(node, mode)
   }
 

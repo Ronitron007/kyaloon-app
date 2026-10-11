@@ -12,12 +12,15 @@ export interface AriaRead {
 
 export function readAriaTree(body: HTMLElement, registry: RefRegistry): AriaRead {
   const names = new WeakMap<AriaNode, string>()
+  let key = 0
   const snapshot = generateAriaTree(body, {
     mode: 'ai',
     boxes: true,
     refFor: (node, element) => {
+      registry.see(element)
       names.set(node, node.name)
-      return registry.refFor(element)
+      key += 1
+      return key
     },
   })
   return { root: snapshot.root, names }

@@ -7,7 +7,9 @@
 <style>
   body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
   .top { position: fixed; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); z-index: 5; }
-  .tucked { height: 44px; padding: 4px 16px; box-sizing: border-box; }
+  .tucked { height: 44px; padding: 4px 16px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; }
+  .tucked p { pointer-events: none; }
+  .deals-title { font-size: 15px; margin: 6px 0 0; cursor: pointer; }
   main { padding: 16px 16px 72px; }
   h1 { font-size: 19px; line-height: 24px; margin: 0 0 6px; }
   p { margin: 2px 0; }
@@ -27,7 +29,7 @@
   <a href="/">blinkit</a>
   <button type="button">Search</button>
 </header>
-<div class="tucked"><button type="button">Tucked under the header</button></div>
+<div class="tucked"><button type="button">Tucked under the header</button><p>Tucked note</p></div>
 <main>
   <h1>Tata Sampann Unpolished Toor Dal 1 kg</h1>
   <img alt="Toor dal pouch, front side" width="44" height="44" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44'%3E%3Crect width='44' height='44' fill='%23e6c35c'/%3E%3C/svg%3E">
@@ -37,6 +39,7 @@
   <div class="row"><label for="size">Pack size</label> <select id="size"><option>500 g</option><option selected>1 kg</option><option>2 kg</option></select></div>
   <div class="row"><button type="button">Size &lt;1 kg</button></div>
   <a class="title-link" href="/prn/tata-sampann-toor-dal-combo/prid/7">Tata Sampann Unpolished Toor Dal, rich in protein, sourced from select farms, no artificial colour, hygienically packed, ideal for everyday cooking, value combo of two pouches, 1 kg each, India packs.</a>
+  <h3 class="deals-title">Today&#39;s deals</h3>
   <div class="feed" role="feed" aria-label="Deals for you">
     <article>Buy 2 get 1 free on dals</article>
     <article>Flat ₹50 off above ₹499</article>

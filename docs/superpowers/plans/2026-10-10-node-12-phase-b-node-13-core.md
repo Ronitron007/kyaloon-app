@@ -18,7 +18,7 @@
 - The runtime bundle contains no zod and is at most 250 KB. The build script fails otherwise.
 - Settings (Swift `RuntimeSettings`): poll 100 ms, quiet 300 ms, settle cap 2,000 ms, settle cap after a navigation commit 5,000 ms, bot-check wait 60,000 ms past the step deadline, dead tab 120,000 ms (existing `RecoverySettings`), highlight 600 ms, observe and read call deadline 10,000 ms capped by the step.
 - Budgets: observation target 8,000 units and maximum 16,000; the encoded `StepReply` at most 61,440 bytes; one read at most 6,000 units, all reads at most 8,000, one line at most 300; label 120 units; static text 300 units.
-- `ref = ref_base + n`, `ref_base = documentCounter × 100_000`.
+- `ref = ref_base + n` with `n` from 1 to 9,999,999, `ref_base = (documentCounter mod 214) × 10_000_000` (ruling PB-13). An element gets its number only when a reply lists it.
 - No order gate (owner, 2026-10-10). `input_text` into a secret field or a `search` field returns `not_run` / `field_not_allowed`.
 - Swift timers are GCD timers on `DispatchTime`. Never `Task.sleep`. WebKit calls run on the main thread. The runner's queue never blocks the main thread.
 - TypeScript strict: no `any`, no `@ts-ignore`, no `@ts-nocheck`, also in vendored files.

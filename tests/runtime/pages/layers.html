@@ -17,6 +17,9 @@
   .page-root { position: fixed; inset: 0; overflow: hidden; }
   .backdrop { inset: 0; padding: 0; border: 0; background: rgba(0, 0, 0, 0.5); z-index: 5; }
   .sign-in { left: 0; right: 0; bottom: 0; height: 45vh; z-index: 6; }
+  .stacked-sheet { left: 0; right: 0; bottom: 0; height: 50vh; z-index: 3; }
+  .sheet-low { position: absolute; left: 16px; bottom: 5vh; }
+  .stacked-box { left: 0; right: 0; bottom: 0; height: 20vh; z-index: 4; }
 </style>
 </head>
 <body>
@@ -41,6 +44,22 @@
   <div class="layer backdrop"></div>
   <div class="layer sign-in" role="dialog" aria-label="Sign in"><button type="button">Not now</button></div>
 </template>
+<template id="stacked">
+  <div class="layer stacked-sheet" role="dialog" aria-label="Cart sheet">
+    <button type="button">Sheet top button</button>
+    <button type="button" class="sheet-low">Sheet covered button</button>
+  </div>
+  <div class="layer stacked-box" role="dialog" aria-label="Coupon box"><button type="button">Apply coupon</button></div>
+</template>
+<template id="full-page">
+  <div class="page-root" aria-label="Full page dialog">
+    <main>
+      <h1>Full page dialog</h1>
+      <ul><li>Milk</li><li>Bread</li><li>Eggs</li><li>Butter</li><li>Curd</li><li>Paneer</li><li>Cheese</li><li>Ghee</li></ul>
+      <button type="button">Inside the full page dialog</button>
+    </main>
+  </div>
+</template>
 <script>
   const scenario = location.hash.slice(1)
   if (scenario === 'kinds') {
@@ -49,6 +68,16 @@
   if (scenario === 'locked') {
     document.querySelector('main').remove()
     document.body.prepend(document.getElementById('locked').content.cloneNode(true))
+  }
+  if (scenario === 'stacked') {
+    document.body.append(document.getElementById('stacked').content.cloneNode(true))
+  }
+  if (scenario === 'page-dialog' || scenario === 'page-modal') {
+    document.querySelector('main').remove()
+    const fullPage = document.getElementById('full-page').content.cloneNode(true)
+    if (scenario === 'page-dialog') fullPage.firstElementChild.setAttribute('role', 'dialog')
+    else fullPage.firstElementChild.setAttribute('aria-modal', 'true')
+    document.body.prepend(fullPage)
   }
   if (scenario === 'nine') {
     for (let index = 0; index < 9; index += 1) {

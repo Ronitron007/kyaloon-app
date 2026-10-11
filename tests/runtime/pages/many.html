@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Many items</title>
+<style>
+  body { margin: 0; font: 14px/1.2 -apple-system, Helvetica, sans-serif; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .grid button { height: 32px; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+  const grid = document.getElementById('grid')
+  for (let index = 1; index <= 3000; index += 1) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = `Item ${index}`
+    grid.append(button)
+  }
+</script>
+</body>
+</html>

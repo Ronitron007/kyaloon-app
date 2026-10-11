@@ -1,6 +1,6 @@
 import type { BlockingLayerPart, ObservationItemPart, ObserveCall, ObserveParts, OffscreenPart } from './bridge'
 import { readAriaTree } from './reader/aria'
-import { collectItems, type Candidate } from './reader/items'
+import { collectItems, toItem, type Candidate, type ItemDraft } from './reader/items'
 import {
   boxOf,
   elementAtCenter,
@@ -27,29 +27,21 @@ const MAX_LANDMARKS = 5
 
 interface LayerGroup {
   layer: Layer
-  items: Candidate[]
+  listed: boolean
+  items: ObservationItemPart[]
   texts: string[]
+  heading?: string
+  firstText?: string
 }
 
-function itemText(item: ObservationItemPart): string {
-  return item.kind === 'element' ? item.name : item.text
-}
-
-function layerLabel(group: LayerGroup): string {
-  const name = getElementAccessibleNameText(group.layer.element, false)
-  if (name.trim() !== '') return pageString(name, LABEL_UNITS)
-  const first = group.items.find(({ item }) => item.kind === 'heading') ?? group.items.find(({ item }) => itemText(item) !== '')
-  return first === undefined ? '' : pageString(itemText(first.item), LABEL_UNITS)
+function draftText(draft: ItemDraft): string {
+  return draft.kind === 'element' ? draft.name : draft.text
 }
 
 function layerPart(group: LayerGroup, viewport: Viewport): BlockingLayerPart {
-  const label = layerLabel(group)
-  return {
-    kind: layerKind(group.layer, viewport, [label, ...group.texts].join(' ')),
-    label,
-    covers: group.layer.covers,
-    items: group.items.slice(0, MAX_LAYER_ITEMS).map(({ item }) => item),
-  }
+  const name = getElementAccessibleNameText(group.layer.element, false)
+  const label = pageString(name.trim() !== '' ? name : (group.heading ?? group.firstText ?? ''), LABEL_UNITS)
+  return { kind: layerKind(group.layer, viewport, [label, ...group.texts].join(' ')), label, covers: group.layer.covers, items: group.items }
 }
 
 function withPosition(item: ObservationItemPart, element: Element, body: Element, viewport: Viewport): ObservationItemPart {
@@ -60,13 +52,17 @@ function withPosition(item: ObservationItemPart, element: Element, body: Element
 
 function readPage(body: HTMLElement, registry: RefRegistry): ObserveParts {
   const viewport = readViewport()
-  const candidates = collectItems(readAriaTree(body, registry), registry)
-  const groups = findLayers(body, viewport).map((layer): LayerGroup => ({ layer, items: [], texts: [] }))
+  const candidates = collectItems(readAriaTree(body, registry))
+  const groups = findLayers(body, viewport).map((layer, index): LayerGroup => ({ layer, listed: index < MAX_LAYERS, items: [], texts: [] }))
   const groupOf = new Map(groups.map((group) => [group.layer.element, group]))
   const coveredByOtherLayer = (part: Box, own: LayerGroup | undefined) => {
     const hit = elementAtCenter(part)
     const over = hit === null ? undefined : layerOf(hit, groupOf)
     return over !== undefined && over !== own
+  }
+  const emit = (candidate: Candidate) => {
+    const ref = candidate.draft.kind === 'element' ? registry.refFor(candidate.element) : undefined
+    return toItem(candidate.draft, ref, ref !== undefined && registry.isFresh(ref))
   }
   const content: ObservationItemPart[] = []
   const landmarks: string[] = []
@@ -79,10 +75,16 @@ function readPage(body: HTMLElement, registry: RefRegistry): ObserveParts {
     const group = layerOf(candidate.element, groupOf)
     const shown = part !== undefined && (candidate.hitTest ? reachable(candidate.element, part, viewport) : !coveredByOtherLayer(part, group))
     if (group !== undefined) {
-      group.texts.push(itemText(candidate.item))
-      if (shown && intersect(part, group.layer.part) !== undefined) group.items.push(candidate)
+      const text = draftText(candidate.draft)
+      group.texts.push(text)
+      if (!shown || intersect(part, group.layer.part) === undefined) continue
+      if (candidate.draft.kind === 'heading') group.heading ??= text
+      if (text !== '') group.firstText ??= text
+      const item = group.listed && group.items.length < MAX_LAYER_ITEMS ? emit(candidate) : undefined
+      if (item !== undefined) group.items.push(item)
     } else if (part !== undefined) {
-      if (shown) content.push(withPosition(candidate.item, candidate.element, body, viewport))
+      const item = shown ? emit(candidate) : undefined
+      if (item !== undefined) content.push(withPosition(item, candidate.element, body, viewport))
     } else if (box.bottom <= 0) {
       above += 1
     } else if (box.top >= viewport.height) {
@@ -94,23 +96,27 @@ function readPage(body: HTMLElement, registry: RefRegistry): ObserveParts {
   return {
     stage: 'unknown',
     view: readView(viewport),
-    blocking: groups.slice(0, MAX_LAYERS).map((group) => layerPart(group, viewport)),
+    blocking: groups.filter((group) => group.listed).map((group) => layerPart(group, viewport)),
     content: { items: content, truncated: 0 },
     offscreen,
     signals: {},
   }
 }
 
-export function observe(call: ObserveCall): ObserveParts {
+export function observeWith(call: ObserveCall, registry: RefRegistry): ObserveParts {
   const body = document.body
   if (body === null) return { stage: 'unknown', blocking: [], content: { unavailable: 'loading' }, signals: {} }
-  documentRefs.setBase(call.ref_base)
-  documentRefs.beginObserve()
+  registry.setBase(call.ref_base)
+  registry.beginObserve()
   beginAriaCaches()
   try {
-    return readPage(body, documentRefs)
+    return readPage(body, registry)
   } finally {
     endAriaCaches()
-    documentRefs.endObserve()
+    registry.endObserve()
   }
+}
+
+export function observe(call: ObserveCall): ObserveParts {
+  return observeWith(call, documentRefs)
 }

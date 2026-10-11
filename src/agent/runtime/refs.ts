@@ -1,13 +1,14 @@
-export const DOCUMENT_REF_SPAN = 100_000
+export const DOCUMENT_REF_SPAN = 10_000_000
 
-export class RefRegistry {
+export class RefRegistry<T extends object = Element> {
   private base: number | undefined
-  private count = 0
-  private readonly refs = new WeakMap<Element, number>()
-  private readonly elements = new Map<number, WeakRef<Element>>()
+  private readonly refs = new WeakMap<T, number>()
+  private readonly elements = new Map<number, WeakRef<T>>()
+  private readonly firstSeen = new WeakMap<T, number>()
   private observes = 0
-  private seenUpTo = 0
-  private freshAbove = Number.POSITIVE_INFINITY
+  private finished = 0
+
+  constructor(private used = 0) {}
 
   setBase(base: number): void {
     if (this.base !== undefined) return
@@ -17,33 +18,38 @@ export class RefRegistry {
     this.base = base
   }
 
-  refFor(element: Element): number {
+  see(element: T): void {
+    if (!this.firstSeen.has(element)) this.firstSeen.set(element, this.finished)
+  }
+
+  refFor(element: T): number | undefined {
     const known = this.refs.get(element)
     if (known !== undefined) return known
     if (this.base === undefined) throw new Error('the document has no ref base')
-    if (this.count >= DOCUMENT_REF_SPAN - 1) throw new RangeError('the document has no free ref')
-    this.count += 1
-    const ref = this.base + this.count
+    if (this.used >= DOCUMENT_REF_SPAN - 1) return undefined
+    this.see(element)
+    this.used += 1
+    const ref = this.base + this.used
     this.refs.set(element, ref)
     this.elements.set(ref, new WeakRef(element))
     return ref
   }
 
-  element(ref: number): Element | undefined {
+  element(ref: number): T | undefined {
     return this.elements.get(ref)?.deref()
   }
 
   beginObserve(): void {
     this.observes += 1
-    this.freshAbove = this.observes === 1 ? Number.POSITIVE_INFINITY : (this.base ?? 0) + this.seenUpTo
   }
 
   endObserve(): void {
-    this.seenUpTo = this.count
+    this.finished = this.observes
   }
 
   isFresh(ref: number): boolean {
-    return this.elements.has(ref) && ref > this.freshAbove
+    const element = this.element(ref)
+    return element !== undefined && this.observes > 1 && this.firstSeen.get(element) === this.finished
   }
 }
 

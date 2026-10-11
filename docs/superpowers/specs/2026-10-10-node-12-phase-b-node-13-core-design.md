@@ -127,18 +127,27 @@ The types live in `src/agent/runtime/bridge.ts` (zod) and in `RuntimeBridgeTypes
 
 ### 5.1 Refs
 
-- Swift keeps one document counter per controller. It rises on every main-frame commit in any tab. `ref_base = counter × 100,000`.
-- The runtime keeps the first `ref_base` it receives in each document. A ref is `ref_base + n`, where `n` is Playwright's per-document counter.
-- Playwright caches each element's ref on the element's wrapper in the private world, so a ref stays the same between reads while the element lives. The page cannot see the cache.
+- Swift keeps one document counter per controller. It rises on every main-frame commit in any tab. `ref_base = (counter mod 214) × 10,000,000` (ruling PB-13).
+- A ref is `ref_base + n`, where `n` runs from 1 to 9,999,999 in each document. The highest ref is 2,139,999,999, below the contract `Ref` limit of 2,147,483,647. The bridge schema accepts only a base that is a multiple of 10,000,000.
+- The runtime keeps the first `ref_base` it receives in each document. A page that the back-forward cache restores keeps its old base, so its refs stay unique.
+- Refs are lazy. An element gets its number when `observe` puts it in the reply as an element item, or when a read such as `find_elements` lists it. An element that the reader sees but does not put in a reply uses no number.
+- The runtime registry (`RefRegistry`) keeps the map from element to ref in the private world, in a `WeakMap`. Nothing goes into the page DOM. A ref stays the same between reads while the element lives.
+- When a document has used all 9,999,999 numbers, the reader does not throw. A new element that gets no number goes into the reply as a `text` item with its name and no ref.
 - A ref from an earlier document matches nothing and returns `not_run`, reason `ref_unknown`. Without the base, ref 12 of the old page could hit a different element on the new page.
+- The counter wraps after 214 commits. Thus a base comes back after 214 documents, and a ref from that many documents earlier can match again.
 
 ### 5.2 Reading the page
 
 1. Run `generateAriaTree(document.body, {mode: 'ai', boxes: true})`.
-2. Find the blocking layers: an element with role `dialog` or `alertdialog`, `aria-modal="true"`, or a fixed layer that covers at least 30 % of the viewport. Kind: `app_wall` when its text matches an app-download phrase ("Get the app", "Download the app", "Continue on web" and Hindi forms), `bottom_sheet` when anchored at the bottom and under 60 %, `banner` when under 20 % at the top or bottom, `modal` when centered, else `overlay`. At most 8 layers, 30 items each.
-3. Items: nodes whose box meets the viewport and that are not inside a blocking layer, in reading order. A node goes into `[content]` only when a hit test at its center reaches it or its child. Roles outside the contract `Role` list become `generic` when they have a ref, `text` when they have only text.
+2. Find the blocking layers: an element with role `dialog` or `alertdialog`, `aria-modal="true"`, or a fixed layer that covers at least 30 % of the viewport. A fixed element that holds more than half of the elements of the page is a scroll-lock wrapper, not a layer, unless it has role `dialog` or `alertdialog` or `aria-modal="true"` (ruling PB-14). Kind: `app_wall` when its text matches an app-download phrase ("Get the app", "Download the app", "Continue on web" and Hindi forms), `bottom_sheet` when anchored at the bottom and under 60 %, `banner` when under 20 % at the top or bottom, `modal` when centered, else `overlay`. At most 8 layers, 30 items each.
+3. Items: nodes whose box meets the viewport, in reading order. A node inside a blocking layer is an item of that layer. Any other node is a `[content]` item. The rules (ruling PB-14):
+   - A node goes into the reply only when a hit test at the center of its visible part reaches it or its child. This applies to `[content]` items and to layer items.
+   - A node that takes no pointer events skips the hit test, because a hit test never returns such a node. It is hidden only when a blocking layer covers its center.
+   - Roles outside the contract `Role` list become `generic` when Playwright marks them for a ref (a visible node that takes pointer events), and `text` when they hold only text.
+   - A dialog node is never an item. Its `[blocking]` line carries it.
+   - A heading is always a `heading` item.
 4. Field class for every textbox, spinbutton and combobox (section 5.4).
-5. `fresh` (the `*` before a ref): the element's ref was first given after the previous `observe` of the same document. The first `observe` of a document marks no element, so a new page is not all stars.
+5. `fresh` (the `*` before a ref): the reader first saw the element after the previous `observe` of the same document. A scroll that brings a known element into view does not mark it, although the element can get its number only then (lazy refs, 5.1). The first `observe` of a document marks no element, so a new page is not all stars.
 6. Offscreen: the counts of items above and below, and up to 5 headings below as landmarks.
 7. Frames: each cross-origin iframe with its origin, a class (`payment` for the node 12 payment hosts, `login` for Google and Apple sign-in hosts, `challenge` for Cloudflare and AWS WAF, else `other`) and its coverage. At most 10. Swift sends the payment hosts in the `observe` call (`SitePolicy` in Swift), so the list has one source.
 8. View: screen index, screen count, viewport size, scrolled percentage.

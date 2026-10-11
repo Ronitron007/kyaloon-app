@@ -283,21 +283,22 @@ describe('the calls', () => {
   const clickAdd = { type: 'click', selector: '.add', match: 'ADD', settle: 'skip' }
 
   it('observe takes a document base and payment hosts', () => {
-    expect(accepts(ObserveCall, { ref_base: 300000, payment_hosts: ['razorpay.com', 'payu.in'] })).toBe(true)
+    expect(accepts(ObserveCall, { ref_base: 30_000_000, payment_hosts: ['razorpay.com', 'payu.in'] })).toBe(true)
     expect(accepts(ObserveCall, { ref_base: 0, payment_hosts: [] })).toBe(true)
-    expect(accepts(ObserveCall, { ref_base: 300001, payment_hosts: [] })).toBe(false)
-    expect(accepts(ObserveCall, { ref_base: -100000, payment_hosts: [] })).toBe(false)
-    expect(accepts(ObserveCall, { ref_base: 2_147_300_000, payment_hosts: [] })).toBe(true)
-    expect(accepts(ObserveCall, { ref_base: 2_147_400_000, payment_hosts: [] })).toBe(false)
-    expect(accepts(ObserveCall, { ref_base: 300000, payment_hosts: ['https://razorpay.com'] })).toBe(false)
-    expect(accepts(ObserveCall, { ref_base: 300000 })).toBe(false)
+    expect(accepts(ObserveCall, { ref_base: 300_000, payment_hosts: [] })).toBe(false)
+    expect(accepts(ObserveCall, { ref_base: 30_000_001, payment_hosts: [] })).toBe(false)
+    expect(accepts(ObserveCall, { ref_base: -10_000_000, payment_hosts: [] })).toBe(false)
+    expect(accepts(ObserveCall, { ref_base: 2_130_000_000, payment_hosts: [] })).toBe(true)
+    expect(accepts(ObserveCall, { ref_base: 2_140_000_000, payment_hosts: [] })).toBe(false)
+    expect(accepts(ObserveCall, { ref_base: 30_000_000, payment_hosts: ['https://razorpay.com'] })).toBe(false)
+    expect(accepts(ObserveCall, { ref_base: 30_000_000 })).toBe(false)
   })
 
   it('act takes an index of 0 to 3 and the action exactly as the Worker sent it', () => {
-    for (const index of [0, 1, 2, 3]) expect(accepts(ActCall, { index, action: clickAdd, ref_base: 300000 }), String(index)).toBe(true)
-    expect(accepts(ActCall, { index: 4, action: clickAdd, ref_base: 300000 })).toBe(false)
-    expect(accepts(ActCall, { index: 0, action: { type: 'click', selector: '.add', x: 1, y: 2 }, ref_base: 300000 })).toBe(false)
-    expect(accepts(ActCall, { index: 0, action: { type: 'press_key', key: 'Space', ref: 12 }, ref_base: 300000 })).toBe(true)
+    for (const index of [0, 1, 2, 3]) expect(accepts(ActCall, { index, action: clickAdd, ref_base: 30_000_000 }), String(index)).toBe(true)
+    expect(accepts(ActCall, { index: 4, action: clickAdd, ref_base: 30_000_000 })).toBe(false)
+    expect(accepts(ActCall, { index: 0, action: { type: 'click', selector: '.add', x: 1, y: 2 }, ref_base: 30_000_000 })).toBe(false)
+    expect(accepts(ActCall, { index: 0, action: { type: 'press_key', key: 'Space', ref: 12 }, ref_base: 30_000_000 })).toBe(true)
   })
 
   it('settle takes the action, the state before it and the settings from Swift', () => {
@@ -310,8 +311,8 @@ describe('the calls', () => {
   })
 
   it('locate takes the action and the document base', () => {
-    expect(accepts(LocateCall, { action: clickAdd, ref_base: 300000 })).toBe(true)
-    expect(accepts(LocateCall, { action: { type: 'click' }, ref_base: 300000 })).toBe(false)
+    expect(accepts(LocateCall, { action: clickAdd, ref_base: 30_000_000 })).toBe(true)
+    expect(accepts(LocateCall, { action: { type: 'click' }, ref_base: 30_000_000 })).toBe(false)
     expect(accepts(LocateCall, { action: clickAdd })).toBe(false)
   })
 })

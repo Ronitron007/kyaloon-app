@@ -33,7 +33,7 @@ const MAX_LAYER_ITEMS = 30
 const MAX_FRAMES = 10
 const MAX_LANDMARKS = 5
 const MAX_COMBOBOX_OPTIONS = 20
-const DOCUMENT_REF_SPAN = 100_000
+export const DOCUMENT_REF_SPAN = 10_000_000
 const MAX_REF = 2_147_483_647
 const LINE_BREAK = /[\u0000-\u001f\u007f-\u009f\u{2028}\u{2029}]/u
 
@@ -62,7 +62,7 @@ const RefBase = z
   .int()
   .min(0)
   .max(MAX_REF - DOCUMENT_REF_SPAN)
-  .refine((value) => value % DOCUMENT_REF_SPAN === 0, 'ref_base is a multiple of 100000')
+  .refine((value) => value % DOCUMENT_REF_SPAN === 0, 'ref_base is a multiple of 10000000')
 
 const LayerKindSchema = z.enum(['bottom_sheet', 'modal', 'banner', 'app_wall', 'overlay'])
 const FrameClassSchema = z.enum(['payment', 'login', 'challenge', 'other'])

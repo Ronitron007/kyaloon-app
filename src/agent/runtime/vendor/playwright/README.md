@@ -56,9 +56,9 @@ Changes 4 to 8 remove each `any`, because the repo allows no `any`, also in vend
 
    - The module counter `lastRef`, the type `AriaRef` and the `_ariaRef` property on the element are removed. Thus this file writes nothing on a page element.
 
-   - The page runtime gives refs from its `RefRegistry` (`src/agent/runtime/refs.ts`): `ref_base + n`, with one map from element to ref in the private world.
+   - The page runtime gives each such node a key that is unique in one read. The key only marks the node. The public number (`ref_base + n`) comes later from the runtime `RefRegistry` (`src/agent/runtime/refs.ts`), when the reader puts the element in its reply (ruling PB-13).
 
-   - Playwright gave a new ref when the role or the name of an element changed. The registry maps elements only, so one element keeps one ref while it lives.
+   - Playwright gave a new ref when the role or the name of an element changed. The registry maps elements only, so one element keeps one number while it lives.
 
 10. `injected/ariaSnapshot.ts`: `ariaNodeElement` is exported. The page reader uses it to get the element of each node.
 
