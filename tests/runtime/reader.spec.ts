@@ -120,6 +120,17 @@ test.describe('product.html', () => {
   })
 })
 
+test.describe('seo-heading.html', () => {
+  test('price_inr and out_of_stock come from the first screen: the only h1 is an SEO title far below, and the cart total is not the price', async ({ page }) => {
+    await open(page, 'seo-heading.html')
+    expect(await page.evaluate(() => (document.querySelector('h1')?.getBoundingClientRect().top ?? 0) > 2 * window.innerHeight)).toBe(true)
+    expect((await observe(page)).signals).toEqual({ cart_count: 2, price_inr: 4407, out_of_stock: false })
+
+    await page.evaluate(() => window.scrollTo(0, 2 * window.innerHeight))
+    expect((await observe(page)).signals).toEqual({ cart_count: 2, price_inr: 4407, out_of_stock: false })
+  })
+})
+
 test.describe('challenge.html', () => {
   test('stage challenge, the challenge signal, and a challenge frame', async ({ page }) => {
     const served = await open(page, 'challenge.html')

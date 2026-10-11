@@ -83,13 +83,10 @@ export function addControls(): Element[] {
 }
 
 function readProduct(): Product {
-  const headings = productHeadings()
-  const heading = headings.length === 1 ? headings[0] : undefined
-  if (heading === undefined) return {}
   let price: number | undefined
   let outOfStock = false
   let addControl = false
-  for (const node of regionAfter(heading)) {
+  for (const node of firstScreen()) {
     if (node instanceof Element) {
       price ??= shownPrice(node)
       continue
@@ -100,32 +97,48 @@ function readProduct(): Product {
     if (OUT_OF_STOCK.test(text)) outOfStock = true
     else addControl = true
   }
-  if (outOfStock) return { price, outOfStock }
-  return addControl ? { price, outOfStock: false } : { price }
+  const product: Product = price === undefined ? {} : { price }
+  if (outOfStock || addControl) product.outOfStock = outOfStock
+  return product
 }
 
-function regionAfter(heading: Element): Array<Element | Text> {
+function firstScreen(): Array<Element | Text> {
+  const body = document.body
+  if (!body) return []
+  const vp = viewport()
+  const pinned: Element[] = []
+  const onFirstScreen = (element: Element): boolean => {
+    const rect = element.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) return getComputedStyle(element).display === 'contents'
+    const inView = rect.top < vp.height && rect.bottom > 0 && rect.left < vp.width && rect.right > 0
+    if (pinned.some((root) => root.contains(element))) return inView
+    const top = rect.top + window.scrollY
+    const left = rect.left + window.scrollX
+    if (top < vp.height && top + rect.height > 0 && left < vp.width && left + rect.width > 0) return true
+    const position = getComputedStyle(element).position
+    if (!inView || (position !== 'fixed' && position !== 'sticky')) return false
+    pinned.push(element)
+    return true
+  }
+  const accept = (node: Node): number => (node instanceof Element && (node.matches(DIALOGS) || !onFirstScreen(node)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: accept })
   const nodes: Array<Element | Text> = []
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
-  walker.currentNode = heading
   for (let node = walker.nextNode(); node !== null && nodes.length < MAX_REGION_NODES; node = walker.nextNode()) {
-    if (heading.contains(node)) continue
-    if (node instanceof Element && isSectionHeading(node)) break
     if (node instanceof Element || node instanceof Text) nodes.push(node)
   }
   return nodes
-}
-
-function isSectionHeading(element: Element): boolean {
-  if (element.localName === 'h1' || element.localName === 'h2') return true
-  return element.getAttribute('role') === 'heading' && Number(element.getAttribute('aria-level') ?? 2) <= 2
 }
 
 function shownPrice(element: Element): number | undefined {
   const price = priceOf(element.textContent ?? '')
   if (price === undefined) return undefined
   if (Array.from(element.children).some((child) => priceOf(child.textContent ?? '') !== undefined)) return undefined
-  return isElementVisible(element) && !isStruck(element) ? price : undefined
+  return isElementVisible(element) && !isStruck(element) && !inCartControl(element) ? price : undefined
+}
+
+function inCartControl(element: Element): boolean {
+  const control = element.closest(CART_CONTROLS)
+  return control !== null && cartLabel(control) !== undefined
 }
 
 function isStruck(element: Element): boolean {
@@ -138,8 +151,8 @@ function isStruck(element: Element): boolean {
 function readCartCount(): number | undefined {
   let found = false
   for (const control of Array.from(document.querySelectorAll(CART_CONTROLS))) {
-    const label = normalizeWhiteSpace(`${control.getAttribute('aria-label') ?? ''} ${control.textContent ?? ''}`)
-    if (label.length > MAX_CART_LABEL_UNITS || ADD_CONTROL.test(label) || !isCartControl(control, label) || !isElementVisible(control)) continue
+    const label = cartLabel(control)
+    if (label === undefined || !isElementVisible(control)) continue
     const count = cartCountIn(label)
     if (count !== undefined) return count
     found = true
@@ -147,9 +160,11 @@ function readCartCount(): number | undefined {
   return found ? 0 : undefined
 }
 
-function isCartControl(control: Element, label: string): boolean {
+function cartLabel(control: Element): string | undefined {
+  const label = normalizeWhiteSpace(`${control.getAttribute('aria-label') ?? ''} ${control.textContent ?? ''}`)
+  if (label.length > MAX_CART_LABEL_UNITS || ADD_CONTROL.test(label)) return undefined
   const attributes = ['class', 'id', 'data-testid', 'href'].map((name) => control.getAttribute(name) ?? '').join(' ')
-  return CART_WORD.test(label) || /cart/i.test(attributes)
+  return CART_WORD.test(label) || /cart/i.test(attributes) ? label : undefined
 }
 
 function cartCountIn(label: string): number | undefined {
