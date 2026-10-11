@@ -298,11 +298,11 @@ public final class StepRunner {
     let targeted = action.ref != nil || action.selector != nil
     if let onHighlight, Self.highlighted.contains(action.type) || (action.type == "press_key" && targeted) {
       let located = call(deadlineMs: min(settings.readCallMs, endMs - clock.nowMs()), { runtime.locate(LocateCall(rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
-      if case .value(let outcome) = located, let rect = outcome.rect { onHighlight(rect) }
+      if case .value(.rect(let rect)) = located { onHighlight(rect) }
     }
     let deadline = min(row.defaultDeadlineMs, endMs - clock.nowMs())
     let documents = driver.documentCounter
-    let reply = call(deadlineMs: deadline, { runtime.act(ActCall(index: index, action: action, rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
+    let reply = call(deadlineMs: deadline, { runtime.act(ActCall(index: index, rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
     let navigated = driver.documentCounter > documents
     func result(_ status: ActionStatus, _ reason: String? = nil, _ detail: String? = nil) -> ActionResult {
       ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail)
@@ -334,7 +334,7 @@ public final class StepRunner {
       guard run.end > now else { return (nil, afterNavigation) }
       let cap = afterNavigation ? settings.settleCapAfterNavigationMs : settings.settleCapMs
       let documents = driver.documentCounter
-      let settleCall = SettleCall(action: action, rawAction: rawAction, before: before, pollMs: settings.pollMs, quietMs: settings.quietMs, capMs: cap)
+      let settleCall = SettleCall(rawAction: rawAction, before: before, pollMs: settings.pollMs, quietMs: settings.quietMs, capMs: cap)
       let reply = call(deadlineMs: min(cap + Self.settleMarginMs, run.end - now), { runtime.settle(settleCall, deadlineMs: $0) })
       run.settleMs += clock.nowMs() - now
       let navigatedNow = driver.documentCounter > documents
@@ -434,8 +434,6 @@ public final class StepRunner {
     if activity.isActive, !facts.terminated,
        case .value(let observed) = call(deadlineMs: deadlineMs, { runtime.observe(ObserveCall(refBase: driver.documentCounter * 100_000, paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: $0) }) {
       parts = observed
-    } else if reads.isEmpty {
-      return ObservationBuilder.snapshot(facts)
     } else {
       parts = ObserveParts(stage: "unknown", content: .unavailable(facts.terminated ? "process_terminated" : "loading"))
     }

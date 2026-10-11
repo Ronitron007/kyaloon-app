@@ -16,7 +16,6 @@ public enum ActionStatus: String, Codable, Equatable {
   case aborted
 }
 
-/// One model action as JSON fields. Page actions keep every field, so node 13 can run them later.
 public struct ActionPayload: Codable, Equatable {
   public var type: String
   public var targetId: String?
@@ -129,7 +128,7 @@ public struct StepRequest: Codable, Equatable {
   public var toolUseId: String
   public var actions: [ActionPayload]
   public var deadlineMs: Int
-  public var rawActions: [String] = []
+  public var rawActions: [String]
 
   enum CodingKeys: String, CodingKey {
     case taskId, toolUseId, actions, deadlineMs

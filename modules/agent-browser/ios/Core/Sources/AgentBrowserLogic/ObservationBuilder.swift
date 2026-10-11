@@ -35,34 +35,11 @@ struct PageLine {
   }
 }
 
-/// Builds the phase A page snapshot. Node 13 replaces the content block later.
-/// Until then the content is `unavailable reason=loading`, which format 2 allows.
-/// After the web content process dies, the content is `unavailable reason=process_terminated`.
 public enum ObservationBuilder {
   public static let unavailableURL = "https://invalid.local/unavailable"
 
   public static func snapshot(_ facts: PageFacts) -> PageSnapshot {
-    let page = PageLine(facts, stage: "unknown")
-    // The content reason and the observation_meta fallback must agree (node 06 invariant I06).
-    let reason = facts.terminated ? "process_terminated" : "loading"
-    let lines = [
-      "<<PAGE>>",
-      page.text,
-      "[content] unavailable reason=\(reason)",
-      "[signals]",
-      "<</PAGE>>",
-    ]
-    var meta = ObservationMeta()
-    meta.fallback = reason
-    return PageSnapshot(
-      observation: lines.joined(separator: "\n"),
-      stage: page.stage,
-      url: page.url,
-      tab: page.tab,
-      signals: Signals(),
-      observationMeta: meta,
-      withheld: nil
-    )
+    ObservationComposer.compose(facts: facts, parts: ObserveParts(stage: "unknown", content: .unavailable(facts.terminated ? "process_terminated" : "loading")), reads: [])
   }
 
   /// User mode: no page data leaves the phone (D51).

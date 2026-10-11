@@ -6,7 +6,6 @@ import AgentBrowserLogic
 
 final class RuntimeInjectionTests: XCTestCase {
   private static let agentWorld = WKContentWorld.world(name: WebKitRuntime.worldName)
-  private static let click = ActionPayload(type: "click", ref: 300_001)
   private static let rawClick = #"{"ref":300001,"type":"click"}"#
 
   private static let observeStub = """
@@ -86,7 +85,7 @@ final class RuntimeInjectionTests: XCTestCase {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: Self.versionTwoStub)
     loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
-    let reply = background { runtime.act(ActCall(index: 0, action: Self.click, rawAction: Self.rawClick, refBase: 300_000), deadlineMs: 5_000) }
+    let reply = background { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: 300_000), deadlineMs: 5_000) }
     XCTAssertEqual(reply, .notSent(detail: "runtime_version"))
   }
 
@@ -95,10 +94,9 @@ final class RuntimeInjectionTests: XCTestCase {
     let runtime = WebKitRuntime(driver: driver, source: Self.navigatingActStub)
     loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
     let before = driver.documentCounter
-    let navigate = ActionPayload(type: "navigate", url: "about:blank")
     let started = Date()
     let reply = background {
-      runtime.act(ActCall(index: 0, action: navigate, rawAction: #"{"type":"navigate","url":"about:blank"}"#, refBase: 300_000), deadlineMs: 5_000)
+      runtime.act(ActCall(index: 0, rawAction: #"{"type":"navigate","url":"about:blank"}"#, refBase: 300_000), deadlineMs: 5_000)
     }
     XCTAssertEqual(reply, .invalid)
     XCTAssertLessThan(Date().timeIntervalSince(started), 1)
@@ -143,7 +141,7 @@ final class RuntimeInjectionTests: XCTestCase {
   func testAnActionThatIsNotJSONIsNotSent() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: Self.signalsStub)
-    let reply = background { runtime.act(ActCall(index: 0, action: Self.click, rawAction: "{nope", refBase: 0), deadlineMs: 1_000) }
+    let reply = background { runtime.act(ActCall(index: 0, rawAction: "{nope", refBase: 0), deadlineMs: 1_000) }
     XCTAssertEqual(reply, .notSent(detail: "action_json"))
   }
 

@@ -12,28 +12,24 @@ public struct ObserveCall: Equatable {
 
 public struct ActCall: Equatable {
   public var index: Int
-  public var action: ActionPayload
   public var rawAction: String
   public var refBase: Int
 
-  public init(index: Int, action: ActionPayload, rawAction: String, refBase: Int) {
+  public init(index: Int, rawAction: String, refBase: Int) {
     self.index = index
-    self.action = action
     self.rawAction = rawAction
     self.refBase = refBase
   }
 }
 
 public struct SettleCall: Equatable {
-  public var action: ActionPayload
   public var rawAction: String
   public var before: ActBefore?
   public var pollMs: Int
   public var quietMs: Int
   public var capMs: Int
 
-  public init(action: ActionPayload, rawAction: String, before: ActBefore?, pollMs: Int, quietMs: Int, capMs: Int) {
-    self.action = action
+  public init(rawAction: String, before: ActBefore?, pollMs: Int, quietMs: Int, capMs: Int) {
     self.rawAction = rawAction
     self.before = before
     self.pollMs = pollMs
@@ -363,7 +359,7 @@ public struct SettleOutcome: Codable, Equatable {
   }
 }
 
-public struct PageRect: Equatable {
+public struct PageRect: Codable, Equatable {
   public var x: Double
   public var y: Double
   public var width: Double
@@ -378,29 +374,17 @@ public struct PageRect: Equatable {
 }
 
 public enum LocateOutcome: Codable, Equatable {
-  case rect(x: Double, y: Double, width: Double, height: Double)
+  case rect(PageRect)
   case reason(String)
-
-  public var rect: PageRect? {
-    guard case .rect(let x, let y, let width, let height) = self else { return nil }
-    return PageRect(x: x, y: y, width: width, height: height)
-  }
 
   private enum CodingKeys: String, CodingKey {
     case rect, reason
   }
 
-  private struct Rect: Codable {
-    var x: Double
-    var y: Double
-    var width: Double
-    var height: Double
-  }
-
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    if let rect = try container.decodeIfPresent(Rect.self, forKey: .rect) {
-      self = .rect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+    if let rect = try container.decodeIfPresent(PageRect.self, forKey: .rect) {
+      self = .rect(rect)
     } else {
       self = .reason(try container.decode(String.self, forKey: .reason))
     }
@@ -409,8 +393,8 @@ public enum LocateOutcome: Codable, Equatable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     switch self {
-    case .rect(let x, let y, let width, let height):
-      try container.encode(Rect(x: x, y: y, width: width, height: height), forKey: .rect)
+    case .rect(let rect):
+      try container.encode(rect, forKey: .rect)
     case .reason(let reason):
       try container.encode(reason, forKey: .reason)
     }

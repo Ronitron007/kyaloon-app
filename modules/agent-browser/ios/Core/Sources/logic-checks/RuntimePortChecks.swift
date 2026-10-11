@@ -4,35 +4,27 @@ import AgentBrowserLogic
 func runtimePortChecks(_ c: Checker) {
   let click = ActionPayload(type: "click", ref: 3)
   let rawClick = #"{"ref":3,"type":"click"}"#
-  let unavailable = UnavailableRuntime()
-  let notSent = "not_sent/runtime_unavailable"
-  c.equal("unavailable runtime: observe", describe(unavailable.observe(ObserveCall(refBase: 0, paymentHosts: []), deadlineMs: 10)), notSent)
-  c.equal("unavailable runtime: act", describe(unavailable.act(ActCall(index: 0, action: click, rawAction: rawClick, refBase: 0), deadlineMs: 10)), notSent)
-  c.equal("unavailable runtime: settle", describe(unavailable.settle(SettleCall(action: click, rawAction: rawClick, before: nil, pollMs: 100, quietMs: 300, capMs: 2_000), deadlineMs: 10)), notSent)
-  c.equal("unavailable runtime: locate", describe(unavailable.locate(LocateCall(rawAction: rawClick, refBase: 0), deadlineMs: 10)), notSent)
-  c.equal("unavailable runtime: signals", describe(unavailable.signals(deadlineMs: 10)), notSent)
-
   c.equal("runtime settings: standard has the plan's values", RuntimeSettings.standard,
           RuntimeSettings(pollMs: 100, quietMs: 300, settleCapMs: 2_000, settleCapAfterNavigationMs: 5_000, challengeWaitMs: 60_000, highlightMs: 600, readCallMs: 10_000))
 
   let rawSelectorClick = #"{"match":"ADD","selector":".add","type":"click"}"#
-  let act = try? ActCall(index: 1, action: click, rawAction: rawSelectorClick, refBase: 300_000).bridgeObject()
+  let act = try? ActCall(index: 1, rawAction: rawSelectorClick, refBase: 300_000).bridgeObject()
   c.equal("act call object: the keys are index, action and ref_base", act.map { Set($0.keys) }, ["index", "action", "ref_base"])
   c.equal("act call object: index", act?["index"] as? Int, 1)
   c.equal("act call object: ref_base", act?["ref_base"] as? Int, 300_000)
   c.equal("act call object: the action is the raw JSON object", (act?["action"] as? [String: Any]).map(NSDictionary.init(dictionary:)),
           ["type": "click", "selector": ".add", "match": "ADD"] as NSDictionary)
   c.check("act call object: a raw action that is not JSON throws",
-          rejectsCall { try ActCall(index: 0, action: click, rawAction: "{nope", refBase: 0).bridgeObject() } == .actionNotJSON)
+          rejectsCall { try ActCall(index: 0, rawAction: "{nope", refBase: 0).bridgeObject() } == .actionNotJSON)
 
   let before = ActBefore(href: "https://blinkit.com/prn/whey/prid/1", cartCount: 2, stage: "product")
-  let settle = try? SettleCall(action: click, rawAction: rawClick, before: before, pollMs: 100, quietMs: 300, capMs: 2_000).bridgeObject()
+  let settle = try? SettleCall(rawAction: rawClick, before: before, pollMs: 100, quietMs: 300, capMs: 2_000).bridgeObject()
   c.equal("settle call object: the keys are action, before, poll_ms, quiet_ms and cap_ms", settle.map { Set($0.keys) }, ["action", "before", "poll_ms", "quiet_ms", "cap_ms"])
   c.equal("settle call object: before has snake_case keys", (settle?["before"] as? [String: Any]).map(NSDictionary.init(dictionary:)),
           ["href": "https://blinkit.com/prn/whey/prid/1", "cart_count": 2, "stage": "product"] as NSDictionary)
   c.equal("settle call object: the times", [settle?["poll_ms"] as? Int, settle?["quiet_ms"] as? Int, settle?["cap_ms"] as? Int], [100, 300, 2_000])
   c.equal("settle call object: the action is the raw JSON object", (settle?["action"] as? [String: Any]).map(NSDictionary.init(dictionary:)), ["type": "click", "ref": 3] as NSDictionary)
-  let settleWithoutBefore = try? SettleCall(action: click, rawAction: rawClick, before: nil, pollMs: 100, quietMs: 300, capMs: 2_000).bridgeObject()
+  let settleWithoutBefore = try? SettleCall(rawAction: rawClick, before: nil, pollMs: 100, quietMs: 300, capMs: 2_000).bridgeObject()
   c.equal("settle call object: no before key without a before", settleWithoutBefore.map { Set($0.keys) }, ["action", "poll_ms", "quiet_ms", "cap_ms"])
 
   c.equal("observe call object: ref_base and payment_hosts", NSDictionary(dictionary: ObserveCall(refBase: 200_000, paymentHosts: ["razorpay.com", "payu.in"]).bridgeObject()),

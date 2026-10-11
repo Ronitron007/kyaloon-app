@@ -597,7 +597,7 @@ func runtimeStepChecks(_ c: Checker) {
   do {
     let runtime = FakeRuntime()
     runtime.outcome = .value(okClick)
-    runtime.locateReply = .value(.rect(x: 270, y: 471.5, width: 96, height: 36))
+    runtime.locateReply = .value(.rect(PageRect(x: 270, y: 471.5, width: 96, height: 36)))
     var highlights: [PageRect] = []
     let runner = Fixture.runner(runtime: runtime, onHighlight: { highlights.append($0) })
     _ = try runner.step(Fixture.request([click]))
@@ -618,7 +618,7 @@ func runtimeStepChecks(_ c: Checker) {
     c.equal("highlight: a locate reason draws nothing and the click still runs", [highlights.count, runtime.calls.count], [6, 9])
     let silent = FakeRuntime()
     silent.outcome = .value(okClick)
-    silent.locateReply = .value(.rect(x: 1, y: 2, width: 3, height: 4))
+    silent.locateReply = .value(.rect(PageRect(x: 1, y: 2, width: 3, height: 4)))
     _ = try Fixture.runner(runtime: silent).step(Fixture.request([click]))
     c.equal("highlight: no locate call without a highlight callback", silent.locateCalls.count, 0)
   } catch { c.check("highlight", false, "\(error)") }

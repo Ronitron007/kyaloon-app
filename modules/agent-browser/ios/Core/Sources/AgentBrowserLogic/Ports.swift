@@ -85,26 +85,10 @@ public enum RuntimeReply<Value> {
 
 extension RuntimeReply: Equatable where Value: Equatable {}
 
-/// The page runtime (node 13). It reads the page and runs page actions inside the page.
 public protocol PageRuntime: AnyObject {
   func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts>
   func act(_ call: ActCall, deadlineMs: Int) -> RuntimeReply<ActOutcome>
   func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome>
   func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome>
   func signals(deadlineMs: Int) -> RuntimeReply<Signals>
-}
-
-/// Phase A has no page runtime. Every page action is `not_run` until node 13 lands.
-public final class UnavailableRuntime: PageRuntime {
-  public init() {}
-
-  public func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts> { unavailable() }
-  public func act(_ call: ActCall, deadlineMs: Int) -> RuntimeReply<ActOutcome> { unavailable() }
-  public func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome> { unavailable() }
-  public func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome> { unavailable() }
-  public func signals(deadlineMs: Int) -> RuntimeReply<Signals> { unavailable() }
-
-  private func unavailable<Value>() -> RuntimeReply<Value> {
-    .notSent(detail: "runtime_unavailable")
-  }
 }

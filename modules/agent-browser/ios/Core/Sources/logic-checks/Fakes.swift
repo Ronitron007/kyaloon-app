@@ -113,7 +113,7 @@ final class FakeRuntime: PageRuntime {
   private(set) var observeDeadlines: [Int] = []
   private(set) var events: [String] = []
 
-  var acted: [ActionPayload] { calls.map(\.action) }
+  var acted: [ActionPayload] { calls.map { try! ContractCoding.decode(ActionPayload.self, from: $0.rawAction) } }
 
   func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts> {
     events.append("observe")
@@ -150,6 +150,18 @@ final class FakeRuntime: PageRuntime {
     signalsCalls += 1
     guard let last = signalsReplies.last else { return .notSent(detail: "runtime_unavailable") }
     return signalsCalls <= signalsReplies.count ? signalsReplies[signalsCalls - 1] : last
+  }
+}
+
+final class UnavailableRuntime: PageRuntime {
+  func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts> { unavailable() }
+  func act(_ call: ActCall, deadlineMs: Int) -> RuntimeReply<ActOutcome> { unavailable() }
+  func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome> { unavailable() }
+  func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome> { unavailable() }
+  func signals(deadlineMs: Int) -> RuntimeReply<Signals> { unavailable() }
+
+  private func unavailable<Value>() -> RuntimeReply<Value> {
+    .notSent(detail: "runtime_unavailable")
   }
 }
 

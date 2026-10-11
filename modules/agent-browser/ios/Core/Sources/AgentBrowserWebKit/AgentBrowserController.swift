@@ -46,7 +46,9 @@ public final class AgentBrowserController {
       settings: settings,
       activity: sceneObserver.activity,
       onHighlight: { rect in
-        DispatchQueue.main.async { Self.showHighlight(rect, on: driver.activeWebView, durationMs: settings.highlightMs) }
+        DispatchQueue.main.async {
+          HighlightOverlay.show(rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), in: driver.activeWebView, durationMs: settings.highlightMs)
+        }
       }
     )
     bridge = BrowserBridge(runner: runner)
@@ -83,11 +85,6 @@ public final class AgentBrowserController {
     webView.frame = container.bounds
     webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     container.addSubview(webView)
-  }
-
-  @MainActor
-  private static func showHighlight(_ rect: PageRect, on webView: WKWebView, durationMs: Int) {
-    HighlightOverlay.show(rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), in: webView, durationMs: durationMs)
   }
 }
 #endif

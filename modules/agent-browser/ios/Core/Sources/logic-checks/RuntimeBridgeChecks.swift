@@ -60,7 +60,7 @@ func runtimeBridgeChecks(_ c: Checker) {
   c.equal("runtime golden: act.read-text cut nothing", read?.truncated, 0)
   c.equal("runtime golden: settle.ok", runtimeGolden(SettleOutcome.self, "settle.ok.json"), SettleOutcome(result: .ok, ms: 412, stage: "product"))
   c.equal("runtime golden: settle.challenge", runtimeGolden(SettleOutcome.self, "settle.challenge.json"), SettleOutcome(result: .challenge, ms: 1830, stage: "challenge"))
-  c.equal("runtime golden: locate.ok", runtimeGolden(LocateOutcome.self, "locate.ok.json"), .rect(x: 270, y: 471.5, width: 96, height: 36))
+  c.equal("runtime golden: locate.ok", runtimeGolden(LocateOutcome.self, "locate.ok.json"), .rect(PageRect(x: 270, y: 471.5, width: 96, height: 36)))
   c.equal("runtime bridge: a locate reason decodes", try? ContractCoding.decode(LocateOutcome.self, from: #"{"reason":"hidden"}"#), .reason("hidden"))
   c.equal("runtime bridge: loading content decodes",
           (try? ContractCoding.decode(ObserveParts.self, from: #"{"stage":"unknown","blocking":[],"content":{"unavailable":"loading"},"signals":{}}"#))?.content,
