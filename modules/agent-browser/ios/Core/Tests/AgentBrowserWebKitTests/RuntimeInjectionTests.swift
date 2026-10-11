@@ -66,6 +66,22 @@ final class RuntimeInjectionTests: XCTestCase {
     XCTAssertEqual(parts.signals.cartCount, 2)
   }
 
+  func testRealRuntimeObserveRoundTrip() {
+    let driver = WebKitPageDriver(dataStoreId: UUID())
+    let runtime = WebKitRuntime(driver: driver)
+    driver.activeWebView.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    loadHTML(driver, "<title>Whey</title><button>Add to cart</button>", base: "https://shop.example/p/whey")
+    let refBase = driver.documentCounter * 100_000
+    let reply = background { runtime.observe(ObserveCall(refBase: refBase, paymentHosts: []), deadlineMs: 10_000) }
+    guard case .value(let parts) = reply else { return XCTFail("expected a value, got \(reply)") }
+    guard case .items(let items, _) = parts.content else { return XCTFail("expected items, got \(parts.content)") }
+    guard items.count == 1, case .element(let button) = items[0] else { return XCTFail("expected one element item, got \(items)") }
+    XCTAssertEqual(button.role, "button")
+    XCTAssertEqual(button.name, "Add to cart")
+    XCTAssertGreaterThan(button.ref, refBase)
+    XCTAssertLessThan(button.ref, refBase + 100_000)
+  }
+
   func testVersionMismatch() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: Self.versionTwoStub)
