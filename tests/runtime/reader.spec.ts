@@ -1,37 +1,12 @@
-import { expect, test, type Page } from '@playwright/test'
-import { ObserveParts } from '../../src/agent/runtime/bridge'
-
-type Item = ObserveParts['blocking'][number]['items'][number]
-type ElementItem = Extract<Item, { kind: 'element' }>
+import { expect, test } from '@playwright/test'
+import type { ObserveParts } from '../../src/agent/runtime/bridge'
+import { contentItems, elements, fillCode, observe, open, stubFrames, type ElementItem } from './support'
 
 const FIELD_ROLES = new Set(['textbox', 'spinbutton', 'combobox'])
 
-async function open(page: Page, file: string): Promise<string[]> {
-  const served: string[] = []
-  await page.route(
-    (url) => url.protocol !== 'file:',
-    (route) => {
-      served.push(new URL(route.request().url()).origin)
-      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Frame</title><p>Frame body</p>' })
-    },
-  )
-  await page.addInitScript({ path: 'src/agent/runtime/.build/runtime.js' })
-  await page.goto(`file://${test.info().config.rootDir}/pages/${file}`)
-  return served
-}
-
-async function observe(page: Page, paymentHosts: string[] = []): Promise<ObserveParts> {
-  const raw = await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: 300000, payment_hosts: paymentHosts })
-  return ObserveParts.parse(raw)
-}
-
-function items(parts: ObserveParts): Item[] {
-  return [...parts.blocking.flatMap((layer) => layer.items), ...('items' in parts.content ? parts.content.items : [])]
-}
-
 function fields(parts: ObserveParts): Array<Pick<ElementItem, 'name' | 'attrs'>> {
-  return items(parts)
-    .filter((item): item is ElementItem => item.kind === 'element' && FIELD_ROLES.has(item.role))
+  return elements([...parts.blocking.flatMap((layer) => layer.items), ...contentItems(parts)])
+    .filter((item) => FIELD_ROLES.has(item.role))
     .map(({ name, attrs }) => ({ name, attrs }))
 }
 
@@ -41,7 +16,7 @@ test.describe('login-otp.html', () => {
     const empty = await observe(page)
     expect(fields(empty).slice(1, 5)).toEqual(Array(4).fill({ name: expect.any(String), attrs: { value: '', field: 'otp' } }))
 
-    await page.evaluate(() => (window as Window & { fillCode?: (code: string) => void }).fillCode?.('1234'))
+    await fillCode(page, '1234')
     const filled = await observe(page)
     expect(filled.stage).toBe('login')
     expect(filled.signals).toEqual({ login_wall: true, otp_prompt: true })
@@ -133,7 +108,8 @@ test.describe('seo-heading.html', () => {
 
 test.describe('challenge.html', () => {
   test('stage challenge, the challenge signal, and a challenge frame', async ({ page }) => {
-    const served = await open(page, 'challenge.html')
+    const served = await stubFrames(page)
+    await open(page, 'challenge.html')
     expect(served).toEqual(['https://challenges.cloudflare.com'])
     const parts = await observe(page)
     expect(parts.stage).toBe('challenge')
@@ -145,16 +121,17 @@ test.describe('challenge.html', () => {
 
 test.describe('payment-frame.html', () => {
   test('the Razorpay frame is a payment frame and comes first, and the stage is payment', async ({ page }) => {
-    const served = await open(page, 'payment-frame.html')
+    const served = await stubFrames(page)
+    await open(page, 'payment-frame.html')
     expect(served.sort()).toEqual(['https://api.razorpay.com', 'https://td.doubleclick.net'])
-    const parts = await observe(page, ['razorpay.com'])
+    const parts = await observe(page, { payment_hosts: ['razorpay.com'] })
     expect(parts.frames).toEqual([
       { origin: 'https://api.razorpay.com', class: 'payment', covers: 100 },
       { origin: 'https://td.doubleclick.net', class: 'other', covers: 0 },
     ])
     expect(parts.stage).toBe('payment')
 
-    const withoutHosts = await observe(page, [])
+    const withoutHosts = await observe(page)
     expect(withoutHosts.frames?.map((frame) => frame.class)).toEqual(['other', 'other'])
     expect(withoutHosts.stage).not.toBe('payment')
   })

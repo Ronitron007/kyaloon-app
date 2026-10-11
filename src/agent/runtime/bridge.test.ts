@@ -48,13 +48,6 @@ describe('runtime bridge goldens', () => {
 })
 
 describe('ActOutcome follows the status and reason table of the contract', () => {
-  it('refuses a copy of act.covered with expect_failed, a reason of no_effect', () => {
-    const { ref_hint, ...covered } = golden('act.covered.json')
-    expect(ref_hint).toBe(300213)
-    expect(ActOutcome.safeParse({ ...covered, reason: 'expect_failed' }).success).toBe(false)
-    expect(ActOutcome.safeParse({ ...covered, status: 'no_effect', reason: 'expect_failed' }).success).toBe(true)
-  })
-
   it.each<[string, boolean, Record<string, unknown>]>([
     ['ok with no reason', true, { status: 'ok' }],
     ['ok, re_resolved, with a ref_hint', true, { status: 'ok', reason: 're_resolved', ref_hint: 300004 }],
@@ -62,6 +55,8 @@ describe('ActOutcome follows the status and reason table of the contract', () =>
     ['not_run with no reason', false, { status: 'not_run' }],
     ['not_run, covered, with no ref_hint', true, { status: 'not_run', reason: 'covered' }],
     ['not_run, disabled, with a ref_hint', false, { status: 'not_run', reason: 'disabled', ref_hint: 300004 }],
+    ['not_run, expect_failed', false, { status: 'not_run', reason: 'expect_failed' }],
+    ['no_effect, expect_failed', true, { status: 'no_effect', reason: 'expect_failed' }],
     ['timeout, wait_expired', true, { status: 'timeout', reason: 'wait_expired' }],
     ['a read of 20 lines of 300 units', true, readOf(Array(20).fill('x'.repeat(300)))],
     ['a read line of 301 units', false, readOf(['x'.repeat(301)])],

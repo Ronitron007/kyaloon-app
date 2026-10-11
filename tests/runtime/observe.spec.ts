@@ -1,26 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
-import { ActCall, ActOutcome, ObserveParts } from '../../src/agent/runtime/bridge'
-
-type Item = ObserveParts['blocking'][number]['items'][number]
-type ElementItem = Extract<Item, { kind: 'element' }>
-
-async function open(page: Page, file: string): Promise<void> {
-  await page.addInitScript({ path: 'src/agent/runtime/.build/runtime.js' })
-  await page.goto(`file://${test.info().config.rootDir}/pages/${file}`)
-}
-
-async function observe(page: Page, refBase = 300000): Promise<ObserveParts> {
-  const raw = await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: refBase, payment_hosts: [] as string[] })
-  return ObserveParts.parse(raw)
-}
-
-function contentItems(parts: ObserveParts): Item[] {
-  return 'items' in parts.content ? parts.content.items : []
-}
-
-function elements(items: Item[]): ElementItem[] {
-  return items.filter((item): item is ElementItem => item.kind === 'element')
-}
+import { expect, test } from '@playwright/test'
+import { ActCall, ActOutcome, ObserveCall } from '../../src/agent/runtime/bridge'
+import { contentItems, elements, observe, open, REF_BASE, type Item } from './support'
 
 function names(items: Item[]): string[] {
   return elements(items).map((item) => item.name)
@@ -56,7 +36,7 @@ test.describe('app-wall.html', () => {
       'generic "Download the app now"',
       'generic "Continue on web"',
     ])
-    expect(elements(layer?.items ?? []).find((item) => item.name === 'Continue on web')?.ref).toBeGreaterThan(300000)
+    expect(elements(layer?.items ?? []).find((item) => item.name === 'Continue on web')?.ref).toBeGreaterThan(REF_BASE)
     expect(parts.stage).toBe('product')
     expect(parts.signals).toEqual({ price_inr: 194, out_of_stock: false, app_wall: true })
 
@@ -75,7 +55,7 @@ test.describe('app-wall.html', () => {
     await open(page, 'app-wall.html')
     const ref = elements((await observe(page)).blocking[0]?.items ?? []).find((item) => item.name === 'Continue on web')?.ref
     if (ref === undefined) throw new Error('the app wall shows no Continue on web element')
-    const call = ActCall.parse({ index: 0, action: { type: 'click', ref }, ref_base: 300000 })
+    const call = ActCall.parse({ index: 0, action: { type: 'click', ref }, ref_base: REF_BASE })
     const outcome = ActOutcome.parse(await page.evaluate((input) => globalThis.__ky.act(input), call))
     expect(outcome).toMatchObject({ status: 'ok', detail: 'method:pointer' })
 
@@ -89,13 +69,13 @@ test.describe('app-wall.html', () => {
 test.describe('product.html', () => {
   test('refs sit above the base, stay the same between reads, and only a new element is fresh; the first base wins', async ({ page }) => {
     await open(page, 'product.html')
-    const first = await observe(page, 300000)
-    const second = await observe(page, 300000)
+    const first = await observe(page)
+    const second = await observe(page)
 
     const firstRefs = elements(contentItems(first)).map((item) => item.ref)
     expect(firstRefs.length).toBeGreaterThan(5)
     for (const ref of firstRefs) {
-      expect(ref).toBeGreaterThan(300000)
+      expect(ref).toBeGreaterThan(REF_BASE)
       expect(ref).toBeLessThan(400000)
     }
     expect(elements(contentItems(second)).map((item) => item.ref)).toEqual(firstRefs)
@@ -108,10 +88,10 @@ test.describe('product.html', () => {
       button.textContent = 'Notify me'
       document.querySelector('.price')?.before(button)
     })
-    const third = await observe(page, 300000)
+    const third = await observe(page)
     expect(elements(contentItems(third)).filter((item) => item.fresh).map((item) => item.name)).toEqual(['Notify me'])
 
-    const fourth = await observe(page, 400000)
+    const fourth = await observe(page, { ref_base: 400000 })
     const fourthRefs = elements(contentItems(fourth)).map((item) => item.ref)
     expect(fourthRefs).toEqual(elements(contentItems(third)).map((item) => item.ref))
     for (const ref of fourthRefs) expect(ref).toBeLessThan(400000)
@@ -135,7 +115,10 @@ test.describe('product.html', () => {
     const ownProperties = await page.evaluate(() => {
       const add = document.querySelector('[data-add]')
       const heading = document.querySelector('h1')
-      return [add, heading].map((element) => [Object.getOwnPropertyNames(element ?? {}), Object.getOwnPropertySymbols(element ?? {}).length])
+      return [add, heading].map((element) => {
+        if (element === null) throw new Error('product.html has no ADD control or no h1')
+        return [Object.getOwnPropertyNames(element), Object.getOwnPropertySymbols(element).length]
+      })
     })
     expect(ownProperties).toEqual([
       [[], 0],
@@ -146,7 +129,7 @@ test.describe('product.html', () => {
   test('offscreen counts, at most five landmarks in document order, and the screen index after one viewport of scroll', async ({ page }) => {
     await open(page, 'product.html')
     const top = await observe(page)
-    expect(top.view).toEqual({ screen: 1, screens: top.view?.screens, width: 390, height: 664, scrolled: 0 })
+    expect(top.view).toEqual({ screen: 1, screens: expect.any(Number), width: 390, height: 664, scrolled: 0 })
     expect(top.view?.screens).toBeGreaterThan(2)
     expect(top.offscreen?.above).toBe(0)
     expect(top.offscreen?.below).toBeGreaterThan(0)
@@ -205,13 +188,12 @@ test.describe('product.html', () => {
   test('one observe on product.html takes under 500 ms', async ({ page }) => {
     await open(page, 'product.html')
     await observe(page)
-    const ms = await page.evaluate(() => {
+    const ms = await page.evaluate((call) => {
       const start = performance.now()
-      globalThis.__ky.observe({ ref_base: 300000, payment_hosts: [] })
+      globalThis.__ky.observe(call)
       return performance.now() - start
-    })
+    }, ObserveCall.parse({ ref_base: REF_BASE, payment_hosts: [] }))
     test.info().annotations.push({ type: 'observe_ms', description: ms.toFixed(1) })
-    console.log(`observe(product.html) took ${ms.toFixed(1)} ms`)
     expect(ms).toBeLessThan(500)
   })
 })

@@ -13,6 +13,7 @@ import {
   type StepReply,
   type StepResult,
 } from '../agent-contracts'
+import registryText from '../../../modules/agent-browser/golden/registry/action-registry.json?raw'
 
 // modules/agent-browser/golden/ holds replies that the Swift logic writes (`swift run logic-checks`).
 // The file name starts with the node 06 schema name. Every file must pass that schema.
@@ -69,8 +70,6 @@ describe('node 12 golden step replies against their calls (contract I04 to I07)'
   })
 })
 
-const registryFiles = import.meta.glob<string>('../../../modules/agent-browser/golden/registry/action-registry.json', { eager: true, import: 'default', query: '?raw' })
-
 const RegistryRow = z.strictObject({
   type: ActionType,
   navigation: z.boolean(),
@@ -80,17 +79,15 @@ const RegistryRow = z.strictObject({
   side_effect: z.boolean(),
 })
 
-function registryRows(): z.infer<typeof RegistryRow>[] {
-  return z.array(RegistryRow).parse(JSON.parse(Object.values(registryFiles)[0] ?? 'null'))
-}
+const registryRows = z.array(RegistryRow).parse(JSON.parse(registryText))
 
 describe('node 12 action registry (the Swift copy against BROWSER_ACTION_CONTRACTS)', () => {
   it('lists the 31 action types of release 4 in the contract order, once each', () => {
-    expect(registryRows().map((row) => row.type)).toEqual(BROWSER_ACTION_CONTRACTS.map((contract) => contract.type))
+    expect(registryRows.map((row) => row.type)).toEqual(BROWSER_ACTION_CONTRACTS.map((contract) => contract.type))
   })
 
   it.each(BROWSER_ACTION_CONTRACTS.map((contract) => [contract.type, contract] as const))('%s equals its contract row', (type, contract) => {
-    expect(registryRows().find((row) => row.type === type)).toEqual({
+    expect(registryRows.find((row) => row.type === type)).toEqual({
       type,
       navigation: contract.navigation,
       settle: contract.settle,

@@ -1,25 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { Expect } from '../../src/agent/agent-contracts'
-import { ActBefore, ObserveParts, SettleCall, SettleOutcome, Signals } from '../../src/agent/runtime/bridge'
+import { ActBefore, SettleCall, SettleOutcome, Signals } from '../../src/agent/runtime/bridge'
+import { observe, refNamed, RUNTIME } from './support'
 
 const ORIGIN = 'https://shop.test'
-const REF_BASE = 300000
 
 async function open(page: Page): Promise<void> {
-  await page.addInitScript({ path: 'src/agent/runtime/.build/runtime.js' })
+  await page.addInitScript({ path: RUNTIME })
   await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ path: `${test.info().config.rootDir}/pages/settle.html` }))
   await page.goto(`${ORIGIN}/product/1`)
-}
-
-async function observe(page: Page): Promise<ObserveParts> {
-  return ObserveParts.parse(await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: REF_BASE, payment_hosts: [] as string[] }))
-}
-
-async function refNamed(page: Page, name: string): Promise<number> {
-  const parts = await observe(page)
-  const items = 'items' in parts.content ? parts.content.items : []
-  for (const item of items) if (item.kind === 'element' && item.name === name) return item.ref
-  throw new Error(`observe shows no element named ${name}`)
 }
 
 async function takeBefore(page: Page): Promise<ActBefore> {
@@ -27,8 +16,8 @@ async function takeBefore(page: Page): Promise<ActBefore> {
   return ActBefore.parse({ href: await page.evaluate(() => location.href), cart_count: parts.signals.cart_count, stage: parts.stage })
 }
 
-function settleCall(expect: Expect | undefined, before: ActBefore | undefined): SettleCall {
-  return SettleCall.parse({ action: { type: 'click', selector: '.add', expect }, before, poll_ms: 100, quiet_ms: 300, cap_ms: 2000 })
+function settleCall(expectation: Expect | undefined, before: ActBefore | undefined): SettleCall {
+  return SettleCall.parse({ action: { type: 'click', selector: '.add', expect: expectation }, before, poll_ms: 100, quiet_ms: 300, cap_ms: 2000 })
 }
 
 async function settle(page: Page, call: SettleCall): Promise<SettleOutcome> {
@@ -71,7 +60,7 @@ test.describe('settle.html', () => {
 
   test('value_equals is ok after the page sets the input value to 2', async ({ page }) => {
     await open(page)
-    const call = settleCall({ kind: 'value_equals', ref: await refNamed(page, 'Quantity'), value: '2' }, await takeBefore(page))
+    const call = settleCall({ kind: 'value_equals', ref: refNamed(await observe(page), 'Quantity'), value: '2' }, await takeBefore(page))
     const reply = await page.evaluate((call) => {
       setTimeout(() => {
         const input = document.querySelector<HTMLInputElement>('#quantity')
@@ -84,7 +73,7 @@ test.describe('settle.html', () => {
 
   test('value_equals on a select compares the text of the selected option', async ({ page }) => {
     await open(page)
-    const call = settleCall({ kind: 'value_equals', ref: await refNamed(page, 'Pack'), value: '2 packs' }, await takeBefore(page))
+    const call = settleCall({ kind: 'value_equals', ref: refNamed(await observe(page), 'Pack'), value: '2 packs' }, await takeBefore(page))
     const reply = await page.evaluate((call) => {
       setTimeout(() => {
         const select = document.querySelector<HTMLSelectElement>('#pack')
@@ -104,13 +93,13 @@ test.describe('settle.html', () => {
       password.value = 'hunter2'
       document.querySelector('.options')?.append(password)
     })
-    const outcome = await settle(page, settleCall({ kind: 'value_equals', ref: await refNamed(page, 'Password'), value: 'hunter2' }, await takeBefore(page)))
+    const outcome = await settle(page, settleCall({ kind: 'value_equals', ref: refNamed(await observe(page), 'Password'), value: 'hunter2' }, await takeBefore(page)))
     expect(outcome.result).toBe('expect_failed')
   })
 
   test('gone is ok after the page removes the toast', async ({ page }) => {
     await open(page)
-    const call = settleCall({ kind: 'gone', ref: await refNamed(page, 'Free delivery unlocked') }, await takeBefore(page))
+    const call = settleCall({ kind: 'gone', ref: refNamed(await observe(page), 'Free delivery unlocked') }, await takeBefore(page))
     const reply = await page.evaluate((call) => {
       setTimeout(() => document.querySelector('.toast')?.remove(), 300)
       return globalThis.__ky.settle(call)
@@ -120,7 +109,7 @@ test.describe('settle.html', () => {
 
   test('gone is ok after the page hides the toast', async ({ page }) => {
     await open(page)
-    const call = settleCall({ kind: 'gone', ref: await refNamed(page, 'Free delivery unlocked') }, await takeBefore(page))
+    const call = settleCall({ kind: 'gone', ref: refNamed(await observe(page), 'Free delivery unlocked') }, await takeBefore(page))
     const reply = await page.evaluate((call) => {
       setTimeout(() => document.querySelector<HTMLElement>('.toast')?.style.setProperty('display', 'none'), 300)
       return globalThis.__ky.settle(call)

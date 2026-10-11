@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BROWSER_ACTION_CONTRACTS, isWellFormedUnicode, READ_BLOCK_UNITS, READ_LINE_UNITS, sanitizePageText as contractSanitizePageText } from '../agent-contracts'
+import { BROWSER_ACTION_CONTRACTS, READ_BLOCK_UNITS, READ_LINE_UNITS, sanitizePageText as contractSanitizePageText } from '../agent-contracts'
 import { READ_KINDS, READ_UNITS, ReadLines } from './act/reads'
 import { cutUnits, sanitizePageText } from './text'
 
@@ -25,9 +25,6 @@ describe('cutUnits', () => {
 
   it('never splits a surrogate pair: 70 emoji cut at 120 units', () => {
     const cut = cutUnits('😀'.repeat(70), 120)
-    expect(cut.length).toBeLessThanOrEqual(120)
-    expect(cut.endsWith('…')).toBe(true)
-    expect(isWellFormedUnicode(cut)).toBe(true)
     expect(cut).toBe('😀'.repeat(59) + '…')
   })
 })

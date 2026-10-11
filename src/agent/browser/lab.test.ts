@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { KeyName, parseContract, type ActionType, type NativeAction } from '../agent-contracts'
-import { AgentBrowserError, createAgentBrowser, type AgentBrowserNative } from './agentBrowser'
+import { createAgentBrowser, type AgentBrowserNative } from './agentBrowser'
 import { DATA_STORE_KEY, loadDataStoreId, type KeyStore } from './dataStore'
 import {
   buildLabContext,
@@ -17,13 +17,12 @@ import {
   timeCalls,
   timeNativeSignals,
 } from './lab'
+import { codeOf, goldenText } from './testSupport'
 
 const executorId = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
 const ids = { taskId: 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E2F', toolUseId: 'lab_1' }
 
 const examples = import.meta.glob<string>('../contracts/examples/*.json', { eager: true, import: 'default', query: '?raw' })
-const golden = import.meta.glob<string>('../../../modules/agent-browser/golden/*.json', { eager: true, import: 'default', query: '?raw' })
-const goldenText = (file: string) => golden[`../../../modules/agent-browser/golden/${file}`] ?? ''
 
 function exampleActions(): NativeAction[] {
   const inputs: unknown[] = Object.values(examples).flatMap((text) => {
@@ -185,7 +184,7 @@ describe('lab observe and replies', () => {
   })
 
   it('keeps the raw text of each native reply, also when the client refuses it', async () => {
-    const replies = [`{"ok":true,"value":${goldenText('PageSnapshot.runtime-product.json').trim()}}`, '{"ok":true,"value":{"observation":7}}']
+    const replies = [`{"ok":true,"value":${goldenText('PageSnapshot.runtime-product.json')}}`, '{"ok":true,"value":{"observation":7}}']
     const native: AgentBrowserNative = {
       configureTask: async () => '',
       loadUrl: async () => '',
@@ -199,12 +198,8 @@ describe('lab observe and replies', () => {
     const browser = createAgentBrowser(recordReplies(native, (text) => recorded.push(text)))
     const snapshot = await browser.observe(labObserveRequest(ids.taskId))
     expect(snapshot.stage).toBe('product')
-    const refused = await browser.observe(labObserveRequest(ids.taskId)).then(
-      () => 'resolved',
-      (error: unknown) => (error instanceof AgentBrowserError ? error.code : 'other'),
-    )
-    expect(refused).toBe('invalid_reply')
-    expect(recorded).toEqual([`{"ok":true,"value":${goldenText('PageSnapshot.runtime-product.json').trim()}}`, '{"ok":true,"value":{"observation":7}}'])
+    expect(await codeOf(browser.observe(labObserveRequest(ids.taskId)))).toBe('invalid_reply')
+    expect(recorded).toEqual([`{"ok":true,"value":${goldenText('PageSnapshot.runtime-product.json')}}`, '{"ok":true,"value":{"observation":7}}'])
   })
 
   it('pretty-prints a JSON reply and keeps other text as it is', () => {
@@ -265,13 +260,6 @@ describe('lab timing (S1)', () => {
 
 describe('native signals timing (S1, measured inside Swift)', () => {
   const summary = '{"ok":true,"value":{"count":500,"max_ms":9.8,"not_values":3,"p50_ms":1.2,"p95_ms":3.4}}'
-
-  async function codeOf(promise: Promise<unknown>): Promise<string> {
-    return promise.then(
-      () => 'resolved',
-      (error: unknown) => (error instanceof AgentBrowserError ? error.code : 'other'),
-    )
-  }
 
   it('sends the count and reads the Swift summary', async () => {
     const sent: string[] = []

@@ -1,16 +1,17 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ActCall, ActOutcome, LocateCall, LocateOutcome, ObserveParts, SettleCall, SettleOutcome, type ActBefore, type ActRead } from '../../src/agent/runtime/bridge'
+import { z } from 'zod/v4'
+import { ActCall, ActOutcome, LocateCall, LocateOutcome, SettleCall, SettleOutcome, type ActBefore, type ActRead } from '../../src/agent/runtime/bridge'
+import { fillCode, observe, open, REF_BASE, refNamed, stubFrames } from './support'
 
-const REF_BASE = 300000
-
-type Item = ObserveParts['blocking'][number]['items'][number]
-type ElementItem = Extract<Item, { kind: 'element' }>
-type ActionsState = { log: string[]; adds: number; notifies: number; hovers: number; submits: number; changes: string[] }
-
-async function open(page: Page, file: string): Promise<void> {
-  await page.addInitScript({ path: 'src/agent/runtime/.build/runtime.js' })
-  await page.goto(`file://${test.info().config.rootDir}/pages/${file}`)
-}
+const ActionsState = z.strictObject({
+  log: z.array(z.string()),
+  adds: z.number(),
+  notifies: z.number(),
+  hovers: z.number(),
+  submits: z.number(),
+  changes: z.array(z.string()),
+})
+type ActionsState = z.infer<typeof ActionsState>
 
 async function act(page: Page, action: Record<string, unknown>): Promise<ActOutcome> {
   const call = ActCall.parse({ index: 0, action, ref_base: REF_BASE })
@@ -22,26 +23,14 @@ async function locate(page: Page, action: Record<string, unknown>): Promise<Loca
   return LocateOutcome.parse(await page.evaluate((input) => globalThis.__ky.locate(input), call))
 }
 
-async function observe(page: Page): Promise<ObserveParts> {
-  return ObserveParts.parse(await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: REF_BASE, payment_hosts: [] as string[] }))
-}
-
-function refNamed(parts: ObserveParts, name: string): number {
-  const items = 'items' in parts.content ? parts.content.items : []
-  const item = items.find((candidate): candidate is ElementItem => candidate.kind === 'element' && candidate.name === name)
-  expect(item, `the observation has an element named ${name}`).toBeDefined()
-  return item?.ref ?? 0
-}
-
 function split(outcome: ActOutcome): { result: Record<string, unknown>; before: ActBefore | undefined } {
   const { before, ...result } = outcome
   return { result, before }
 }
 
 function readOf(outcome: ActOutcome): ActRead {
-  const read = outcome.status === 'ok' ? outcome.read : undefined
-  expect(read, `${JSON.stringify(outcome)} carries a read`).toBeDefined()
-  return read ?? { kind: 'text', lines: [], truncated: 0 }
+  if (outcome.status !== 'ok' || outcome.read === undefined) throw new Error(`${JSON.stringify(outcome)} carries no read`)
+  return outcome.read
 }
 
 function units(read: ActRead): number {
@@ -54,15 +43,13 @@ async function refsOf(page: Page, selector: string): Promise<number[]> {
 }
 
 async function actionsState(page: Page): Promise<ActionsState> {
-  const state = await page.evaluate(() => (window as Window & { __state?: ActionsState }).__state)
-  expect(state, 'the page keeps its state').toBeDefined()
-  return state ?? { log: [], adds: 0, notifies: 0, hovers: 0, submits: 0, changes: [] }
+  return ActionsState.parse(await page.evaluate((): unknown => Reflect.get(window, '__state')))
 }
 
 async function centerOf(page: Page, selector: string): Promise<{ x: number; y: number }> {
   const box = await page.locator(selector).boundingBox()
-  expect(box, `${selector} has a box`).not.toBeNull()
-  return { x: Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2), y: Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2) }
+  if (box === null) throw new Error(`${selector} has no box`)
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
 }
 
 async function inView(page: Page, selector: string): Promise<boolean> {
@@ -365,9 +352,12 @@ test.describe('actions.html: reads', () => {
 })
 
 test.describe('login-otp.html: secrets in reads', () => {
-  test('after the page fills the code 1234, find_elements shows {{secret}} for each code box, and no read shows the code', async ({ page }) => {
+  test('after the page fills the code 1234, find_elements shows {{secret}} for each code box, and the other reads stay as they were', async ({ page }) => {
     await open(page, 'login-otp.html')
-    await page.evaluate(() => (window as Window & { fillCode?: (code: string) => void }).fillCode?.('1234'))
+    const reads = [{ type: 'get_readable' }, { type: 'extract', query: 'code' }, { type: 'get_text' }]
+    const empty: ActRead[] = []
+    for (const action of reads) empty.push(readOf(await act(page, action)))
+    await fillCode(page, '1234')
 
     const found = readOf(await act(page, { type: 'find_elements', selector: 'input' }))
     expect(found.lines.map((line) => line.replace(/^3\d{5} /, ''))).toEqual([
@@ -378,32 +368,26 @@ test.describe('login-otp.html: secrets in reads', () => {
       'textbox "" value="{{secret}}"',
       'textbox "Password"',
     ])
-    for (const action of [{ type: 'find_elements', selector: 'input' }, { type: 'get_readable' }, { type: 'extract', query: 'code' }, { type: 'get_text' }]) {
-      const read = readOf(await act(page, action))
-      expect(read.lines.length, action.type).toBeGreaterThan(0)
-      for (const line of read.lines) expect(line, action.type).not.toContain('1234')
+    for (const [index, action] of reads.entries()) {
+      expect(empty[index]?.lines.length, action.type).toBeGreaterThan(0)
+      expect(readOf(await act(page, action)), action.type).toEqual(empty[index])
     }
   })
 })
 
 test.describe('payment-frame.html', () => {
   test('the payment hosts of the last observe decide the stage before an action and at the end of settle', async ({ page }) => {
-    await page.route(
-      (url) => url.protocol !== 'file:',
-      (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Frame</title><p>Frame body</p>' }),
-    )
+    await stubFrames(page)
     await open(page, 'payment-frame.html')
     const scroll = { type: 'scroll', direction: 'down', screens: 1 }
-    const observeWith = async (hosts: string[]): Promise<ObserveParts> =>
-      ObserveParts.parse(await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: REF_BASE, payment_hosts: hosts }))
     const settleStage = async (): Promise<string> =>
       SettleOutcome.parse(await page.evaluate((call) => globalThis.__ky.settle(call), SettleCall.parse({ action: scroll, poll_ms: 100, quiet_ms: 300, cap_ms: 2000 }))).stage
 
-    expect((await observeWith(['razorpay.com'])).stage).toBe('payment')
+    expect((await observe(page, { payment_hosts: ['razorpay.com'] })).stage).toBe('payment')
     expect((await act(page, scroll)).before?.stage).toBe('payment')
     expect(await settleStage()).toBe('payment')
 
-    expect((await observeWith([])).stage).not.toBe('payment')
+    expect((await observe(page)).stage).not.toBe('payment')
     expect((await act(page, scroll)).before?.stage).not.toBe('payment')
     expect(await settleStage()).not.toBe('payment')
   })

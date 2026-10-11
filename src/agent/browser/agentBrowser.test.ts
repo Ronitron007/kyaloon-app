@@ -1,15 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { StepRequest } from '../agent-contracts'
 import {
-  AgentBrowserError,
   BACKSTOP_EXTRA_MS,
   QUICK_CALL_BACKSTOP_MS,
   createAgentBrowser,
   type AgentBrowserNative,
 } from './agentBrowser'
-
-const golden = import.meta.glob<string>('../../../modules/agent-browser/golden/*.json', { eager: true, import: 'default', query: '?raw' })
-const goldenText = (file: string) => (golden[`../../../modules/agent-browser/golden/${file}`] ?? '').trim()
+import { codeOf, goldenText } from './testSupport'
 
 function fakeNative(reply: string): { native: AgentBrowserNative; sent: string[] } {
   const sent: string[] = []
@@ -24,15 +21,6 @@ function fakeNative(reply: string): { native: AgentBrowserNative; sent: string[]
 }
 
 const step: StepRequest = { task_id: 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E2F', tool_use_id: 'tu_1', actions: [{ type: 'go_back' }], deadline_ms: 30000 }
-
-async function codeOf(promise: Promise<unknown>): Promise<string> {
-  try {
-    await promise
-    return 'resolved'
-  } catch (error) {
-    return error instanceof AgentBrowserError ? error.code : 'other'
-  }
-}
 
 describe('agent browser client', () => {
   it('sends the request JSON and returns a checked reply', async () => {
