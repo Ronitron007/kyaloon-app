@@ -1,5 +1,5 @@
 import { test, type Page } from '@playwright/test'
-import { ObserveCall, ObserveParts } from '../../src/agent/runtime/bridge'
+import { ActCall, ActOutcome, ObserveCall, ObserveParts } from '../../src/agent/runtime/bridge'
 
 export const REF_BASE = 300000
 export const RUNTIME = 'src/agent/runtime/.build/runtime.js'
@@ -27,6 +27,11 @@ export async function stubFrames(page: Page): Promise<string[]> {
 export async function observe(page: Page, call: Partial<ObserveCall> = {}): Promise<ObserveParts> {
   const input = ObserveCall.parse({ ref_base: REF_BASE, payment_hosts: [], ...call })
   return ObserveParts.parse(await page.evaluate((observeCall) => globalThis.__ky.observe(observeCall), input))
+}
+
+export async function act(page: Page, action: Record<string, unknown>): Promise<ActOutcome> {
+  const call = ActCall.parse({ index: 0, action, ref_base: REF_BASE })
+  return ActOutcome.parse(await page.evaluate((input) => globalThis.__ky.act(input), call))
 }
 
 export function contentItems(parts: ObserveParts): Item[] {

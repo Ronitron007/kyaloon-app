@@ -87,7 +87,8 @@ describe('classifyField', () => {
     ['the label Enter the code we texted you', 'otp', { label: 'Enter the code we texted you' }],
     ['the label WhatsApp code', 'otp', { label: 'WhatsApp code' }],
     ['the name smsCode', 'otp', { name: 'smsCode' }],
-    ['the label Enter your mobile number to get a code', 'otp', { label: 'Enter your mobile number to get a code' }],
+    ['the label Mobile number verification code', 'otp', { label: 'Mobile number verification code' }],
+    ['a tel field of 6 characters with the label Mobile number, then the OTP that we send', 'otp', { type: 'tel', maxlength: 6, label: 'Mobile number, then the OTP that we send' }],
     ['the label CVV verification', 'cvv', { label: 'CVV verification' }],
     ['the label Card security', 'cvv', { label: 'Card security' }],
   ])('a sent code or card context: %s gives %s', (_name, field, facts) => {
@@ -118,6 +119,9 @@ describe('classifyField', () => {
     ['the label Mobile number with country code, for example +91 98765 43210', 'phone', { label: 'Mobile number with country code, for example +91 98765 43210' }],
     ['the label Pincode, for example 560034', 'pincode', { label: 'Pincode, for example 560034' }],
     ['the name phoneCountryCode', 'phone', { name: 'phoneCountryCode' }],
+    ['the label Enter your mobile number to get a code', 'phone', { label: 'Enter your mobile number to get a code' }],
+    ['a tel field with the label Mobile number We will send an OTP to this number', 'phone', { type: 'tel', label: 'Mobile number We will send an OTP to this number' }],
+    ['a tel field with the label Enter mobile number to receive OTP', 'phone', { type: 'tel', label: 'Enter mobile number to receive OTP' }],
   ])('a login or checkout label that keeps its class: %s gives %s', (_name, field, facts) => {
     expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
   })

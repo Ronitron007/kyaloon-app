@@ -31,6 +31,11 @@ function labelRules(...entries: Array<readonly [FieldClass, readonly string[]]>)
 const PHONE_LABELS = [...CHROMIUM.PHONE, 'मोबाईल|फ़?ोन|फ़ोन']
 const CODE_WORD = '(?:(?<!(?:country|dial(?:l?ing)?|area|isd|std).?)code|otp|one.?time|कोड|ओटीपी)'
 const PHONE_DIGITS = '\\+?\\d(?:[\\s-]?\\d){9,}'
+const PHONE_ENTRY = new RegExp(
+  `^(?:(?:please\\s+)?(?:enter|type|provide|add|give)\\s+)?(?:your\\s+|the\\s+)?(?:registered\\s+)?(?:mobile|phone|cell|contact|whats.?app)(?:\\s*phone)?\\s*(?:number|no\\b)(?!\\s*(?:verification\\s+|one.?time\\s+)?(?:code|otp|pin)\\b)|^(?:मोबाइल|मोबाईल|फ़?ोन|फ़ोन)\\s*(?:नंबर|नम्बर)`,
+  'i',
+)
+const PHONE_LENGTH = 10
 const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms|whats.?app|भेज|${PHONE_DIGITS}|${[...PHONE_LABELS, ...CHROMIUM.EMAIL_ADDRESS].join('|')})`
 
 const SECRET_LABELS = labelRules(
@@ -101,6 +106,7 @@ export function classifyField(facts: FieldFacts): FieldClass {
   const texts = [facts.label, facts.placeholder, facts.name, facts.id].filter((text) => text !== '')
   return (
     byAutocomplete(facts.autocomplete) ??
+    (isPhoneEntry(facts) ? 'phone' : undefined) ??
     byLabel(texts, SECRET_LABELS) ??
     (facts.maxlength === 1 && facts.groupSize >= CODE_BOXES ? 'otp' : undefined) ??
     INPUT_TYPES.get(facts.type) ??
@@ -154,6 +160,11 @@ function byAutocomplete(autocomplete: string): FieldClass | undefined {
 
 function byLabel(texts: string[], rules: LabelRule[]): FieldClass | undefined {
   return rules.find(([, patterns]) => patterns.some((pattern) => texts.some((text) => pattern.test(text))))?.[0]
+}
+
+function isPhoneEntry({ type, maxlength, label, placeholder }: FieldFacts): boolean {
+  if (type === 'password' || (maxlength !== undefined && maxlength < PHONE_LENGTH)) return false
+  return PHONE_ENTRY.test(label || placeholder)
 }
 
 function isCodeLength({ inputmode, type, maxlength }: FieldFacts): boolean {

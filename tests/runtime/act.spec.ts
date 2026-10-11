@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { z } from 'zod/v4'
-import { ActCall, ActOutcome, LocateCall, LocateOutcome, SettleCall, SettleOutcome, type ActBefore, type ActRead } from '../../src/agent/runtime/bridge'
-import { fillCode, observe, open, REF_BASE, refNamed, stubFrames } from './support'
+import { LocateCall, LocateOutcome, SettleCall, SettleOutcome, type ActBefore, type ActOutcome, type ActRead } from '../../src/agent/runtime/bridge'
+import { act, fillCode, observe, open, REF_BASE, refNamed, stubFrames } from './support'
 
 const ActionsState = z.strictObject({
   log: z.array(z.string()),
@@ -12,11 +12,6 @@ const ActionsState = z.strictObject({
   changes: z.array(z.string()),
 })
 type ActionsState = z.infer<typeof ActionsState>
-
-async function act(page: Page, action: Record<string, unknown>): Promise<ActOutcome> {
-  const call = ActCall.parse({ index: 0, action, ref_base: REF_BASE })
-  return ActOutcome.parse(await page.evaluate((input) => globalThis.__ky.act(input), call))
-}
 
 async function locate(page: Page, action: Record<string, unknown>): Promise<LocateOutcome> {
   const call = LocateCall.parse({ action, ref_base: REF_BASE })

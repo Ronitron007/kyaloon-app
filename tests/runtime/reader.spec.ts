@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ObserveParts } from '../../src/agent/runtime/bridge'
-import { contentItems, elements, fillCode, observe, open, stubFrames, type ElementItem } from './support'
+import { act, contentItems, elements, fillCode, observe, open, stubFrames, type ElementItem } from './support'
 
 const FIELD_ROLES = new Set(['textbox', 'spinbutton', 'combobox'])
 
@@ -44,6 +44,22 @@ test.describe('login-otp.html', () => {
     expect(parts.blocking.map((layer) => layer.label)).toEqual(['Verify'])
     expect(fields(parts)[0]).toEqual({ name: '', attrs: { value: '{{secret}}', field: 'otp' } })
     expect(JSON.stringify(parts)).not.toContain('482916')
+  })
+})
+
+test.describe('phone-login.html', () => {
+  test('a phone field whose label also mentions an OTP is phone: input_text types into it, and otp_prompt is absent', async ({ page }) => {
+    await open(page, 'phone-login.html')
+    const parts = await observe(page)
+    expect(fields(parts)).toEqual([
+      { name: 'Mobile number We will send an OTP to this number', attrs: { value: '', field: 'phone' } },
+      { name: 'Enter mobile number to receive OTP', attrs: { value: '', field: 'phone' } },
+    ])
+    expect(parts.signals).toEqual({ login_wall: true })
+    for (const selector of ['#mobile', '#whatsapp']) {
+      expect(await act(page, { type: 'input_text', selector, text: '9876543210' }), selector).toMatchObject({ status: 'ok' })
+      await expect(page.locator(selector)).toHaveValue('9876543210')
+    }
   })
 })
 

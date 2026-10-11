@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { ActCall, ActOutcome, ObserveCall } from '../../src/agent/runtime/bridge'
-import { contentItems, elements, observe, open, REF_BASE, type Item } from './support'
+import { ObserveCall } from '../../src/agent/runtime/bridge'
+import { act, contentItems, elements, observe, open, REF_BASE, type Item } from './support'
 
 function names(items: Item[]): string[] {
   return elements(items).map((item) => item.name)
@@ -55,9 +55,7 @@ test.describe('app-wall.html', () => {
     await open(page, 'app-wall.html')
     const ref = elements((await observe(page)).blocking[0]?.items ?? []).find((item) => item.name === 'Continue on web')?.ref
     if (ref === undefined) throw new Error('the app wall shows no Continue on web element')
-    const call = ActCall.parse({ index: 0, action: { type: 'click', ref }, ref_base: REF_BASE })
-    const outcome = ActOutcome.parse(await page.evaluate((input) => globalThis.__ky.act(input), call))
-    expect(outcome).toMatchObject({ status: 'ok', detail: 'method:pointer' })
+    expect(await act(page, { type: 'click', ref })).toMatchObject({ status: 'ok', detail: 'method:pointer' })
 
     const after = await observe(page)
     expect(after.blocking).toEqual([])
