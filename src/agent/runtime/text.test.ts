@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { BROWSER_ACTION_CONTRACTS, READ_BLOCK_UNITS, READ_LINE_UNITS, sanitizePageText as contractSanitizePageText } from '../agent-contracts'
 import { READ_KINDS, READ_UNITS, ReadLines } from './act/reads'
-import { cutUnits, sanitizePageText } from './text'
+import { textItem } from './reader/items'
+import { cutUnits, pageString, sanitizePageText, TEXT_UNITS, wrapUnits } from './text'
 
 describe('sanitizePageText', () => {
   it.each(['a<b', '{x}', 'plain', '‹already›'])('equals the contract function for %s', (raw) => {
@@ -40,5 +41,47 @@ describe('read caps and kinds', () => {
     const lines = new ReadLines(READ_UNITS)
     lines.text('x'.repeat(READ_LINE_UNITS + 10))
     expect(lines.read('text').lines.map((line) => line.length)).toEqual([READ_LINE_UNITS, 10])
+  })
+})
+
+describe('the 300-unit cut never leaves a lone surrogate', () => {
+  const EMOJI = '😀'.repeat(200)
+  const ODD_EMOJI = `a${EMOJI}`
+
+  it.each([
+    [EMOJI, `${'😀'.repeat(149)}…`],
+    [ODD_EMOJI, `a${'😀'.repeat(149)}…`],
+  ])('pageString at the static text cap, as for a heading, an img and a field value', (raw, cut) => {
+    expect(pageString(raw, TEXT_UNITS)).toBe(cut)
+  })
+
+  it('a text item', () => {
+    expect(textItem(EMOJI)).toEqual({ kind: 'static', item: { kind: 'text', text: `${'😀'.repeat(149)}…` }, consumed: true })
+  })
+
+  it.each([
+    [EMOJI, ['😀'.repeat(150), '😀'.repeat(50)]],
+    [ODD_EMOJI, [`a${'😀'.repeat(149)}`, '😀'.repeat(51)]],
+  ])('wrapUnits and the lines of a text read', (raw, pieces) => {
+    expect(wrapUnits(raw, READ_LINE_UNITS)).toEqual(pieces)
+    const lines = new ReadLines(READ_UNITS)
+    lines.text(raw)
+    expect(lines.read('text').lines).toEqual(pieces)
+  })
+
+  it.each([
+    [EMOJI, `${'😀'.repeat(149)}…`],
+    [ODD_EMOJI, `a${'😀'.repeat(149)}…`],
+  ])('one read line, as for find_elements and get_page_info', (raw, cut) => {
+    const lines = new ReadLines(READ_UNITS)
+    lines.line(raw)
+    expect(lines.read('elements').lines).toEqual([cut])
+  })
+
+  it.each([305, 306])('the last line of a read with a cap of %i units', (cap) => {
+    const lines = new ReadLines(cap)
+    lines.line('x'.repeat(READ_LINE_UNITS))
+    lines.line('😀'.repeat(10))
+    expect(lines.read('text').lines).toEqual(['x'.repeat(READ_LINE_UNITS), '😀😀…'])
   })
 })
