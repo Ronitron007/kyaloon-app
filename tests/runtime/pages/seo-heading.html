@@ -28,6 +28,8 @@
   .seo { padding: 12px; }
   h1 { height: 90px; font-size: 16px; overflow: hidden; }
   .seo p { height: 200px; overflow: hidden; }
+  .stepper { display: flex; align-items: center; justify-content: space-between; height: 44px; border-radius: 8px; background: #0c831f; color: #fff; }
+  .stepper button { width: 44px; height: 44px; border: 0; background: none; color: #fff; font-size: 18px; }
 </style>
 </head>
 <body>
@@ -80,5 +82,11 @@
   <h2>Why Choose Optimum Nutrition (ON) Gold Standard 100% Whey Protein</h2>
   <p>Premium protein blend for muscle growth and recovery.</p>
 </div>
+
+<script>
+  document.querySelector('.add-bar button').addEventListener('click', () => {
+    document.querySelector('.add-bar').innerHTML = '<div class="stepper"><button type="button">&#xe989;</button><span>1</span><button type="button">&#xe922;</button></div>'
+  })
+</script>
 </body>
 </html>

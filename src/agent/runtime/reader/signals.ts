@@ -11,6 +11,8 @@ export const HAS_PRICE = /₹\s*\d|\b(?:rs\.?|inr)\s*\d/i
 const PRICE = /^(?:₹|rs\.?|inr)\s*(\d+(?:,\d+)*(?:\.\d{1,2})?)$/i
 const PRICES = /(?:₹|\brs\.?|\binr)\s*[\d,]+(?:\.\d+)?/gi
 const ADD_CONTROL = /^\+?\s*(?:add|add to (?:cart|bag|basket)|जोड़ें|कार्ट में (?:जोड़ें|डालें))$/i
+const STEPPER_COUNT = /^\d{1,3}$/
+const BUTTONS = 'button, [role="button"]'
 const OUT_OF_STOCK = /out of stock|sold out|currently unavailable|स्टॉक में नहीं|आउट ऑफ स्टॉक|स्टॉक खत्म/i
 const CART_WORD = /\b(?:cart|bag|basket)\b|कार्ट|टोकरी|बैग/i
 const CART_ITEMS = /(\d{1,3})\s*(?:items?|आइटम)/i
@@ -105,21 +107,27 @@ function readProduct(): Product {
   if (nodes.filter((node) => priced.has(node)).length > 1 && readStage() !== 'product') return {}
   let price: number | undefined
   let outOfStock = false
-  let addControl = false
+  let buyControl = false
   for (const node of nodes) {
     if (node instanceof Element) {
       price ??= shownPrice(node)
       continue
     }
     const text = normalizeWhiteSpace(node.data)
-    if (!OUT_OF_STOCK.test(text) && !ADD_CONTROL.test(text)) continue
+    if (!OUT_OF_STOCK.test(text) && !ADD_CONTROL.test(text) && !isStepperCount(node, text)) continue
     if (node.parentElement === null || !isElementVisible(node.parentElement)) continue
     if (OUT_OF_STOCK.test(text)) outOfStock = true
-    else addControl = true
+    else buyControl = true
   }
   const product: Product = price === undefined ? {} : { price }
-  if (outOfStock || addControl) product.outOfStock = outOfStock
+  if (outOfStock || buyControl) product.outOfStock = outOfStock
   return product
+}
+
+function isStepperCount(node: Text, text: string): boolean {
+  if (!STEPPER_COUNT.test(text)) return false
+  const count = node.parentElement?.childNodes.length === 1 ? node.parentElement : node
+  return count.previousElementSibling?.matches(BUTTONS) === true && count.nextElementSibling?.matches(BUTTONS) === true
 }
 
 function firstScreen(): Array<Element | Text> {

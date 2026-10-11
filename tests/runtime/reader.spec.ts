@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { ObserveParts } from '../../src/agent/runtime/bridge'
-import { act, contentItems, elements, fillCode, observe, open, stubFrames, type ElementItem } from './support'
+import { act, contentItems, elements, fillCode, observe, open, refNamed, stubFrames, type ElementItem } from './support'
 
 const FIELD_ROLES = new Set(['textbox', 'spinbutton', 'combobox'])
 
@@ -118,6 +118,13 @@ test.describe('seo-heading.html', () => {
     expect((await observe(page)).signals).toEqual({ cart_count: 2, price_inr: 4407, out_of_stock: false })
 
     await page.evaluate(() => window.scrollTo(0, 2 * window.innerHeight))
+    expect((await observe(page)).signals).toEqual({ cart_count: 2, price_inr: 4407, out_of_stock: false })
+  })
+
+  test('a quantity stepper with icon buttons in place of Add to cart keeps out_of_stock false', async ({ page }) => {
+    await open(page, 'seo-heading.html')
+    expect(await act(page, { type: 'click', ref: refNamed(await observe(page), 'Add to cart') })).toMatchObject({ status: 'ok' })
+    await expect(page.locator('.add-bar .stepper')).toBeVisible()
     expect((await observe(page)).signals).toEqual({ cart_count: 2, price_inr: 4407, out_of_stock: false })
   })
 })
