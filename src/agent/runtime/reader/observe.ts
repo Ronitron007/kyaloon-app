@@ -81,7 +81,7 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     const box = node.box ?? scope.box
     const inner: Scope = { box, element: element ?? scope.element, layer: layerOfRoot.get(node) ?? scope.layer }
     if (!layerOfRoot.has(node)) {
-      const mapped = mapNode(node, tree)
+      const mapped = mapNode(node, tree, scope.layer !== undefined)
       if (mapped !== undefined) {
         admit(mapped, box, element, scope.layer)
         if (mapped.consumed) return

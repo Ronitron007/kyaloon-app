@@ -32,7 +32,7 @@ const FORM_ROLES = new Set<string>(['textbox', 'searchbox', 'spinbutton', 'combo
 const INLINE_ROLES = new Set<string>(['strong', 'emphasis', 'code', 'mark', 'superscript', 'subscript', 'time', 'term', 'insertion', 'deletion'])
 const MAX_OPTIONS = 20
 
-export function mapNode(node: AriaNodeJSON, tree: AriaTree): Mapped | undefined {
+export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): Mapped | undefined {
   if (node.role === 'iframe') return undefined
   const element = tree.elementOf(node)
   const ref = refOf(node)
@@ -52,7 +52,11 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree): Mapped | undefined 
   }
   if (FORM_ROLES.has(node.role)) return undefined
   const text = node.text ?? inlineRun(node) ?? (node.children ? undefined : node.name)
-  return text ? { kind: 'static', item: { kind: 'text', text: pageString(text, TEXT_UNITS) }, consumed: true } : undefined
+  if (!text) return undefined
+  if (inLayer && ref !== undefined && element !== undefined && node.children === undefined) {
+    return { kind: 'element', ref, role: 'generic', name: pageString(text, LABEL_UNITS), attrs: attributes(node, element), options: [], consumed: true }
+  }
+  return { kind: 'static', item: { kind: 'text', text: pageString(text, TEXT_UNITS) }, consumed: true }
 }
 
 export function isFormNode(node: AriaNodeJSON): boolean {

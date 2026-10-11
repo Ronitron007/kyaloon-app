@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ObserveParts } from '../../src/agent/runtime/bridge'
+import { ActCall, ActOutcome, ObserveParts } from '../../src/agent/runtime/bridge'
 
 type Item = ObserveParts['blocking'][number]['items'][number]
 type ElementItem = Extract<Item, { kind: 'element' }>
@@ -49,10 +49,11 @@ test.describe('app-wall.html', () => {
     expect(parts.blocking.map((layer) => [layer.kind, layer.label, layer.covers])).toEqual([['app_wall', 'Get the blinkit app', 38]])
     const layer = parts.blocking[0]
     expect(layer?.items.map(line)).toEqual([
+      'generic "×"',
       'img "blinkit"',
       'heading 2 "Get the blinkit app"',
-      'text "Rated 4.8 by 1 Cr+ users"',
-      'button "Open App"',
+      'generic "Rated 4.8 by 1 Cr+ users"',
+      'generic "Download the app now"',
       'generic "Continue on web"',
     ])
     expect(elements(layer?.items ?? []).find((item) => item.name === 'Continue on web')?.ref).toBeGreaterThan(300000)
@@ -68,6 +69,20 @@ test.describe('app-wall.html', () => {
     const content = contentItems(parts)
     expect(names(content)).toContain('Go back')
     expect(names(content)).not.toContain('ADD')
+  })
+
+  test('a click on the Continue on web ref removes the layer', async ({ page }) => {
+    await open(page, 'app-wall.html')
+    const ref = elements((await observe(page)).blocking[0]?.items ?? []).find((item) => item.name === 'Continue on web')?.ref
+    if (ref === undefined) throw new Error('the app wall shows no Continue on web element')
+    const call = ActCall.parse({ index: 0, action: { type: 'click', ref }, ref_base: 300000 })
+    const outcome = ActOutcome.parse(await page.evaluate((input) => globalThis.__ky.act(input), call))
+    expect(outcome).toMatchObject({ status: 'ok', detail: 'method:pointer' })
+
+    const after = await observe(page)
+    expect(after.blocking).toEqual([])
+    expect(after.signals.app_wall).toBeUndefined()
+    expect(names(contentItems(after))).toContain('ADD')
   })
 })
 
