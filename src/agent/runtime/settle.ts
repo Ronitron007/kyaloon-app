@@ -1,5 +1,7 @@
-import type { Expect, Stage } from '../agent-contracts'
+import type { Expect } from '../agent-contracts'
 import type { ActBefore, SettleCall, SettleOutcome } from './bridge'
+import { readSignals } from './reader/signals'
+import { classifyStage, readStageFacts } from './reader/stage'
 import { refs } from './refs'
 import { normalizeWhiteSpace } from './text'
 import { isElementVisible } from './vendor/playwright/injected/domUtils'
@@ -12,6 +14,7 @@ export async function settle(call: SettleCall): Promise<SettleOutcome> {
   try {
     for (;;) {
       const ms = performance.now() - started
+      if (readSignals().challenge === true) return outcome('challenge', ms)
       if (goal.reached()) return outcome('ok', ms)
       if (ms >= call.cap_ms) return outcome(goal.atCap, ms)
       await sleep(Math.min(call.poll_ms, call.cap_ms - ms))
@@ -47,7 +50,7 @@ function holds(expect: Expect, before: ActBefore | undefined): boolean {
     case 'appears':
       return pageText().includes(normalizeWhiteSpace(expect.text).toLowerCase())
     case 'cart_count_delta': {
-      const count = readCartCount()
+      const count = readSignals().cart_count
       return before?.cart_count !== undefined && count !== undefined && count - before.cart_count === expect.delta
     }
   }
@@ -63,16 +66,8 @@ function pageText(): string {
   return normalizeWhiteSpace(document.body?.innerText ?? '').toLowerCase()
 }
 
-function readCartCount(): number | undefined {
-  return undefined
-}
-
-function readStage(): Stage {
-  return 'unknown'
-}
-
 function outcome(result: SettleOutcome['result'], ms: number): SettleOutcome {
-  return { result, ms: Math.round(ms), stage: readStage() }
+  return { result, ms: Math.round(ms), stage: classifyStage(readStageFacts([])) }
 }
 
 function sleep(ms: number): Promise<void> {

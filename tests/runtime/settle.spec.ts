@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { Expect } from '../../src/agent/agent-contracts'
-import { ActBefore, ObserveParts, SettleCall, SettleOutcome } from '../../src/agent/runtime/bridge'
+import { ActBefore, ObserveParts, SettleCall, SettleOutcome, Signals } from '../../src/agent/runtime/bridge'
 
 const ORIGIN = 'https://shop.test'
 const REF_BASE = 300000
@@ -143,6 +143,23 @@ test.describe('settle.html', () => {
     expectOkAfterTheChange(SettleOutcome.parse(reply))
   })
 
+  test('cart_count_delta 1 is ok soon after the page raises the cart count at 500 ms', async ({ page }) => {
+    await open(page)
+    const before = await takeBefore(page)
+    expect(before.cart_count).toBe(1)
+    const reply = await page.evaluate((call) => {
+      setTimeout(() => {
+        const cart = document.querySelector('.cart')
+        if (cart) cart.textContent = 'My Cart 2'
+      }, 500)
+      return globalThis.__ky.settle(call)
+    }, settleCall({ kind: 'cart_count_delta', delta: 1 }, before))
+    const outcome = SettleOutcome.parse(reply)
+    expect(outcome.result).toBe('ok')
+    expect(outcome.ms).toBeGreaterThanOrEqual(450)
+    expect(outcome.ms).toBeLessThan(1000)
+  })
+
   test('cart_count_delta with no change is expect_failed at the cap', async ({ page }) => {
     await open(page)
     const outcome = await settle(page, settleCall({ kind: 'cart_count_delta', delta: 1 }, await takeBefore(page)))
@@ -173,5 +190,56 @@ test.describe('settle.html', () => {
     expect(outcome.result).toBe('ok')
     expect(outcome.ms).toBeGreaterThanOrEqual(900)
     expect(outcome.ms).toBeLessThanOrEqual(1500)
+  })
+
+  test('a page that becomes a challenge page during settle gives challenge and the stage challenge', async ({ page }) => {
+    await open(page)
+    const reply = await page.evaluate((call) => {
+      setTimeout(() => (document.title = 'Just a moment...'), 300)
+      return globalThis.__ky.settle(call)
+    }, settleCall(undefined, await takeBefore(page)))
+    const outcome = SettleOutcome.parse(reply)
+    expect(outcome).toMatchObject({ result: 'challenge', stage: 'challenge' })
+    expect(outcome.ms).toBeLessThan(900)
+  })
+
+  test('a challenge wins over an expectation that holds at the same time', async ({ page }) => {
+    await open(page)
+    const reply = await page.evaluate((call) => {
+      setTimeout(() => {
+        document.title = 'Just a moment...'
+        history.pushState({}, '', '/cdn-cgi/challenge-platform')
+      }, 300)
+      return globalThis.__ky.settle(call)
+    }, settleCall({ kind: 'url_changes' }, await takeBefore(page)))
+    expect(SettleOutcome.parse(reply)).toMatchObject({ result: 'challenge', stage: 'challenge' })
+  })
+
+  test('the stage at the end is cart after the page opens its cart drawer, while before.stage was product', async ({ page }) => {
+    await open(page)
+    const before = await takeBefore(page)
+    expect(before.stage).toBe('product')
+    const reply = await page.evaluate((call) => {
+      setTimeout(() => {
+        const drawer = document.createElement('aside')
+        drawer.setAttribute('role', 'dialog')
+        drawer.setAttribute('aria-label', 'My Cart')
+        drawer.style.cssText = 'position:fixed;top:0;right:0;bottom:0;width:88%;z-index:30;padding:16px;background:#fff'
+        drawer.innerHTML = '<h2>My Cart</h2><div><span>Fast&amp;Up Reload, 20 tablets</span> <span>&#8377;194</span> <button type="button" aria-label="Remove one">&minus;</button> <span>1</span> <button type="button" aria-label="Add one">+</button></div>'
+        document.body.append(drawer)
+      }, 300)
+      return globalThis.__ky.settle(call)
+    }, settleCall(undefined, before))
+    expect(SettleOutcome.parse(reply)).toMatchObject({ result: 'ok', stage: 'cart' })
+  })
+})
+
+test.describe('signals', () => {
+  test('__ky.signals gives the signals of the page, and challenge once the page becomes a challenge page', async ({ page }) => {
+    await open(page)
+    const signals = async (): Promise<Signals> => Signals.parse(await page.evaluate(() => globalThis.__ky.signals()))
+    expect(await signals()).toEqual({ cart_count: 1, price_inr: 194, out_of_stock: false })
+    await page.evaluate(() => (document.title = 'Just a moment...'))
+    expect(await signals()).toEqual({ cart_count: 1, price_inr: 194, out_of_stock: false, challenge: true })
   })
 })

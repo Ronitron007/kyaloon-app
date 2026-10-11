@@ -1,6 +1,7 @@
-import type { ActCall, ActOutcome, LocateCall, LocateOutcome, ObserveCall, ObserveParts, SettleCall, SettleOutcome } from './bridge'
+import type { ActCall, ActOutcome, LocateCall, LocateOutcome, ObserveCall, ObserveParts, SettleCall, SettleOutcome, Signals } from './bridge'
 import { act, locate } from './act'
 import { observe } from './reader/observe'
+import { readSignals } from './reader/signals'
 import { settle } from './settle'
 
 declare global {
@@ -10,7 +11,8 @@ declare global {
     act(call: ActCall): Promise<ActOutcome>
     locate(call: LocateCall): LocateOutcome
     settle(call: SettleCall): Promise<SettleOutcome>
+    signals(): Signals
   }
 }
 
-globalThis.__ky = { version: 1, observe, act, locate, settle }
+globalThis.__ky = { version: 1, observe, act, locate, settle, signals: readSignals }

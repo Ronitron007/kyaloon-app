@@ -27,6 +27,8 @@ import {
 
 export const BRIDGE_VERSION = 1
 
+export { Signals }
+
 const LABEL_UNITS = 120
 const TEXT_UNITS = 300
 const LANDMARK_UNITS = 40
