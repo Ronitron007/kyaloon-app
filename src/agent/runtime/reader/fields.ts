@@ -28,19 +28,26 @@ function labelRules(...entries: Array<readonly [FieldClass, readonly string[]]>)
   return entries.map(([field, patterns]) => [field, patterns.map((pattern) => new RegExp(pattern, 'i'))])
 }
 
+const PHONE_LABELS = [...CHROMIUM.PHONE, 'मोबाईल|फ़?ोन|फ़ोन']
+const CODE_WORD = '(?:(?<!(?:country|dial(?:l?ing)?|area|isd|std).?)code|otp|one.?time|कोड|ओटीपी)'
+const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms|whats.?app|भेज|${[...PHONE_LABELS, ...CHROMIUM.EMAIL_ADDRESS].join('|')})`
+
 const SECRET_LABELS = labelRules(
-  ['otp', [...CHROMIUM.ONE_TIME_CODE, 'one.?time.?(?:password|code|pin)|verification.?code|ओटीपी|सत्यापन.?कोड|वन.?टाइम']],
+  ['otp', [`${CODE_WORD}[\\s\\S]*${SENT_OR_CONTACT}|${SENT_OR_CONTACT}[\\s\\S]*${CODE_WORD}`]],
+  ['cvv', ['cvv|cvc|\\bcid\\b|card.?(?:verification|security)|security.?code|सीवीवी']],
+  ['otp', [...CHROMIUM.ONE_TIME_CODE, 'one.?time.?(?:password|code|pin)|pass.?code|verification.?code|ओटीपी|सत्यापन.?कोड|वन.?टाइम']],
   ['upi_pin', ['upi.?pin|यूपीआई.?पिन']],
   ['pan', ['\\bpan\\b|pan.?(?:card|number|no)\\b|permanent.?account|पैन']],
   ['aadhaar', ['aadh?aa?r|adhaar|आधार']],
   ['card', [...CHROMIUM.CREDIT_CARD_NUMBER, 'कार्ड.?(?:नंबर|संख्या)']],
-  ['cvv', [...CHROMIUM.CREDIT_CARD_VERIFICATION_CODE, 'सीवीवी']],
+  ['otp', ['verification']],
+  ['cvv', CHROMIUM.CREDIT_CARD_VERIFICATION_CODE],
   ['password', ['password|passwd|\\bpwd\\b|पासवर्ड']],
 )
 
 const OTHER_LABELS = labelRules(
   ['pincode', CHROMIUM.ZIP_CODE],
-  ['phone', [...CHROMIUM.PHONE, 'मोबाईल|फ़?ोन|फ़ोन']],
+  ['phone', PHONE_LABELS],
   ['email', CHROMIUM.EMAIL_ADDRESS],
   ['address_line2', ['line.?(?:2|two)\\b|address.?2|addr.?2']],
   ['address_line1', [...CHROMIUM.ADDRESS_LINE_1, ...CHROMIUM.IN_STREET_LOCATION, 'पता|मकान|फ्लैट|भवन|गली']],

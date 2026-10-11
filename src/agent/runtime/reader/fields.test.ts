@@ -66,4 +66,55 @@ describe('classifyField', () => {
   ])('%s gives %s', (_name, field, facts) => {
     expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
   })
+
+  it.each<[string, FieldClass, Partial<FieldFacts>]>([
+    ['a numeric field of 6 characters with the label Enter the 6 digit code sent to your phone', 'otp', { label: 'Enter the 6 digit code sent to your phone', inputmode: 'numeric', maxlength: 6 }],
+    ['the label Enter the 6 digit code sent to your phone', 'otp', { label: 'Enter the 6 digit code sent to your phone' }],
+    ['the label Code sent to your mobile number', 'otp', { label: 'Code sent to your mobile number' }],
+    ['the label Enter the code we sent to 98765 43210', 'otp', { label: 'Enter the code we sent to 98765 43210' }],
+    ['the label मोबाइल पर भेजा गया कोड', 'otp', { label: 'मोबाइल पर भेजा गया कोड' }],
+    ['a numeric field of 6 characters with the label Verification', 'otp', { label: 'Verification', inputmode: 'numeric', maxlength: 6 }],
+    ['the label Verification', 'otp', { label: 'Verification' }],
+    ['the label Card verification code', 'cvv', { label: 'Card verification code' }],
+    ['the label Enter the code sent to your email', 'otp', { label: 'Enter the code sent to your email' }],
+    ['the label Enter the passcode you received', 'otp', { label: 'Enter the passcode you received' }],
+    ['the label Enter the code shown on your phone', 'otp', { label: 'Enter the code shown on your phone' }],
+    ['the label Enter the code from the SMS', 'otp', { label: 'Enter the code from the SMS' }],
+    ['the label Enter the security code sent to your phone', 'otp', { label: 'Enter the security code sent to your phone' }],
+    ['the label One Time Passcode', 'otp', { label: 'One Time Passcode' }],
+    ['the label Enter the code we texted you', 'otp', { label: 'Enter the code we texted you' }],
+    ['the label WhatsApp code', 'otp', { label: 'WhatsApp code' }],
+    ['the name smsCode', 'otp', { name: 'smsCode' }],
+    ['the label Enter your mobile number to get a code', 'otp', { label: 'Enter your mobile number to get a code' }],
+    ['the label CVV verification', 'cvv', { label: 'CVV verification' }],
+    ['the label Card security', 'cvv', { label: 'Card security' }],
+  ])('a sent code or card context: %s gives %s', (_name, field, facts) => {
+    expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
+  })
+
+  it.each<[string, FieldClass, Partial<FieldFacts>]>([
+    ['the label Verification code', 'otp', { label: 'Verification code' }],
+    ['the label Enter verification code', 'otp', { label: 'Enter verification code' }],
+    ['the label Enter OTP', 'otp', { label: 'Enter OTP' }],
+    ['a numeric field of 6 characters with the label OTP', 'otp', { label: 'OTP', inputmode: 'numeric', maxlength: 6 }],
+    ['the label सत्यापन कोड', 'otp', { label: 'सत्यापन कोड' }],
+    ['the label Enter OTP sent to +91 98765 43210', 'otp', { label: 'Enter OTP sent to +91 98765 43210' }],
+    ['the label One-time password', 'otp', { label: 'One-time password' }],
+    ['the placeholder Enter 4 digit OTP sent to your phone', 'otp', { placeholder: 'Enter 4 digit OTP sent to your phone' }],
+    ['the name otp', 'otp', { name: 'otp' }],
+    ['the label CVV', 'cvv', { label: 'CVV' }],
+    ['the label CVV/CVC', 'cvv', { label: 'CVV/CVC' }],
+    ['the label Card verification value', 'cvv', { label: 'Card verification value' }],
+    ['the label Security code', 'cvv', { label: 'Security code' }],
+    ['the label Mobile number', 'phone', { label: 'Mobile number' }],
+    ['a numeric field of 10 characters with the label Enter mobile number', 'phone', { label: 'Enter mobile number', inputmode: 'numeric', maxlength: 10 }],
+    ['the label Search for products', 'search', { label: 'Search for products' }],
+    ['the label Apply coupon', 'coupon', { label: 'Apply coupon' }],
+    ['the label Flat / House no.', 'address_line1', { label: 'Flat / House no.' }],
+    ['a field of 6 characters with the label Pincode', 'pincode', { label: 'Pincode', maxlength: 6 }],
+    ['the label Mobile number with country code', 'phone', { label: 'Mobile number with country code' }],
+    ['the name phoneCountryCode', 'phone', { name: 'phoneCountryCode' }],
+  ])('a login or checkout label that keeps its class: %s gives %s', (_name, field, facts) => {
+    expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
+  })
 })

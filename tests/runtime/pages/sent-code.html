@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verify your number</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  header { height: 56px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid #ddd; font-weight: 700; }
+  form { padding: 16px 12px; }
+  h1 { font-size: 20px; margin-bottom: 12px; }
+  label { display: block; margin: 8px 0 4px; }
+  input { height: 40px; width: 160px; padding: 0 8px; letter-spacing: 4px; }
+  button { display: block; height: 44px; margin-top: 12px; padding: 0 24px; }
+</style>
+</head>
+<body>
+<header>Shop</header>
+
+<form>
+  <h1>Verify your number</h1>
+  <label for="code">Enter the 6 digit code sent to your phone</label>
+  <input id="code" inputmode="numeric" maxlength="6">
+  <button type="submit">Verify</button>
+</form>
+
+<script>
+  document.getElementById('code').value = '482916'
+  document.forms[0].addEventListener('submit', (event) => event.preventDefault())
+</script>
+</body>
+</html>

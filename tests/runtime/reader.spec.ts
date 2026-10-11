@@ -72,6 +72,15 @@ test.describe('login-otp.html', () => {
   })
 })
 
+test.describe('sent-code.html', () => {
+  test('the label Enter the 6 digit code sent to your phone gives otp and {{secret}}, and the code that the page fills shows nowhere', async ({ page }) => {
+    await open(page, 'sent-code.html')
+    const parts = await observe(page)
+    expect(fields(parts)).toEqual([{ name: 'Enter the 6 digit code sent to your phone', attrs: { value: '{{secret}}', field: 'otp' } }])
+    expect(JSON.stringify(parts)).not.toContain('482916')
+  })
+})
+
 test.describe('cart-drawer.html', () => {
   test('stage cart and cart_count 2', async ({ page }) => {
     await open(page, 'cart-drawer.html')

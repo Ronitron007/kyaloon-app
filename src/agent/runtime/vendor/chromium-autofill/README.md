@@ -48,6 +48,8 @@ The file gives patterns for each field type and each language. `patterns.ts` kee
 Chromium parses a full form in sequence and uses the field order as context. The runtime looks at one field at a time. Thus `fields.ts` sets its own order of the classes, and it adds rules of its own:
 
 - `autocomplete` tokens, input types and groups of one-character boxes come before the label patterns.
+- The first label rule finds a code that someone sent: a code word (code, OTP, one-time, कोड, ओटीपी) and, in the same text, a sent word (sent, send, received, texted, SMS, WhatsApp, भेज) or a phone or email word. This rule gives `otp`, so the label "Enter the code sent to your phone" does not give `phone`. A country, dial, area, ISD or STD code is not a code word.
+- The next rule gives `cvv` for card context only: CVV, CVC, CID, card verification, card security or security code. Chromium takes the word "verification" alone as a CVV, because Chromium knows that the form is a card form. The runtime looks at one field, so the word "verification" alone gives `otp`.
 - Rules for the UPI PIN, the PAN and the Aadhaar number.
 - Hindi labels for the one-time code, the card number, the CVV, the UPI PIN, the phone and the address.
 
