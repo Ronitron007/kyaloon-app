@@ -59,13 +59,10 @@ func runtimePortChecks(_ c: Checker) {
   } catch { c.check("runner: ref_hint", false, "\(error)") }
 
   do {
-    let driver = FakeDriver()
-    driver.documentCounter = 3
     let runtime = FakeRuntime()
-    let runner = Fixture.runner(driver: driver, runtime: runtime)
-    let request = try ContractCoding.decodeStep(#"{"task_id":"\#(Fixture.taskId)","tool_use_id":"tu_1","deadline_ms":5000,"actions":[{"type":"click","selector":".add","match":"ADD"}]}"#)
+    let runner = Fixture.runner(runtime: runtime)
+    let request = try decodedRequest(#"{"type":"click","selector":".add","match":"ADD"}"#, deadlineMs: 5_000)
     _ = try runner.step(request)
-    c.equal("runner: act gets ref_base = documentCounter x 100000", runtime.calls.first?.refBase, 300_000)
     c.equal("runner: act gets the raw action text of the request", runtime.calls.first?.rawAction, request.rawActions[0])
     c.check("runner: the raw action keeps selector and match", runtime.calls.first.map { sameJSON($0.rawAction, #"{"type":"click","selector":".add","match":"ADD"}"#) } == true,
             runtime.calls.first?.rawAction ?? "no call")

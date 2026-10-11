@@ -4,9 +4,6 @@ import XCTest
 import AgentBrowserLogic
 @testable import AgentBrowserWebKit
 
-/// Runs on an iOS simulator through xcodebuild. The driver blocks its caller, so each test
-/// calls it from a background queue and waits with an expectation. The wait keeps the
-/// main run loop free for WebKit.
 final class AgentBrowserWebKitTests: XCTestCase {
   func testPageFactsComeFromTheActiveTab() {
     let driver = WebKitPageDriver(dataStoreId: UUID())

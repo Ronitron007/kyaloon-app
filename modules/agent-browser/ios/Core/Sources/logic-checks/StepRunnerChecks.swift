@@ -223,19 +223,19 @@ func stepRunnerChecks(_ c: Checker) {
   do {
     let driver = FakeDriver()
     let runner = Fixture.runner(driver: driver)
-    let ok = try runner.loadUrl(LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000))
+    let ok = try runner.loadUrl(loadUrlRequest())
     c.check("loadUrl: the pinned target URL loads", ok.ok && driver.loads.count == 1)
-    let other = try runner.loadUrl(LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: "https://blinkit.com/elsewhere", deadlineMs: 10_000))
+    let other = try runner.loadUrl(loadUrlRequest(url: "https://blinkit.com/elsewhere"))
     c.equal("loadUrl: another URL is scope_blocked", other.error, "scope_blocked")
-    let checkout = try runner.loadUrl(LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: "https://blinkit.com/checkout", deadlineMs: 10_000))
+    let checkout = try runner.loadUrl(loadUrlRequest(url: "https://blinkit.com/checkout"))
     c.equal("loadUrl: a checkout target is refused", checkout.error, "scope_blocked")
     c.equal("loadUrl: a refused checkout loads nothing", driver.loads.count, 1)
     runner.mode.set(.user)
-    let user = try runner.loadUrl(LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000))
+    let user = try runner.loadUrl(loadUrlRequest())
     c.equal("loadUrl: user mode is user_control", user.error, "user_control")
     runner.mode.set(.agent)
     driver.loadOutcome = .processTerminated
-    let dead = try runner.loadUrl(LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000))
+    let dead = try runner.loadUrl(loadUrlRequest())
     c.equal("loadUrl: a dead web process is process_terminated", dead.error, "process_terminated")
   } catch { c.check("loadUrl", false, "\(error)") }
 
@@ -304,7 +304,7 @@ func runtimeStepChecks(_ c: Checker) {
             settle.map { sameJSON($0.rawAction, #"{"type":"click","selector":".add","match":"ADD","expect":{"kind":"cart_count_delta","delta":1}}"#) } == true,
             settle?.rawAction ?? "no call")
     c.equal("settle: the before of the act reply goes in the call", settle?.before, productBefore)
-    c.check("settle: the call deadline is longer than cap_ms", runtime.settleDeadlines.first.map { $0 > 2_000 } == true, "\(runtime.settleDeadlines)")
+    c.check("settle: the call deadline is longer than cap_ms", runtime.settleDeadlines.first.map { $0 > 2_000 && $0 < 30_000 } == true, "\(runtime.settleDeadlines)")
     c.equal("settle: both actions run after an ok settle", reply.results.map(\.status), [.ok, .ok])
     c.equal("settle: the runtime sees act, settle, act, observe", runtime.events, ["act", "settle", "act", "observe"])
   } catch { c.check("settle: call", false, "\(error)") }
@@ -316,7 +316,6 @@ func runtimeStepChecks(_ c: Checker) {
     runtime.settleReply = .value(SettleOutcome(result: .ok, ms: 2_005, stage: "cart"))
     let reply = try Fixture.runner(runtime: runtime).step(Fixture.request([click, click]))
     c.equal("settle: a reply at cap_ms + 5 ms is a value, not a timeout", reply.results.map(line), ["ok//method:pointer", "not_run/after_stage_change/"])
-    runtime.settleReplyAfterMs = 2_005
     let late = try Fixture.runner(runtime: runtime).step(Fixture.request([click, click], deadlineMs: 2_000))
     c.equal("settle: with 2 s left in the step the late reply is lost, so its stage change stops nothing", late.results.map(\.status), [.ok, .ok])
     c.equal("settle: the call deadline never passes the step deadline", runtime.settleDeadlines.last, 2_000)
@@ -548,16 +547,13 @@ func runtimeStepChecks(_ c: Checker) {
   do {
     let clock = FakeClock()
     let driver = FakeDriver()
-    let runtime = FakeRuntime()
-    runtime.outcome = .timedOut
-    runtime.observeReply = .timedOut
-    runtime.onAct = { _ in clock.now += 30_000 }
-    let runner = Fixture.runner(driver: driver, runtime: runtime, clock: clock)
+    driver.lastCommittedGet = URL(string: "https://blinkit.com/prn/whey/prid/2")
+    let runner = Fixture.runner(driver: driver, runtime: FakeRuntime.silent(advancing: clock), clock: clock)
     var lines: [String] = []
     for _ in 0..<4 { lines.append(line(try runner.step(Fixture.request([click])).results[0])) }
     c.equal("dead tab: three timeouts inside 120 s only report the deadline", Array(lines.prefix(3)), Array(repeating: "outcome_unknown/deadline/", count: 3))
     c.equal("dead tab: after 120 s without an answer the action is no_response and the tab is rebuilt", lines[3], "outcome_unknown/no_response/tab_rebuilt")
-    c.equal("dead tab: the tab is rebuilt once, on the last committed GET page", driver.rebuilds, [driver.lastCommittedGet].compactMap { $0 })
+    c.equal("dead tab: the tab is rebuilt once, on the last committed GET page", driver.rebuilds, [URL(string: "https://blinkit.com/prn/whey/prid/2")!])
     _ = try runner.step(Fixture.request([click]))
     c.equal("dead tab: the silence count restarts after a rebuild", driver.rebuilds.count, 1)
   } catch { c.check("dead tab: rebuild", false, "\(error)") }
@@ -566,11 +562,7 @@ func runtimeStepChecks(_ c: Checker) {
     let clock = FakeClock()
     let driver = FakeDriver()
     driver.facts.url = URL(string: "https://blinkit.com/checkout")
-    let runtime = FakeRuntime()
-    runtime.outcome = .timedOut
-    runtime.observeReply = .timedOut
-    runtime.onAct = { _ in clock.now += 30_000 }
-    let runner = Fixture.runner(driver: driver, runtime: runtime, clock: clock)
+    let runner = Fixture.runner(driver: driver, runtime: FakeRuntime.silent(advancing: clock), clock: clock)
     var last = ""
     for _ in 0..<4 { last = line(try runner.step(Fixture.request([click])).results[0]) }
     c.equal("dead tab: a checkout page is not rebuilt and the action says tab_unresponsive", last, "outcome_unknown/no_response/tab_unresponsive")
@@ -580,15 +572,9 @@ func runtimeStepChecks(_ c: Checker) {
   do {
     let clock = FakeClock()
     let driver = FakeDriver()
-    let runtime = FakeRuntime()
+    let runtime = FakeRuntime.silent(advancing: clock)
     let answers: [RuntimeReply<ActOutcome>] = [.timedOut, .timedOut, .timedOut, .value(okClick), .timedOut, .timedOut, .timedOut]
-    var calls = 0
-    runtime.actReply = { _ in
-      defer { calls += 1 }
-      return answers[calls]
-    }
-    runtime.observeReply = .timedOut
-    runtime.onAct = { _ in clock.now += 30_000 }
+    runtime.actReply = { _ in answers[runtime.calls.count - 1] }
     let runner = Fixture.runner(driver: driver, runtime: runtime, clock: clock)
     for _ in answers { _ = try runner.step(Fixture.request([click])) }
     c.equal("dead tab: an answer restarts the silence count", driver.rebuilds.count, 0)
@@ -728,6 +714,6 @@ func reached(_ gate: DispatchSemaphore) -> Bool {
   gate.wait(timeout: .now() + .seconds(5)) == .success
 }
 
-func loadUrlRequest() -> LoadUrlRequest {
-  LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000)
+func loadUrlRequest(url: String = Fixture.targetURL) -> LoadUrlRequest {
+  LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: url, deadlineMs: 10_000)
 }

@@ -3,7 +3,11 @@ import WebKit
 import XCTest
 @testable import AgentBrowserWebKit
 
+let signalsStub = "globalThis.__ky = { version: 1, signals() { return {}; } };"
+
 extension XCTestCase {
+  /// The driver blocks its caller, so each test calls it from a background queue and waits
+  /// with an expectation. The wait keeps the main run loop free for WebKit.
   func background<T>(_ body: @escaping () -> T) -> T {
     let done = expectation(description: "background call")
     var value: T?
@@ -23,7 +27,6 @@ extension XCTestCase {
     waitUntil("html loaded at \(base)", timeout: 15) { !webView.isLoading && webView.url?.absoluteString == base }
   }
 
-  /// Moves the page to `path` with `history.pushState`, as a single-page site does, and waits for the URL.
   func pushState(_ driver: WebKitPageDriver, _ path: String) {
     let webView = driver.activeWebView
     webView.evaluateJavaScript("history.pushState({}, '', '\(path)'); location.pathname") { _, _ in }

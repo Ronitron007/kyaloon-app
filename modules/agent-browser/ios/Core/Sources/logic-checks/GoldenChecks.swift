@@ -98,12 +98,7 @@ func goldenCases() -> [(file: String, json: String)] {
 
   do {
     let clock = FakeClock()
-    let driver = FakeDriver()
-    let runtime = FakeRuntime()
-    runtime.outcome = .timedOut
-    runtime.observeReply = .timedOut
-    runtime.onAct = { _ in clock.now += 30_000 }
-    let deadRunner = Fixture.runner(driver: driver, runtime: runtime, clock: clock)
+    let deadRunner = Fixture.runner(runtime: FakeRuntime.silent(advancing: clock), clock: clock)
     let request = Fixture.request([click])
     var reply = try! deadRunner.step(request)
     for _ in 0..<3 { reply = try! deadRunner.step(request) }
@@ -114,7 +109,7 @@ func goldenCases() -> [(file: String, json: String)] {
   cases.append(("registry/action-registry.json", ContractCoding.encode(ActionRegistry.rows)))
 
   let runner = Fixture.runner()
-  let load = try! runner.loadUrl(LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000))
+  let load = try! runner.loadUrl(loadUrlRequest())
   cases.append(("LoadUrlReply.ok.json", ContractCoding.encode(load)))
   cases.append(("ConfigureTaskReply.ok.json", ContractCoding.encode(runner.configure(Fixture.context()))))
   cases.append(("CancelReply.not-running.json", ContractCoding.encode(runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")))))

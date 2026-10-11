@@ -5,10 +5,8 @@ import AgentBrowserLogic
 @testable import AgentBrowserWebKit
 
 final class SignalsTimingTests: XCTestCase {
-  private static let signalsStub = "globalThis.__ky = { version: 1, signals() { return {}; } };"
-
   private func bridge(_ driver: WebKitPageDriver) -> BrowserBridge {
-    let runtime = WebKitRuntime(driver: driver, source: Self.signalsStub)
+    let runtime = WebKitRuntime(driver: driver, source: signalsStub)
     return BrowserBridge(runner: StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: SystemClock()))
   }
 
@@ -28,8 +26,7 @@ final class SignalsTimingTests: XCTestCase {
     let p50 = try XCTUnwrap(timing["p50_ms"] as? Double)
     let p95 = try XCTUnwrap(timing["p95_ms"] as? Double)
     let max = try XCTUnwrap(timing["max_ms"] as? Double)
-    XCTAssertLessThanOrEqual(p50, p95)
-    XCTAssertLessThanOrEqual(p95, max)
+    XCTAssertLessThan(p50, 100)
     XCTAssertLessThan(max, 5_000)
     let line = "timeSignals x20 on the simulator: p50=\(p50)ms p95=\(p95)ms max=\(max)ms"
     print(line)

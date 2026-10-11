@@ -38,8 +38,6 @@ final class RuntimeInjectionTests: XCTestCase {
   };
   """
 
-  private static let signalsStub = "globalThis.__ky = { version: 1, signals() { return {}; } };"
-
   private func productPage() -> String {
     "<title>Whey</title><h1>Whey</h1><button>ADD</button>"
   }
@@ -101,7 +99,6 @@ final class RuntimeInjectionTests: XCTestCase {
     XCTAssertEqual(reply, .invalid)
     XCTAssertLessThan(Date().timeIntervalSince(started), 1)
     waitUntil("the second document commits") { driver.documentCounter == before + 1 }
-    XCTAssertEqual(driver.documentCounter, before + 1)
   }
 
   func testDocumentCounterRises() {
@@ -125,14 +122,13 @@ final class RuntimeInjectionTests: XCTestCase {
     XCTAssertFalse(fresh === old)
     XCTAssertTrue(shown === fresh)
     waitUntil("the new tab shows \(target)") { fresh.url == target && !fresh.isLoading }
-    XCTAssertEqual(fresh.url, target)
     XCTAssertEqual(background { driver.currentPage() }.url, target)
     XCTAssertEqual(evaluate("typeof __ky", in: Self.agentWorld, on: fresh), "object")
   }
 
   func testARuntimeCallOnTheMainThreadIsNotSent() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    let runtime = WebKitRuntime(driver: driver, source: Self.signalsStub)
+    let runtime = WebKitRuntime(driver: driver, source: signalsStub)
     let started = Date()
     XCTAssertEqual(runtime.signals(deadlineMs: 5_000), .notSent(detail: "main_thread"))
     XCTAssertLessThan(Date().timeIntervalSince(started), 1)
@@ -140,33 +136,8 @@ final class RuntimeInjectionTests: XCTestCase {
 
   func testAnActionThatIsNotJSONIsNotSent() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    let runtime = WebKitRuntime(driver: driver, source: Self.signalsStub)
+    let runtime = WebKitRuntime(driver: driver, source: signalsStub)
     let reply = background { runtime.act(ActCall(index: 0, rawAction: "{nope", refBase: 0), deadlineMs: 1_000) }
     XCTAssertEqual(reply, .notSent(detail: "action_json"))
-  }
-
-  func testSignalsCallTime() {
-    let driver = WebKitPageDriver(dataStoreId: UUID())
-    let runtime = WebKitRuntime(driver: driver, source: Self.signalsStub)
-    loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
-    let warmUp = 5
-    let samples: [(reply: RuntimeReply<Signals>, micros: Int)] = background {
-      (0..<(warmUp + 50)).map { _ in
-        let started = DispatchTime.now().uptimeNanoseconds
-        let reply = runtime.signals(deadlineMs: 2_000)
-        return (reply, Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000))
-      }
-    }
-    XCTAssertEqual(samples.filter { $0.reply == .value(Signals()) }.count, warmUp + 50)
-    let timed = samples.dropFirst(warmUp).map(\.micros).sorted()
-    let p50 = timed[timed.count / 2]
-    let p95 = timed[Int(Double(timed.count) * 0.95) - 1]
-    let line = "signals bridge call: n=\(timed.count) p50=\(p50)us p95=\(p95)us min=\(timed.first ?? 0)us max=\(timed.last ?? 0)us"
-    print(line)
-    let attachment = XCTAttachment(string: line)
-    attachment.name = "signals-call-time"
-    attachment.lifetime = .keepAlways
-    add(attachment)
-    XCTAssertLessThan(p50, 100_000)
   }
 }

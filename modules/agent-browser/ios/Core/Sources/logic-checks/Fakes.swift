@@ -25,8 +25,6 @@ final class FakeDriver: PageDriver {
   var documentCounter = 3
   var loadOutcome: LoadOutcome = .finished
   var backOutcome: LoadOutcome = .finished
-  var forwardOutcome: LoadOutcome = .finished
-  var reloadOutcome: LoadOutcome = .finished
   var back: URL? = URL(string: "https://blinkit.com/")
   var forward: URL?
   var lastCommittedGet: URL? = URL(string: "https://blinkit.com/prn/whey/prid/1")
@@ -70,12 +68,12 @@ final class FakeDriver: PageDriver {
 
   func goForward(deadlineMs: Int) -> LoadOutcome {
     forwards.append(deadlineMs)
-    return forwardOutcome
+    return .finished
   }
 
   func reload(deadlineMs: Int) -> LoadOutcome {
     reloads.append(deadlineMs)
-    return reloadOutcome
+    return .finished
   }
 
   func switchTab(to index: Int) -> Bool {
@@ -112,6 +110,14 @@ final class FakeRuntime: PageRuntime {
   private(set) var observeCalls: [ObserveCall] = []
   private(set) var observeDeadlines: [Int] = []
   private(set) var events: [String] = []
+
+  static func silent(advancing clock: FakeClock) -> FakeRuntime {
+    let runtime = FakeRuntime()
+    runtime.outcome = .timedOut
+    runtime.observeReply = .timedOut
+    runtime.onAct = { _ in clock.now += 30_000 }
+    return runtime
+  }
 
   var acted: [ActionPayload] { calls.map { try! ContractCoding.decode(ActionPayload.self, from: $0.rawAction) } }
 
@@ -170,10 +176,9 @@ extension Fixture {
     driver: FakeDriver = FakeDriver(),
     runtime: PageRuntime = FakeRuntime(),
     clock: FakeClock = FakeClock(),
-    activity: AppActivity = AppActivity(),
     onHighlight: ((PageRect) -> Void)? = nil
   ) -> StepRunner {
-    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, settings: .standard, activity: activity, onHighlight: onHighlight)
+    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, onHighlight: onHighlight)
     _ = runner.configure(context())
     return runner
   }

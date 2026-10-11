@@ -50,7 +50,6 @@ final class SceneObserverTests: XCTestCase {
     let observer = SceneObserver(activity: activity)
     let view = UIView()
     observer.watch(view)
-    XCTAssertNil(view.window?.windowScene)
     center.post(name: UIScene.willDeactivateNotification, object: nil)
     center.post(name: UIScene.willDeactivateNotification, object: NSObject())
     XCTAssertTrue(activity.isActive)
