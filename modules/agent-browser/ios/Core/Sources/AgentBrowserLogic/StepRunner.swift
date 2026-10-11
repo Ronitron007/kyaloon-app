@@ -33,6 +33,7 @@ public final class StepRunner {
     case step(toolUseId: String)
     case load
     case observe
+    case timing
   }
 
   private struct Stop {
@@ -176,6 +177,28 @@ public final class StepRunner {
     let snapshot = page(reads: run.reads, deadlineMs: min(settings.readCallMs, run.observeEnd - observeStart), reserveBytes: reserve)
     let timings = StepTimings(actMs: run.actMs, settleMs: run.settleMs, observeMs: clock.nowMs() - observeStart, bridgeMs: nil)
     return StepReply(results: run.results, page: snapshot, timings: timings, takeoverMs: nil, screenshotId: nil)
+  }
+
+  public func timeSignals(_ request: SignalsTimingRequest) throws -> SignalsTiming {
+    guard (1...10_000).contains(request.count) else { throw BrowserError.invalidCall }
+    try locked {
+      guard occupant == nil else { throw BrowserError.busy }
+      occupant = .timing
+    }
+    defer { end() }
+    var sampleMs: [Double] = []
+    var notValues = 0
+    for _ in 0..<request.count {
+      let started = DispatchTime.now().uptimeNanoseconds
+      let reply = runtime.signals(deadlineMs: settings.readCallMs)
+      let micros = (DispatchTime.now().uptimeNanoseconds - started) / 1_000
+      if case .value = reply {
+        sampleMs.append(Double(micros) / 1_000)
+      } else {
+        notValues += 1
+      }
+    }
+    return SignalsTiming.summarize(count: request.count, notValues: notValues, sampleMs: sampleMs)
   }
 
   // MARK: Actions

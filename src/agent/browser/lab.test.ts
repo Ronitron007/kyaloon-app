@@ -5,6 +5,7 @@ import { DATA_STORE_KEY, loadDataStoreId, type KeyStore } from './dataStore'
 import {
   buildLabContext,
   buildLabStep,
+  describeNativeTiming,
   describeTiming,
   isRuntimeSnapshot,
   labActionForm,
@@ -14,6 +15,7 @@ import {
   prettyJson,
   recordReplies,
   timeCalls,
+  timeNativeSignals,
 } from './lab'
 
 const executorId = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
@@ -258,6 +260,50 @@ describe('lab timing (S1)', () => {
     const line = describeTiming('observe x3', { samples: [], excluded: 3 })
     expect(line).toContain('measured 0, excluded 3')
     expect(line).not.toContain('p50')
+  })
+})
+
+describe('native signals timing (S1, measured inside Swift)', () => {
+  const summary = '{"ok":true,"value":{"count":500,"max_ms":9.8,"not_values":3,"p50_ms":1.2,"p95_ms":3.4}}'
+
+  async function codeOf(promise: Promise<unknown>): Promise<string> {
+    return promise.then(
+      () => 'resolved',
+      (error: unknown) => (error instanceof AgentBrowserError ? error.code : 'other'),
+    )
+  }
+
+  it('sends the count and reads the Swift summary', async () => {
+    const sent: string[] = []
+    const native = {
+      timeSignals: async (json: string) => {
+        sent.push(json)
+        return summary
+      },
+    }
+    expect(await timeNativeSignals(native, 500)).toEqual({ count: 500, not_values: 3, p50_ms: 1.2, p95_ms: 3.4, max_ms: 9.8 })
+    expect(sent).toEqual(['{"count":500}'])
+  })
+
+  it('keeps a summary with no percentiles when no call returned a value', async () => {
+    const native = { timeSignals: async () => '{"ok":true,"value":{"count":3,"not_values":3}}' }
+    expect(await timeNativeSignals(native, 3)).toEqual({ count: 3, not_values: 3 })
+  })
+
+  it('maps a native error envelope to its code', async () => {
+    expect(await codeOf(timeNativeSignals({ timeSignals: async () => '{"ok":false,"error":"busy"}' }, 500))).toBe('busy')
+  })
+
+  it('refuses a summary that is not the Swift shape', async () => {
+    expect(await codeOf(timeNativeSignals({ timeSignals: async () => '{"ok":true,"value":{"count":"many","not_values":0}}' }, 500))).toBe('invalid_reply')
+    expect(await codeOf(timeNativeSignals({ timeSignals: async () => 'native crash' }, 500))).toBe('invalid_reply')
+  })
+
+  it('describes the Swift summary on one line', () => {
+    expect(describeNativeTiming('signals x500', { count: 500, not_values: 3, p50_ms: 1.2, p95_ms: 3.4, max_ms: 9.8 })).toBe(
+      'signals x500: calls 500, not values 3, p50 1.2 ms, p95 3.4 ms, max 9.8 ms',
+    )
+    expect(describeNativeTiming('signals x3', { count: 3, not_values: 3 })).toBe('signals x3: calls 3, not values 3')
   })
 })
 

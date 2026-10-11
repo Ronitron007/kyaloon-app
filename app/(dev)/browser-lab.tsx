@@ -12,6 +12,7 @@ import { loadDataStoreId } from '../../src/agent/browser/dataStore'
 import {
   buildLabContext,
   buildLabStep,
+  describeNativeTiming,
   describeTiming,
   isRuntimeSnapshot,
   labActionForm,
@@ -21,6 +22,7 @@ import {
   prettyJson,
   recordReplies,
   timeCalls,
+  timeNativeSignals,
   type LabField,
   type LabIds,
   type LabStep,
@@ -177,6 +179,15 @@ export default function BrowserLab() {
             }
           >
             <Button.Label>{`Time getMode x${NATIVE_CALL_RUNS}`}</Button.Label>
+          </Button>
+          <Button
+            onPress={() =>
+              void run('timeSignals', async () => [
+                describeNativeTiming(`signals x${NATIVE_CALL_RUNS} inside Swift`, await timeNativeSignals(AgentBrowserModule, NATIVE_CALL_RUNS)),
+              ])
+            }
+          >
+            <Button.Label>{`Time signals x${NATIVE_CALL_RUNS}`}</Button.Label>
           </Button>
         </View>
         <Text selectable style={{ fontFamily: 'Menlo', fontSize: 11, marginTop: 8 }}>{output}</Text>

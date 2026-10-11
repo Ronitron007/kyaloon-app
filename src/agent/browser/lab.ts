@@ -4,7 +4,7 @@
 import { z } from 'zod/v4'
 import { CONTRACT_MAJOR, CONTRACT_NAME, NativeAction, OBSERVATION_MAX_UNITS, parseContract } from '../agent-contracts'
 import type { ActionType, NativeTaskContext, ObserveRequest, PageSnapshot, StepRequest } from '../agent-contracts'
-import type { AgentBrowserNative } from './agentBrowser'
+import { AgentBrowserError, readEnvelope, type AgentBrowserNative } from './agentBrowser'
 
 /** A well-formed hash. The native layer does not check it in phase A. */
 export const LAB_CONTRACT_HASH = `sha256:${'0'.repeat(64)}`
@@ -228,4 +228,29 @@ export function describeTiming(label: string, run: TimingRun): string {
 
 function ms(value: number): string {
   return `${value.toFixed(1)} ms`
+}
+
+export interface SignalsTimingNative {
+  timeSignals(json: string): Promise<string>
+}
+
+const SignalsTiming = z.object({
+  count: z.number().int().nonnegative(),
+  not_values: z.number().int().nonnegative(),
+  p50_ms: z.number().nonnegative().optional(),
+  p95_ms: z.number().nonnegative().optional(),
+  max_ms: z.number().nonnegative().optional(),
+})
+export type SignalsTiming = z.infer<typeof SignalsTiming>
+
+export async function timeNativeSignals(native: SignalsTimingNative, count: number): Promise<SignalsTiming> {
+  const parsed = SignalsTiming.safeParse(readEnvelope(await native.timeSignals(JSON.stringify({ count }))))
+  if (!parsed.success) throw new AgentBrowserError('invalid_reply')
+  return parsed.data
+}
+
+export function describeNativeTiming(label: string, timing: SignalsTiming): string {
+  const head = `${label}: calls ${timing.count}, not values ${timing.not_values}`
+  if (timing.p50_ms === undefined || timing.p95_ms === undefined || timing.max_ms === undefined) return head
+  return `${head}, p50 ${ms(timing.p50_ms)}, p95 ${ms(timing.p95_ms)}, max ${ms(timing.max_ms)}`
 }

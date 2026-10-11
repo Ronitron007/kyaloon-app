@@ -37,6 +37,10 @@ public final class BrowserBridge {
     envelope { runner.mode.mode.rawValue }
   }
 
+  public func timeSignals(_ json: String) -> String {
+    envelope { try runner.timeSignals(try ContractCoding.decode(SignalsTimingRequest.self, from: json)) }
+  }
+
   public static func error(_ code: BrowserError) -> String {
     ContractCoding.encode(ErrorEnvelope(ok: false, error: code.rawValue))
   }
