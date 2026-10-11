@@ -28,6 +28,10 @@ function texts(items: readonly ObservationItemPart[]): string[] {
   return items.map((item) => (item.kind === 'element' ? item.name : item.text))
 }
 
+function summary(items: readonly ObservationItemPart[]): string[] {
+  return items.map((item) => (item.kind === 'element' ? `${item.role} ${item.name}` : `${item.kind} ${item.text}`))
+}
+
 function named(items: readonly ObservationItemPart[], name: string): ElementItem | undefined {
   return elements(items).find((item) => item.name === name)
 }
@@ -45,21 +49,21 @@ function addButton(page: Page, name: string, place: 'after-h1' | 'top'): Promise
   )
 }
 
-async function countMutationsDuringObserves(page: Page): Promise<{ during: number; control: number }> {
+async function countMutationsDuringObserves(page: Page): Promise<{ results: unknown[]; during: number; control: number }> {
   return page.evaluate(async (input) => {
     let count = 0
     const observer = new MutationObserver((records) => {
       count += records.length
     })
     observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
-    for (let index = 0; index < 3; index += 1) globalThis.__ky?.observe(input)
+    const results = [0, 1, 2].map(() => globalThis.__ky?.observe(input))
     await new Promise((resolve) => setTimeout(resolve, 50))
     const during = count + observer.takeRecords().length
     document.body.dataset.control = 'on'
     await new Promise((resolve) => setTimeout(resolve, 50))
     const control = count + observer.takeRecords().length - during
     observer.disconnect()
-    return { during, control }
+    return { results, during, control }
   }, call)
 }
 
@@ -136,12 +140,14 @@ test.describe('observe', () => {
 
   test('three observes make no change to the page DOM', async ({ page }) => {
     await openFixture(page, 'product')
-    const { during, control } = await countMutationsDuringObserves(page)
+    const { results, during, control } = await countMutationsDuringObserves(page)
+    expect(results).toHaveLength(3)
+    for (const result of results) expect(contentItems(ObserveParts.parse(result)).length).toBeGreaterThan(5)
     expect(during).toBe(0)
     expect(control).toBe(1)
   })
 
-  test('layer kinds follow the place and the size of the layer, and a dialog node is no item', async ({ page }) => {
+  test('layer kinds follow the place and the size of the layer, and no layer root is an item', async ({ page }) => {
     await openFixture(page, 'layers', '#kinds')
     const parts = await observePage(page, call)
     const kinds = Object.fromEntries(parts.blocking.map((layer) => [layer.label, layer.kind]))
@@ -150,11 +156,28 @@ test.describe('observe', () => {
     const sheet = parts.blocking.find((layer) => layer.label === 'Your cart')
     expect(sheet?.covers).toBeGreaterThanOrEqual(39)
     expect(sheet?.covers).toBeLessThanOrEqual(41)
-    expect(named(sheet?.items ?? [], 'Checkout')).toBeDefined()
     expect(named(contentItems(parts), 'Checkout')).toBeUndefined()
     expect(texts(contentItems(parts))).toContain('Page content behind the layers.')
-    const strip = parts.blocking.find((layer) => layer.label === 'Offer strip')
-    expect(texts(strip?.items ?? [])).toEqual(['Free delivery today', 'Close offer'])
+    expect(Object.fromEntries(parts.blocking.map((layer) => [layer.label, summary(layer.items)]))).toEqual({
+      'Pick a size': ['button 500 g', 'button 1 kg'],
+      'Your cart': ['heading Your cart', 'button Checkout'],
+      'Offer strip': ['text Free delivery today', 'button Close offer'],
+    })
+  })
+
+  test('a text-only dialog strip at the bottom under 20 % is a banner, and its text is a text item, not an element', async ({ page }) => {
+    await openFixture(page, 'layers', '#bottom-strip')
+    const parts = await observePage(page, call)
+    expect(parts.blocking.map((layer) => [layer.label, layer.kind])).toEqual([['Cookie note', 'banner']])
+    expect(parts.blocking[0]?.covers).toBeLessThan(20)
+    expect(parts.blocking[0]?.items).toEqual([{ kind: 'text', text: 'We use cookies to keep you signed in.' }])
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.bottom-strip') ?? document.body).cursor)).toBe('pointer')
+  })
+
+  test('a Hindi app-download phrase and a Hindi continue-on-web phrase each make an app_wall', async ({ page }) => {
+    await openFixture(page, 'layers', '#hindi')
+    const parts = await observePage(page, call)
+    expect(Object.fromEntries(parts.blocking.map((layer) => [layer.label, layer.kind]))).toEqual({ 'ब्लिंकिट ऐप': 'app_wall', 'ब्राउज़र': 'app_wall' })
   })
 
   test('blocking keeps at most 8 layers', async ({ page }) => {
@@ -177,7 +200,7 @@ test.describe('observe', () => {
     const parts = await observePage(page, call)
     expect(parts.blocking.map((layer) => layer.label)).toEqual(['Coupon box', 'Cart sheet'])
     expect(texts(parts.blocking[1]?.items ?? [])).toEqual(['Sheet top button'])
-    expect(await page.evaluate(() => document.querySelector('.sheet-low')?.getBoundingClientRect().top ?? 0)).toBeLessThan(664)
+    expect(await page.evaluate(() => (document.querySelector('.sheet-low')?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY) < window.innerHeight)).toBe(true)
   })
 
   test('a page root that a scroll lock pins is no layer, and the backdrop hides its items', async ({ page }) => {
@@ -196,7 +219,7 @@ test.describe('observe', () => {
       await openFixture(page, 'layers', hash)
       const parts = await observePage(page, call)
       expect(parts.blocking.map((layer) => [layer.label, layer.covers])).toEqual([['Full page dialog', 100]])
-      expect(named(parts.blocking[0]?.items ?? [], 'Inside the full page dialog')).toBeDefined()
+      expect(summary(elements(parts.blocking[0]?.items ?? []))).toEqual(['button Inside the full page dialog'])
       expect(contentItems(parts)).toEqual([])
     })
   }
@@ -244,7 +267,8 @@ test.describe('observe', () => {
     )
     expect(headingsBelow.length).toBeGreaterThan(5)
     expect(top.offscreen?.landmarks_below).toEqual(headingsBelow.slice(0, 5))
-    expect(top.view).toMatchObject({ screen: 1, width: 390, height: 664, scrolled: 0 })
+    const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    expect(top.view).toMatchObject({ screen: 1, ...viewport, scrolled: 0 })
     expect(top.view?.screens).toBeGreaterThan(3)
 
     await page.evaluate(() => window.scrollTo(0, window.innerHeight))
@@ -253,6 +277,25 @@ test.describe('observe', () => {
     expect(next.view?.scrolled).toBeGreaterThan(0)
     expect(next.offscreen?.above).toBeGreaterThan(0)
     expect(elements(contentItems(next)).filter((item) => item.fresh)).toEqual([])
+  })
+
+  test('text far below the fold in a long box counts as offscreen, not as content', async ({ page }) => {
+    await openFixture(page, 'long-text')
+    const box = await page.evaluate(() => {
+      const rect = document.querySelector('.long')?.getBoundingClientRect()
+      return { top: rect?.top ?? Number.POSITIVE_INFINITY, bottom: rect?.bottom ?? 0, viewport: window.innerHeight }
+    })
+    expect(box.top).toBeLessThan(box.viewport)
+    expect(box.bottom).toBeGreaterThan(box.viewport + 2000)
+
+    const top = await observePage(page, call)
+    expect(texts(contentItems(top))).toEqual(['Text at the top of the long box', 'A tall paragraph that starts in view.'])
+    expect(top.offscreen).toEqual({ above: 0, below: 1 })
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const end = await observePage(page, call)
+    expect(texts(contentItems(end))).toEqual(['A tall paragraph that starts in view.', 'Text far below the fold'])
+    expect(end.offscreen).toEqual({ above: 1, below: 0 })
   })
 
   test('labels are cut at 120 units with an ellipsis, and < becomes ‹', async ({ page }) => {

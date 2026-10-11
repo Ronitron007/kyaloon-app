@@ -1,4 +1,5 @@
 export const DOCUMENT_REF_SPAN = 10_000_000
+const MAX_REF_BASE = 213 * DOCUMENT_REF_SPAN
 
 export class RefRegistry<T extends object = Element> {
   private base: number | undefined
@@ -12,8 +13,8 @@ export class RefRegistry<T extends object = Element> {
 
   setBase(base: number): void {
     if (this.base !== undefined) return
-    if (!Number.isSafeInteger(base) || base < 0 || base % DOCUMENT_REF_SPAN !== 0) {
-      throw new RangeError(`the ref base ${base} is not a multiple of ${DOCUMENT_REF_SPAN}`)
+    if (!Number.isSafeInteger(base) || base < 0 || base > MAX_REF_BASE || base % DOCUMENT_REF_SPAN !== 0) {
+      throw new RangeError(`the ref base ${base} is not a multiple of ${DOCUMENT_REF_SPAN} from 0 to ${MAX_REF_BASE}`)
     }
     this.base = base
   }

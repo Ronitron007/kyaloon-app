@@ -132,20 +132,31 @@ The types live in `src/agent/runtime/bridge.ts` (zod) and in `RuntimeBridgeTypes
 - The runtime keeps the first `ref_base` it receives in each document. A page that the back-forward cache restores keeps its old base, so its refs stay unique.
 - Refs are lazy. An element gets its number when `observe` puts it in the reply as an element item, or when a read such as `find_elements` lists it. An element that the reader sees but does not put in a reply uses no number.
 - The runtime registry (`RefRegistry`) keeps the map from element to ref in the private world, in a `WeakMap`. Nothing goes into the page DOM. A ref stays the same between reads while the element lives.
-- When a document has used all 9,999,999 numbers, the reader does not throw. A new element that gets no number goes into the reply as a `text` item with its name and no ref.
+- When a document has used all 9,999,999 numbers, the reader does not throw. A new element that gets no number goes into the reply as a `text` item with its name and no ref. When its name is empty, it gives no item.
 - A ref from an earlier document matches nothing and returns `not_run`, reason `ref_unknown`. Without the base, ref 12 of the old page could hit a different element on the new page.
 - The counter wraps after 214 commits. Thus a base comes back after 214 documents, and a ref from that many documents earlier can match again.
 
 ### 5.2 Reading the page
 
 1. Run `generateAriaTree(document.body, {mode: 'ai', boxes: true})`.
-2. Find the blocking layers: an element with role `dialog` or `alertdialog`, `aria-modal="true"`, or a fixed layer that covers at least 30 % of the viewport. A fixed element that holds more than half of the elements of the page is a scroll-lock wrapper, not a layer, unless it has role `dialog` or `alertdialog` or `aria-modal="true"` (ruling PB-14). Kind: `app_wall` when its text matches an app-download phrase ("Get the app", "Download the app", "Continue on web" and Hindi forms), `bottom_sheet` when anchored at the bottom and under 60 %, `banner` when under 20 % at the top or bottom, `modal` when centered, else `overlay`. At most 8 layers, 30 items each.
-3. Items: nodes whose box meets the viewport, in reading order. A node inside a blocking layer is an item of that layer. Any other node is a `[content]` item. The rules (ruling PB-14):
+2. Find the blocking layers: an element with role `dialog` or `alertdialog`, `aria-modal="true"`, or a fixed layer that covers at least 30 % of the viewport. A fixed element with `pointer-events: none` is not a layer, because a tap goes through it to the page. A fixed element that holds more than half of the elements of the page is a scroll-lock wrapper, not a layer, unless it has role `dialog` or `alertdialog` or `aria-modal="true"` (ruling PB-14). At most 8 layers, 30 items each. The kind comes from the first rule that matches:
+   - `app_wall`: its text matches an app-download phrase ("Get the app", "Download the app", "Continue on web" and Hindi forms).
+   - `banner`: it covers under 20 % and touches the top edge or the bottom edge, not both.
+   - `bottom_sheet`: it touches the bottom edge, not the top edge, and covers under 60 %.
+   - `modal`: it is centered.
+   - `overlay`: any other layer.
+3. Items: nodes whose box meets the viewport, in reading order. A node inside a blocking layer is an item of that layer. Any other node is a `[content]` item. A text string uses the box of its own text nodes, not the box of the node that holds it. Thus a text far below the fold counts in `offscreen`, also when the box of its parent meets the viewport. The rules (rulings PB-14 and PB-17):
    - A node goes into the reply only when a hit test at the center of its visible part reaches it or its child. This applies to `[content]` items and to layer items.
    - A node that takes no pointer events skips the hit test, because a hit test never returns such a node. It is hidden only when a blocking layer covers its center.
-   - Roles outside the contract `Role` list become `generic` when Playwright marks them for a ref (a visible node that takes pointer events), and `text` when they hold only text.
-   - A dialog node is never an item. Its `[blocking]` line carries it.
-   - A heading is always a `heading` item.
+   - A "marked" node is a node that Playwright marks for a ref: a visible node that takes pointer events. Only a marked node can become an element item.
+   - A marked control (button, link, checkbox, radio, switch, tab, menu item, option or tree item) is an element item. Its name is its accessible name, else its text. When this name has 1 to 120 units, only the controls and fields inside the control follow. Else all the content of the control follows, but inside it only controls and fields can become element items.
+   - A marked field (textbox, search box, combobox, spinbutton, slider, input or text area) is an element item.
+   - A marked text-only node is a `generic` element item, named by its text, when it is a `generic` node or has a pointer cursor. Any other text-only node gives a `text` item. Blinkit's ADD control is a text-only `div` with a pointer cursor.
+   - A marked node that holds other nodes is a `generic` element item when it has a name, or when it has a pointer cursor and no element item inside it. Its item comes before the items inside it. An unnamed container without a pointer cursor gives no item, because it carries nothing that the model can use.
+   - An element item with a role outside the contract `Role` list gets the role `generic`, for example `option`, `treeitem` or `navigation`. Exceptions: `searchbox` becomes `textbox`, and `menuitemcheckbox` and `menuitemradio` become `menuitem`.
+   - A layer root never becomes a `generic` item. A layer root is a dialog node (role `dialog` or `alertdialog`, or `aria-modal="true"`), also inside another layer, or the root element of a fixed layer. Its `[blocking]` line carries it. When it holds only text, its text is a `text` item. A layer root that is itself a control, a field or an image keeps its item.
+   - A heading outside a control is always a `heading` item. A heading inside a control is part of the name of the control and gives no item of its own (ruling PB-14, amended). Exception: when the name of the control is empty or longer than 120 units, the content of the control follows, and a heading in it is a `heading` item.
+   - An image is an `img` item with its name. A marked image with a pointer cursor, outside a control, is an `img` element item.
 4. Field class for every textbox, spinbutton and combobox (section 5.4).
 5. `fresh` (the `*` before a ref): the reader first saw the element after the previous `observe` of the same document. A scroll that brings a known element into view does not mark it, although the element can get its number only then (lazy refs, 5.1). The first `observe` of a document marks no element, so a new page is not all stars.
 6. Offscreen: the counts of items above and below, and up to 5 headings below as landmarks.

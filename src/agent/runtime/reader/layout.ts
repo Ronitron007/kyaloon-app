@@ -58,10 +58,13 @@ export function visiblePart(box: Box, viewport: Viewport): Box | undefined {
   return intersect(box, { left: 0, top: 0, right: viewport.width, bottom: viewport.height })
 }
 
+let textRange: Range | undefined
+
 function textBox(node: Text): Box | undefined {
-  const range = node.ownerDocument.createRange()
+  const range = (textRange ??= node.ownerDocument.createRange())
   range.selectNodeContents(node)
   const rect = range.getBoundingClientRect()
+  range.setStart(node.ownerDocument, 0)
   range.collapse(true)
   return rect.width > 0 && rect.height > 0 ? toBox(rect) : undefined
 }
@@ -72,6 +75,10 @@ function union(boxes: readonly (Box | undefined)[]): Box | undefined {
     if (all === undefined) return box
     return { left: Math.min(all.left, box.left), top: Math.min(all.top, box.top), right: Math.max(all.right, box.right), bottom: Math.max(all.bottom, box.bottom) }
   }, undefined)
+}
+
+export function textsBox(nodes: readonly Text[]): Box | undefined {
+  return union(nodes.map(textBox))
 }
 
 export function boxOf(element: Element): Box | undefined {
@@ -117,7 +124,7 @@ export function positionOf(element: Element, body: Element, viewport: Viewport):
   return undefined
 }
 
-function isDialog(element: Element): boolean {
+export function isDialog(element: Element): boolean {
   const role = getAriaRole(element)
   return role === 'dialog' || role === 'alertdialog' || element.getAttribute('aria-modal') === 'true'
 }

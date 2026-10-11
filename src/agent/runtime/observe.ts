@@ -12,6 +12,7 @@ import {
   reachable,
   readView,
   readViewport,
+  textsBox,
   visiblePart,
   type Box,
   type Layer,
@@ -52,9 +53,9 @@ function withPosition(item: ObservationItemPart, element: Element, body: Element
 
 function readPage(body: HTMLElement, registry: RefRegistry): ObserveParts {
   const viewport = readViewport()
-  const candidates = collectItems(readAriaTree(body, registry))
   const groups = findLayers(body, viewport).map((layer, index): LayerGroup => ({ layer, listed: index < MAX_LAYERS, items: [], texts: [] }))
   const groupOf = new Map(groups.map((group) => [group.layer.element, group]))
+  const candidates = collectItems(readAriaTree(body, registry), new Set(groupOf.keys()))
   const coveredByOtherLayer = (part: Box, own: LayerGroup | undefined) => {
     const hit = elementAtCenter(part)
     const over = hit === null ? undefined : layerOf(hit, groupOf)
@@ -69,7 +70,7 @@ function readPage(body: HTMLElement, registry: RefRegistry): ObserveParts {
   let above = 0
   let below = 0
   for (const candidate of candidates) {
-    const box = boxOf(candidate.element)
+    const box = candidate.texts === undefined ? boxOf(candidate.element) : textsBox(candidate.texts)
     if (box === undefined) continue
     const part = visiblePart(box, viewport)
     const group = layerOf(candidate.element, groupOf)

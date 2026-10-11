@@ -1,9 +1,12 @@
 import type { ObservationItemPart } from '../bridge'
 import { LABEL_UNITS, LANDMARK_UNITS, TEXT_UNITS, pageString } from '../text'
 import { ariaNodeElement } from '../vendor/playwright/injected/ariaSnapshot'
+import { isElementVisible } from '../vendor/playwright/injected/domUtils'
+import { isElementHiddenForAria } from '../vendor/playwright/injected/roleUtils'
 import { hasPointerCursor, type AriaNode } from '../vendor/playwright/isomorphic/ariaSnapshot'
 import { normalizeWhiteSpace } from '../vendor/playwright/isomorphic/stringUtils'
 import type { AriaRead } from './aria'
+import { isDialog } from './layout'
 
 type ElementItem = Extract<ObservationItemPart, { kind: 'element' }>
 type ElementRole = ElementItem['role']
@@ -17,6 +20,12 @@ export interface Candidate {
   element: Element
   hitTest: boolean
   landmark?: string
+  texts?: readonly Text[]
+}
+
+interface TextRun {
+  text: string
+  nodes: readonly Text[]
 }
 
 const CONTRACT_ROLES: readonly ElementRole[] = ['button', 'link', 'textbox', 'checkbox', 'radio', 'combobox', 'switch', 'tab', 'menuitem', 'spinbutton', 'slider', 'img', 'generic']
@@ -28,7 +37,6 @@ const ROLE_ALIASES: ReadonlyMap<string, ElementRole> = new Map([
 const CONTROL_ROLES: ReadonlySet<string> = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem'])
 const FIELD_ROLES: ReadonlySet<string> = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider'])
 const PHRASING_ROLES: ReadonlySet<string> = new Set(['strong', 'emphasis', 'code', 'mark', 'deletion', 'insertion', 'subscript', 'superscript', 'time', 'term'])
-const LAYER_ROLES: ReadonlySet<string> = new Set(['dialog', 'alertdialog'])
 const MAX_OPTIONS = 20
 
 function elementRole(role: string): ElementRole {
@@ -49,6 +57,25 @@ function textOf(node: AriaNode): string {
 
 function isField(node: AriaNode, element: Element): boolean {
   return FIELD_ROLES.has(node.role) || element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+}
+
+function textRuns(node: AriaNode): TextRun[] {
+  const cuts = new Set(node.children.flatMap((child) => (typeof child === 'string' ? [] : [ariaNodeElement(child)])))
+  const runs: Text[][] = [[]]
+  const walk = (parent: Element | ShadowRoot, showsText: boolean) => {
+    for (let child = parent.firstChild; child !== null; child = child.nextSibling) {
+      if (child instanceof Text && showsText) runs[runs.length - 1]?.push(child)
+      else if (child instanceof Element && cuts.has(child)) runs.push([])
+      else if (child instanceof Element) walkElement(child)
+    }
+  }
+  const walkElement = (element: Element) => {
+    const showsText = !isElementHiddenForAria(element) || isElementVisible(element)
+    walk(element, showsText)
+    if (element.shadowRoot !== null) walk(element.shadowRoot, showsText)
+  }
+  walkElement(ariaNodeElement(node))
+  return runs.map((nodes) => ({ text: normalizeWhiteSpace(nodes.map((text) => text.data).join('')), nodes })).filter((run) => run.text !== '')
 }
 
 function headingLevel(level: number | undefined): number {
@@ -80,13 +107,17 @@ export function toItem(draft: ItemDraft, ref: number | undefined, fresh: boolean
   return { ...draft, fresh, ref }
 }
 
-export function collectItems(read: AriaRead): Candidate[] {
+export function collectItems(read: AriaRead, layerRoots: ReadonlySet<Element>): Candidate[] {
   const candidates: Candidate[] = []
   const nameOf = (node: AriaNode) => read.names.get(node) || node.name
+  const isLayerRoot = (node: AriaNode) => {
+    const element = ariaNodeElement(node)
+    return layerRoots.has(element) || isDialog(element)
+  }
 
-  const pushText = (raw: string, owner: AriaNode) => {
+  const pushText = (raw: string, owner: AriaNode, texts?: readonly Text[]) => {
     const text = pageString(raw, TEXT_UNITS)
-    if (text !== '') candidates.push({ draft: { kind: 'text', text }, element: ariaNodeElement(owner), hitTest: owner.receivesPointerEvents })
+    if (text !== '') candidates.push({ draft: { kind: 'text', text }, element: ariaNodeElement(owner), hitTest: owner.receivesPointerEvents, texts })
   }
 
   const pushElement = (node: AriaNode, name: string, at = candidates.length) => {
@@ -102,9 +133,16 @@ export function collectItems(read: AriaRead): Candidate[] {
   }
 
   const visitChildren = (node: AriaNode, mode: Mode) => {
+    const runs = node.children.some((child) => typeof child === 'string') ? textRuns(node) : []
+    let next = 0
     for (const child of node.children) {
-      if (typeof child === 'string') pushText(child, node)
-      else visit(child, mode)
+      if (typeof child !== 'string') {
+        visit(child, mode)
+        continue
+      }
+      const run = runs.slice(next).find((candidate) => child.includes(candidate.text))
+      if (run !== undefined) next = runs.indexOf(run) + 1
+      pushText(child, node, run?.nodes)
     }
   }
 
@@ -141,7 +179,7 @@ export function collectItems(read: AriaRead): Candidate[] {
     visitChildren(node, 'page')
     const name = nameOf(node)
     const hasElement = candidates.slice(start).some((candidate) => candidate.draft.kind === 'element')
-    if (!LAYER_ROLES.has(node.role) && (name !== '' || (hasPointerCursor(node) && !hasElement))) pushElement(node, name, start)
+    if (!isLayerRoot(node) && (name !== '' || (hasPointerCursor(node) && !hasElement))) pushElement(node, name, start)
   }
 
   const visit = (node: AriaNode, mode: Mode): void => {
@@ -163,16 +201,13 @@ export function collectItems(read: AriaRead): Candidate[] {
     if (isTextual(node)) {
       const text = textOf(node) || nameOf(node)
       const isTarget = node.role === 'generic' || hasPointerCursor(node)
-      if (marked && mode === 'page' && isTarget) return pushElement(node, nameOf(node) || text)
+      if (marked && mode === 'page' && isTarget && !isLayerRoot(node)) return pushElement(node, nameOf(node) || text)
       return pushText(text, node)
     }
     if (marked && mode === 'page') return visitContainer(node)
     visitChildren(node, mode)
   }
 
-  for (const child of read.root.children) {
-    if (typeof child === 'string') pushText(child, read.root)
-    else visit(child, 'page')
-  }
+  visitChildren(read.root, 'page')
   return candidates
 }

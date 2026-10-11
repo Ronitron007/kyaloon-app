@@ -1,5 +1,6 @@
 import { test, type Page } from '@playwright/test'
 import { build } from 'esbuild'
+import { runtimeBundleOptions } from '../../scripts/agent-runtime-bundle.mjs'
 import { ObserveParts, type ObserveCall } from '../../src/agent/runtime/bridge'
 
 export const FIXTURE_ORIGIN = 'https://shop.kyaloon.test'
@@ -13,15 +14,7 @@ export async function loadRuntime(page: Page): Promise<void> {
 }
 
 export async function loadTestBundle(page: Page, entry: string): Promise<void> {
-  const result = await build({
-    entryPoints: [`${testDir()}/${entry}`],
-    bundle: true,
-    write: false,
-    format: 'iife',
-    target: 'safari17',
-    tsconfigRaw: { compilerOptions: { useDefineForClassFields: false, alwaysStrict: true } },
-    logLevel: 'silent',
-  })
+  const result = await build({ ...runtimeBundleOptions, entryPoints: [`${testDir()}/${entry}`], write: false, logLevel: 'silent' })
   const script = result.outputFiles[0]?.text
   if (script === undefined) throw new Error(`esbuild wrote no bundle for ${entry}`)
   await page.addInitScript({ content: script })

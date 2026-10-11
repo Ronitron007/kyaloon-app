@@ -29,9 +29,13 @@ describe('RefRegistry', () => {
     expect(registry.element(30_000_003)).toBeUndefined()
   })
 
-  it('refuses a base that is not a multiple of 10,000,000 at or above 0', () => {
+  it('refuses a base that is not a multiple of 10,000,000 from 0 to 2,130,000,000', () => {
     expect(() => new RefRegistry<object>().setBase(300_000)).toThrow(RangeError)
     expect(() => new RefRegistry<object>().setBase(-10_000_000)).toThrow(RangeError)
+    expect(() => new RefRegistry<object>().setBase(2_140_000_000)).toThrow(RangeError)
+    expect(ObserveCall.safeParse({ ref_base: 2_140_000_000, payment_hosts: [] }).success).toBe(false)
+    expect(() => new RefRegistry<object>().setBase(2_130_000_000)).not.toThrow()
+    expect(() => new RefRegistry<object>().setBase(0)).not.toThrow()
   })
 
   it('gives the last numbers of its window, then no number, and never throws', () => {

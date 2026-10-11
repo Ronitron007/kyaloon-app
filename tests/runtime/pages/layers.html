@@ -20,6 +20,7 @@
   .stacked-sheet { left: 0; right: 0; bottom: 0; height: 50vh; z-index: 3; }
   .sheet-low { position: absolute; left: 16px; bottom: 5vh; }
   .stacked-box { left: 0; right: 0; bottom: 0; height: 20vh; z-index: 4; }
+  .bottom-strip { left: 0; right: 0; bottom: 0; height: 12vh; cursor: pointer; z-index: 2; }
 </style>
 </head>
 <body>
@@ -28,9 +29,16 @@
   <p>Page content behind the layers.</p>
 </main>
 <template id="kinds">
-  <div class="layer sheet"><h2>Your cart</h2><button type="button">Checkout</button></div>
+  <div class="layer sheet" aria-label="Your cart"><h2>Your cart</h2><button type="button">Checkout</button></div>
   <div class="layer strip" role="dialog" aria-label="Offer strip"><span>Free delivery today</span> <button type="button">Close offer</button></div>
-  <div class="layer box" aria-modal="true" aria-label="Pick a size"><button type="button">500 g</button> <button type="button">1 kg</button></div>
+  <div class="layer box" aria-modal="true" aria-label="Pick a size"><div role="dialog" aria-label="Sizes"><button type="button">500 g</button> <button type="button">1 kg</button></div></div>
+</template>
+<template id="bottom-strip">
+  <div class="layer bottom-strip" role="dialog" aria-label="Cookie note">We use cookies to keep you signed in.</div>
+</template>
+<template id="hindi">
+  <div class="layer sheet" role="dialog" aria-label="ब्लिंकिट ऐप"><p>तेज़ चेकआउट के लिए ऐप डाउनलोड करें</p><button type="button">बंद करें</button></div>
+  <div class="layer box" role="dialog" aria-label="ब्राउज़र"><button type="button">वेब पर जारी रखें</button></div>
 </template>
 <template id="locked">
   <div class="page-root">
@@ -64,6 +72,9 @@
   const scenario = location.hash.slice(1)
   if (scenario === 'kinds') {
     document.body.append(document.getElementById('kinds').content.cloneNode(true))
+  }
+  if (scenario === 'bottom-strip' || scenario === 'hindi') {
+    document.body.append(document.getElementById(scenario).content.cloneNode(true))
   }
   if (scenario === 'locked') {
     document.querySelector('main').remove()

@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { runtimeBundleOptions } from './agent-runtime-bundle.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const outfile = path.join(root, 'src/agent/runtime/.build/runtime.js')
@@ -44,15 +45,12 @@ function zodImportChain(metafile) {
 }
 
 const result = await build({
+  ...runtimeBundleOptions,
   absWorkingDir: root,
   entryPoints: [entry],
   outfile,
-  bundle: true,
-  format: 'iife',
-  target: 'safari17',
   minify: true,
   legalComments: 'external',
-  tsconfigRaw: { compilerOptions: { useDefineForClassFields: false, alwaysStrict: true } },
   metafile: true,
   write: false,
 })
