@@ -241,6 +241,427 @@ func stepRunnerChecks(_ c: Checker) {
 
   // 9. Contract I04: every result echoes the ref and the target_id of its action, for every status.
   echoChecks(c)
+
+  runtimeStepChecks(c)
+}
+
+func line(_ result: ActionResult) -> String {
+  "\(result.status.rawValue)/\(result.reason ?? "")/\(result.detail ?? "")"
+}
+
+func decodedRequest(_ actionsJSON: String, deadlineMs: Int = 30_000) throws -> StepRequest {
+  try ContractCoding.decodeStep(#"{"task_id":"\#(Fixture.taskId)","tool_use_id":"tu_1","deadline_ms":\#(deadlineMs),"actions":[\#(actionsJSON)]}"#)
+}
+
+func challengeSignals(_ on: Bool) -> Signals {
+  var signals = Signals()
+  signals.challenge = on
+  return signals
+}
+
+let productBefore = ActBefore(href: Fixture.targetURL, cartCount: 0, stage: "product")
+let okClick = ActOutcome(status: .ok, detail: "method:pointer", before: productBefore)
+let settledOk = SettleOutcome(result: .ok, ms: 412, stage: "product")
+let readTextReply = runtimeGolden(ActOutcome.self, "act.read-text.json") ?? ActOutcome(status: .outcomeUnknown, reason: "invalid_result")
+
+func runtimeStepChecks(_ c: Checker) {
+  let click = ActionPayload(type: "click", ref: 3)
+  let getText = ActionPayload(type: "get_text")
+  let scroll = ActionPayload(type: "scroll")
+  let navigate = ActionPayload(type: "navigate", targetId: "t1", url: Fixture.targetURL)
+
+  do {
+    let runtime = FakeRuntime()
+    let runner = Fixture.runner(runtime: runtime)
+    _ = try runner.step(Fixture.request([getText], deadlineMs: 25_000))
+    c.equal("deadline: get_text gets 10 s when the step has 25 s left", runtime.deadlines.last, 10_000)
+    _ = try runner.step(Fixture.request([getText], deadlineMs: 4_000))
+    c.equal("deadline: get_text gets 4 s when the step has 4 s left", runtime.deadlines.last, 4_000)
+    _ = try runner.step(Fixture.request([scroll]))
+    c.equal("deadline: scroll gets 5 s from the registry", runtime.deadlines.last, 5_000)
+    _ = try runner.step(Fixture.request([ActionPayload(type: "scroll_and_collect")]))
+    c.equal("deadline: scroll_and_collect gets 30 s from the registry", runtime.deadlines.last, 30_000)
+    let driver = FakeDriver()
+    driver.forward = URL(string: "https://blinkit.com/")
+    let native = Fixture.runner(driver: driver)
+    _ = try native.step(Fixture.request([ActionPayload(type: "go_forward")]))
+    _ = try native.step(Fixture.request([ActionPayload(type: "reload")]))
+    c.equal("deadline: go_forward and reload get 15 s from the registry", [driver.forwards.last, driver.reloads.last], [15_000, 15_000])
+  } catch { c.check("deadline: registry", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(settledOk)
+    let runner = Fixture.runner(runtime: runtime)
+    let request = try decodedRequest(#"{"type":"click","selector":".add","match":"ADD","expect":{"kind":"cart_count_delta","delta":1}},{"type":"scroll","direction":"down"}"#)
+    let reply = try runner.step(request)
+    let settle = runtime.settleCalls.first
+    c.equal("settle: a click with expect settles once", runtime.settleCalls.count, 1)
+    c.equal("settle: the settings go in the call", [settle?.pollMs, settle?.quietMs, settle?.capMs], [100, 300, 2_000])
+    c.equal("settle: the raw action of the request goes in the call", settle?.rawAction, request.rawActions[0])
+    c.check("settle: the raw action keeps selector, match and expect",
+            settle.map { sameJSON($0.rawAction, #"{"type":"click","selector":".add","match":"ADD","expect":{"kind":"cart_count_delta","delta":1}}"#) } == true,
+            settle?.rawAction ?? "no call")
+    c.equal("settle: the before of the act reply goes in the call", settle?.before, productBefore)
+    c.check("settle: the call deadline is longer than cap_ms", runtime.settleDeadlines.first.map { $0 > 2_000 } == true, "\(runtime.settleDeadlines)")
+    c.equal("settle: both actions run after an ok settle", reply.results.map(\.status), [.ok, .ok])
+    c.equal("settle: the runtime sees act, settle, act, observe", runtime.events, ["act", "settle", "act", "observe"])
+  } catch { c.check("settle: call", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReplyAfterMs = 2_005
+    runtime.settleReply = .value(SettleOutcome(result: .ok, ms: 2_005, stage: "cart"))
+    let reply = try Fixture.runner(runtime: runtime).step(Fixture.request([click, click]))
+    c.equal("settle: a reply at cap_ms + 5 ms is a value, not a timeout", reply.results.map(line), ["ok//method:pointer", "not_run/after_stage_change/"])
+    runtime.settleReplyAfterMs = 2_005
+    let late = try Fixture.runner(runtime: runtime).step(Fixture.request([click, click], deadlineMs: 2_000))
+    c.equal("settle: with 2 s left in the step the late reply is lost, so its stage change stops nothing", late.results.map(\.status), [.ok, .ok])
+    c.equal("settle: the call deadline never passes the step deadline", runtime.settleDeadlines.last, 2_000)
+  } catch { c.check("settle: margin", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(settledOk)
+    let runner = Fixture.runner(runtime: runtime)
+    _ = try runner.step(try decodedRequest(#"{"type":"click","ref":3,"settle":"skip"}"#))
+    c.equal("settle: settle skip makes no settle call", runtime.settleCalls.count, 0)
+    _ = try runner.step(Fixture.request([getText]))
+    c.equal("settle: a read action (registry settle none) makes no settle call", runtime.settleCalls.count, 0)
+    _ = try runner.step(Fixture.request([scroll]))
+    c.equal("settle: a scroll (registry settle none) makes no settle call", runtime.settleCalls.count, 0)
+    runtime.outcome = .value(ActOutcome(status: .notRun, reason: "covered", refHint: 300_213))
+    _ = try runner.step(Fixture.request([click]))
+    c.equal("settle: an action that did not run is not settled", runtime.settleCalls.count, 0)
+  } catch { c.check("settle: skip", false, "\(error)") }
+
+  do {
+    let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(settledOk)
+    runtime.onAct = { _ in driver.documentCounter += 1 }
+    let reply = try Fixture.runner(driver: driver, runtime: runtime).step(Fixture.request([click, getText]))
+    c.equal("settle: after a navigation commit inside the action the cap is 5 s", runtime.settleCalls.first?.capMs, 5_000)
+    c.equal("settle: a click that navigated is ok and the rest is after_navigation", reply.results.map(line), ["ok//method:pointer", "not_run/after_navigation/"])
+  } catch { c.check("settle: navigation cap", false, "\(error)") }
+
+  do {
+    let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    runtime.settleReply = .value(SettleOutcome(result: .ok, ms: 900, stage: "product"))
+    driver.onLoad = { driver.documentCounter += 1 }
+    let reply = try Fixture.runner(driver: driver, runtime: runtime).step(Fixture.request([navigate]))
+    c.equal("settle: a navigate settles on the new document with the navigation cap", runtime.settleCalls.first?.capMs, 5_000)
+    c.equal("settle: a navigate settles without a before", runtime.settleCalls.first.map { $0.before == nil }, true)
+    c.equal("settle: the navigate stays ok", reply.results[0].status, .ok)
+  } catch { c.check("settle: navigate", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(SettleOutcome(result: .expectFailed, ms: 2_000, stage: "product"))
+    let reply = try Fixture.runner(runtime: runtime).step(Fixture.request([click, click, getText]))
+    c.equal("settle: expect_failed makes the action no_effect and the rest after_failure",
+            reply.results.map(line), ["no_effect/expect_failed/method:pointer", "not_run/after_failure/", "not_run/after_failure/"])
+    c.equal("settle: nothing runs after expect_failed", runtime.calls.count, 1)
+  } catch { c.check("settle: expect_failed", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(SettleOutcome(result: .ok, ms: 300, stage: "cart"))
+    let reply = try Fixture.runner(runtime: runtime).step(Fixture.request([click, click]))
+    c.equal("settle: a stage change keeps the action ok and stops the rest with after_stage_change",
+            reply.results.map(line), ["ok//method:pointer", "not_run/after_stage_change/"])
+    c.equal("settle: nothing runs after a stage change", runtime.calls.count, 1)
+  } catch { c.check("settle: stage change", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(settledOk)
+    runtime.onAct = { _ in clock.now += 1_000 }
+    runtime.onSettle = { _ in clock.now += 412 }
+    let reply = try Fixture.runner(runtime: runtime, clock: clock).step(Fixture.request([click, click]))
+    c.equal("timings: act_ms counts the actions and settle_ms the settles", [reply.timings.actMs, reply.timings.settleMs], [2_000, 824])
+    c.equal("timings: a result's ms is its action time without the settle", reply.results.map(\.ms), [1_000, 1_000])
+  } catch { c.check("timings", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(SettleOutcome(result: .challenge, ms: 1_830, stage: "challenge"))
+    runtime.signalsReplies = [true, true, true, false].map { .value(challengeSignals($0)) }
+    let reply = try Fixture.runner(runtime: runtime, clock: clock).step(Fixture.request([click, click]))
+    c.equal("bot check: the step polls signals until the challenge clears", runtime.signalsCalls, 4)
+    c.equal("bot check: the action is ok with detail challenge_wait", line(reply.results[0]), "ok//challenge_wait")
+    c.equal("bot check: the wait pauses one poll between polls", clock.pauses, [100, 100, 100])
+    c.equal("bot check: settle_ms includes the wait", reply.timings.settleMs, 300)
+    c.equal("bot check: the challenge stage stops the rest with after_stage_change", line(reply.results[1]), "not_run/after_stage_change/")
+  } catch { c.check("bot check: clears", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(SettleOutcome(result: .challenge, ms: 1_830, stage: "challenge"))
+    runtime.signalsReplies = [.value(challengeSignals(true))]
+    let start = clock.now
+    let reply = try Fixture.runner(runtime: runtime, clock: clock).step(Fixture.request([click], deadlineMs: 30_000))
+    let pastDeadline = clock.now - (start + 30_000)
+    c.check("bot check: a challenge that never clears ends at most 60 s past the step deadline", (60_000...60_100).contains(pastDeadline), "\(pastDeadline) ms past the deadline")
+    c.equal("bot check: a challenge that never clears leaves the action ok with challenge_wait", line(reply.results[0]), "ok//challenge_wait")
+    c.check("bot check: a challenge that never clears is polled for the whole wait", runtime.signalsCalls >= 600, "\(runtime.signalsCalls) polls")
+    c.check("bot check: settle_ms carries the whole wait", reply.timings.settleMs >= 60_000, "\(reply.timings.settleMs) ms")
+  } catch { c.check("bot check: never clears", false, "\(error)") }
+
+  for reply in [RuntimeReply<ActOutcome>.invalid, .timedOut] {
+    do {
+      let driver = FakeDriver()
+      let runtime = FakeRuntime()
+      runtime.outcome = reply
+      runtime.onAct = { _ in driver.documentCounter += 1 }
+      let results = try Fixture.runner(driver: driver, runtime: runtime).step(Fixture.request([click, getText, scroll])).results
+      c.equal("navigation during act: \(describe(reply)) with a new document is ok and the rest is after_navigation",
+              results.map(line), ["ok//", "not_run/after_navigation/", "not_run/after_navigation/"])
+      c.equal("navigation during act: \(describe(reply)) settles with the navigation cap and no before",
+              runtime.settleCalls.first.map { [$0.capMs, $0.before == nil ? 1 : 0] }, [5_000, 1])
+    } catch { c.check("navigation during act: \(describe(reply))", false, "\(error)") }
+  }
+
+  do {
+    let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    runtime.outcome = .timedOut
+    runtime.onAct = { _ in driver.documentCounter += 1 }
+    let results = try Fixture.runner(driver: driver, runtime: runtime).step(Fixture.request([getText, click])).results
+    c.equal("navigation during act: a read that never came back is not ok, and the rest is after_navigation",
+            results.map(line), ["timeout/deadline/", "not_run/after_navigation/"])
+  } catch { c.check("navigation during act: read", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .timedOut
+    let runner = Fixture.runner(runtime: runtime)
+    c.equal("timeout: a click that times out is outcome_unknown deadline", line(try runner.step(Fixture.request([click])).results[0]), "outcome_unknown/deadline/")
+    c.equal("timeout: a get_text that times out is timeout deadline", line(try runner.step(Fixture.request([getText])).results[0]), "timeout/deadline/")
+    c.equal("timeout: a hover that times out is timeout deadline", line(try runner.step(Fixture.request([ActionPayload(type: "hover", ref: 3)])).results[0]), "timeout/deadline/")
+    runtime.outcome = .invalid
+    c.equal("invalid: a click reply that fails to decode is outcome_unknown invalid_result", line(try runner.step(Fixture.request([click])).results[0]), "outcome_unknown/invalid_result/")
+    runtime.outcome = .value(ActOutcome(status: .ok))
+    c.equal("invalid: an ok get_text without a read is outcome_unknown invalid_result", line(try runner.step(Fixture.request([getText])).results[0]), "outcome_unknown/invalid_result/")
+    runtime.outcome = .value(ActOutcome(status: .ok, read: ActRead(kind: "text", lines: ["x"])))
+    c.equal("invalid: a read of another kind is outcome_unknown invalid_result", line(try runner.step(Fixture.request([ActionPayload(type: "get_readable")])).results[0]), "outcome_unknown/invalid_result/")
+  } catch { c.check("timeout and invalid", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(readTextReply)
+    runtime.observeReply = .value(productParts())
+    let chars = readTextReply.read?.lines.reduce(0) { $0 + $1.utf16.count } ?? -1
+    let reply = try Fixture.runner(runtime: runtime).step(Fixture.request([getText]))
+    c.equal("reads: a get_text read renders as a [read] block", observationLine(reply.page, "[read] "), "[read] index=0 kind=text chars=\(chars)")
+    c.equal("reads: the page parts render around the read", observationLine(reply.page, "[content] "), "[content] items=14")
+    c.equal("reads: the stage comes from the runtime", reply.page.stage, "product")
+    let clicked = try Fixture.runner(runtime: runtime).step(Fixture.request([click]))
+    c.equal("reads: a read on an action without a read kind is not rendered (contract I06)", observationLine(clicked.page, "[read] "), nil)
+    runtime.observeReply = .notSent(detail: "runtime_unavailable")
+    let withoutObserve = try Fixture.runner(runtime: runtime).step(Fixture.request([getText]))
+    c.equal("reads: when observe fails the read block stays with content unavailable",
+            [observationLine(withoutObserve.page, "[content] "), observationLine(withoutObserve.page, "[read] ")],
+            ["[content] unavailable reason=loading", "[read] index=0 kind=text chars=\(chars)"])
+    let driver = FakeDriver()
+    driver.facts.terminated = true
+    let dead = try Fixture.runner(driver: driver, runtime: runtime).step(Fixture.request([getText]))
+    c.equal("reads: a dead web process keeps the read block with reason process_terminated",
+            [observationLine(dead.page, "[content] "), observationLine(dead.page, "[read] "), dead.page.observationMeta.fallback],
+            ["[content] unavailable reason=process_terminated", "[read] index=0 kind=text chars=\(chars)", "process_terminated"])
+  } catch { c.check("reads", false, "\(error)") }
+
+  do {
+    let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    let reply = try Fixture.runner(driver: driver, runtime: runtime).step(Fixture.request([click]))
+    c.equal("observe: a failed observe keeps the phase A snapshot", reply.page, ObservationBuilder.snapshot(driver.facts))
+    driver.facts.terminated = true
+    runtime.observeReply = .value(productParts())
+    let dead = try Fixture.runner(driver: driver, runtime: runtime).step(Fixture.request([click]))
+    c.equal("observe: a dead web process keeps the phase A process_terminated snapshot", dead.page, ObservationBuilder.snapshot(driver.facts))
+    c.equal("observe: no runtime call on a dead web process", runtime.observeCalls.count, 1)
+  } catch { c.check("observe: fallback", false, "\(error)") }
+
+  do {
+    let driver = FakeDriver()
+    let runner = Fixture.runner(driver: driver)
+    let inScope = try runner.step(try decodedRequest(#"{"type":"navigate","url":"https://blinkit.com/prn/whey/prid/1"}"#)).results[0]
+    c.equal("navigate url: a URL in scope loads", [line(inScope), "\(driver.loads.count)"], ["ok//", "1"])
+    c.equal("navigate url: no target_id is echoed", inScope.targetId, nil)
+    let outside = try runner.step(try decodedRequest(#"{"type":"navigate","url":"https://zeptonow.com/"}"#)).results[0]
+    c.equal("navigate url: a host outside the scope is scope_blocked", line(outside), "scope_blocked/host_outside_scope/host")
+    let checkout = try runner.step(try decodedRequest(#"{"type":"navigate","url":"https://blinkit.com/checkout"}"#)).results[0]
+    c.equal("navigate url: a checkout route is commit_blocked", line(checkout), "commit_blocked/cart_cta/checkout_route")
+    c.equal("navigate url: blocked navigates load nothing", driver.loads.count, 1)
+
+    driver.forward = URL(string: "https://zeptonow.com/")
+    c.equal("go_forward: a forward page outside the scope is scope_blocked",
+            line(try runner.step(Fixture.request([ActionPayload(type: "go_forward")])).results[0]), "scope_blocked/host_outside_scope/forward_target")
+    driver.forward = nil
+    c.equal("go_forward: no forward page is no_history", line(try runner.step(Fixture.request([ActionPayload(type: "go_forward")])).results[0]), "not_run/no_history/")
+    driver.forward = URL(string: "https://blinkit.com/cart")
+    c.equal("go_forward: a forward page in scope loads", line(try runner.step(Fixture.request([ActionPayload(type: "go_forward")])).results[0]), "ok//")
+    c.equal("go_forward: the driver went forward once", driver.forwards.count, 1)
+
+    c.equal("reload: a product page reloads", line(try runner.step(Fixture.request([ActionPayload(type: "reload")])).results[0]), "ok//")
+    c.equal("reload: the driver reloaded once", driver.reloads.count, 1)
+    driver.facts.url = URL(string: "https://blinkit.com/checkout")
+    c.equal("reload: a checkout page is stage_not_allowed", line(try runner.step(Fixture.request([ActionPayload(type: "reload")])).results[0]), "not_run/stage_not_allowed/reload_checkout")
+    driver.facts.url = URL(string: "https://api.razorpay.com/v1/checkout/embedded")
+    c.equal("reload: a payment page is stage_not_allowed", line(try runner.step(Fixture.request([ActionPayload(type: "reload")])).results[0]), "not_run/stage_not_allowed/reload_checkout")
+    c.equal("reload: a refused reload does not call the driver", driver.reloads.count, 1)
+  } catch { c.check("native navigation actions", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    let runner = Fixture.runner(runtime: runtime)
+    runtime.onAct = { _ in runner.activity.set(active: false) }
+    let reply = try runner.step(Fixture.request([click, click, getText]))
+    c.equal("background: the running action is outcome_unknown app_backgrounded and the rest is after_failure app_background",
+            reply.results.map(line), ["outcome_unknown/app_backgrounded/", "not_run/after_failure/app_background", "not_run/after_failure/app_background"])
+    c.equal("background: nothing runs after the app leaves the foreground", runtime.calls.count, 1)
+    c.equal("background: no observe while the app is inactive", runtime.observeCalls.count, 0)
+    c.equal("background: the page falls back to loading", reply.page.observationMeta.fallback, "loading")
+    let inactive = try runner.step(Fixture.request([click, click]))
+    c.equal("background: a step that starts while inactive runs no action",
+            inactive.results.map(line) + ["\(runtime.calls.count)"], ["not_run/not_sent/app_background", "not_run/after_failure/app_background", "1"])
+    runtime.onAct = nil
+    runner.activity.set(active: true)
+    c.equal("background: actions run again after the app is active", try runner.step(Fixture.request([click])).results[0].status, .ok)
+  } catch { c.check("background", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    runtime.outcome = .timedOut
+    runtime.observeReply = .timedOut
+    runtime.onAct = { _ in clock.now += 30_000 }
+    let runner = Fixture.runner(driver: driver, runtime: runtime, clock: clock)
+    var lines: [String] = []
+    for _ in 0..<4 { lines.append(line(try runner.step(Fixture.request([click])).results[0])) }
+    c.equal("dead tab: three timeouts inside 120 s only report the deadline", Array(lines.prefix(3)), Array(repeating: "outcome_unknown/deadline/", count: 3))
+    c.equal("dead tab: after 120 s without an answer the action is no_response and the tab is rebuilt", lines[3], "outcome_unknown/no_response/tab_rebuilt")
+    c.equal("dead tab: the tab is rebuilt once, on the last committed GET page", driver.rebuilds, [driver.lastCommittedGet].compactMap { $0 })
+    _ = try runner.step(Fixture.request([click]))
+    c.equal("dead tab: the silence count restarts after a rebuild", driver.rebuilds.count, 1)
+  } catch { c.check("dead tab: rebuild", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let driver = FakeDriver()
+    driver.facts.url = URL(string: "https://blinkit.com/checkout")
+    let runtime = FakeRuntime()
+    runtime.outcome = .timedOut
+    runtime.observeReply = .timedOut
+    runtime.onAct = { _ in clock.now += 30_000 }
+    let runner = Fixture.runner(driver: driver, runtime: runtime, clock: clock)
+    var last = ""
+    for _ in 0..<4 { last = line(try runner.step(Fixture.request([click])).results[0]) }
+    c.equal("dead tab: a checkout page is not rebuilt and the action says tab_unresponsive", last, "outcome_unknown/no_response/tab_unresponsive")
+    c.equal("dead tab: no rebuild on a checkout page", driver.rebuilds, [])
+  } catch { c.check("dead tab: checkout", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    let answers: [RuntimeReply<ActOutcome>] = [.timedOut, .timedOut, .timedOut, .value(okClick), .timedOut, .timedOut, .timedOut]
+    var calls = 0
+    runtime.actReply = { _ in
+      defer { calls += 1 }
+      return answers[calls]
+    }
+    runtime.observeReply = .timedOut
+    runtime.onAct = { _ in clock.now += 30_000 }
+    let runner = Fixture.runner(driver: driver, runtime: runtime, clock: clock)
+    for _ in answers { _ = try runner.step(Fixture.request([click])) }
+    c.equal("dead tab: an answer restarts the silence count", driver.rebuilds.count, 0)
+  } catch { c.check("dead tab: reset", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.locateReply = .value(.rect(x: 270, y: 471.5, width: 96, height: 36))
+    var highlights: [PageRect] = []
+    let runner = Fixture.runner(runtime: runtime, onHighlight: { highlights.append($0) })
+    _ = try runner.step(Fixture.request([click]))
+    c.equal("highlight: a click highlights the locate rect", highlights, [PageRect(x: 270, y: 471.5, width: 96, height: 36)])
+    c.equal("highlight: locate runs before act", Array(runtime.events.prefix(2)), ["locate", "act"])
+    c.equal("highlight: the locate call carries the raw action and the ref base",
+            [runtime.locateCalls.first?.rawAction, runtime.locateCalls.first.map { String($0.refBase) }], [Fixture.request([click]).rawActions[0], "300000"])
+    _ = try runner.step(Fixture.request([scroll]))
+    c.equal("highlight: a scroll is not highlighted", [highlights.count, runtime.locateCalls.count], [1, 1])
+    for type in ["input_text", "select_option", "hover"] { _ = try runner.step(Fixture.request([ActionPayload(type: type, ref: 3)])) }
+    c.equal("highlight: input_text, select_option and hover are highlighted", highlights.count, 4)
+    _ = try runner.step(Fixture.request([ActionPayload(type: "press_key", ref: 3)]))
+    _ = try runner.step(try decodedRequest(#"{"type":"press_key","key":"Enter","selector":"input"}"#))
+    _ = try runner.step(Fixture.request([ActionPayload(type: "press_key")]))
+    c.equal("highlight: a press_key with a ref or a selector is highlighted, one without is not", highlights.count, 6)
+    runtime.locateReply = .value(.reason("hidden"))
+    _ = try runner.step(Fixture.request([click]))
+    c.equal("highlight: a locate reason draws nothing and the click still runs", [highlights.count, runtime.calls.count], [6, 9])
+    let silent = FakeRuntime()
+    silent.outcome = .value(okClick)
+    silent.locateReply = .value(.rect(x: 1, y: 2, width: 3, height: 4))
+    _ = try Fixture.runner(runtime: silent).step(Fixture.request([click]))
+    c.equal("highlight: no locate call without a highlight callback", silent.locateCalls.count, 0)
+  } catch { c.check("highlight", false, "\(error)") }
+
+  do {
+    let driver = FakeDriver()
+    driver.documentCounter = 7
+    let runtime = FakeRuntime()
+    runtime.observeReply = .value(productParts())
+    let runner = Fixture.runner(driver: driver, runtime: runtime)
+    let snapshot = try runner.observe(ObserveRequest(taskId: Fixture.taskId, maxChars: 8_000, deadlineMs: 4_000))
+    c.equal("observe: the call carries ref_base = documentCounter x 100000", runtime.observeCalls.first?.refBase, 700_000)
+    c.equal("observe: the call carries the payment hosts of SitePolicy", runtime.observeCalls.first?.paymentHosts, SitePolicy.paymentHostSuffixes)
+    c.equal("observe: the deadline is the request deadline capped at 10 s", runtime.observeDeadlines.first, 4_000)
+    c.equal("observe: the snapshot is composed from the runtime parts", snapshot.stage, "product")
+    _ = try runner.step(Fixture.request([click]))
+    c.equal("observe: the end of a step observes with the same ref base", runtime.observeCalls.last?.refBase, 700_000)
+    c.equal("observe: a step observe gets at most 10 s", runtime.observeDeadlines.last, 10_000)
+    c.equal("observe: act gets the same ref base", runtime.calls.first?.refBase, 700_000)
+    runner.mode.set(.user)
+    let withheld = try runner.observe(ObserveRequest(taskId: Fixture.taskId, maxChars: 8_000, deadlineMs: 4_000))
+    c.equal("observe: user mode withholds without a runtime call", [withheld.withheld, "\(runtime.observeCalls.count)"], ["user_control", "2"])
+  } catch { c.check("observe: calls", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    let runner = Fixture.runner(runtime: runtime)
+    for type in ["execute_js", "screenshot", "new_tab", "get_cookies", "answer_dialog"] {
+      c.equal("phase: \(type) is not_run not_sent phase_unavailable", line(try runner.step(Fixture.request([ActionPayload(type: type)])).results[0]), "not_run/not_sent/phase_unavailable")
+    }
+    c.equal("phase: no runtime call for an action of a later phase", runtime.calls.count, 0)
+    c.equal("phase: an unknown action type is invalid_action", line(try runner.step(Fixture.request([ActionPayload(type: "teleport")])).results[0]), "not_run/invalid_action/action_type")
+  } catch { c.check("phase", false, "\(error)") }
+
+  do {
+    let runtime = FakeRuntime()
+    runtime.observeReply = .value(budgetParts())
+    runtime.outcome = .value(ActOutcome(status: .ok, read: ActRead(kind: "text", lines: fillerLines(20))))
+    let reply = try Fixture.runner(runtime: runtime).step(Fixture.request([getText, getText]))
+    let bytes = ContractCoding.encode(reply).utf8.count
+    c.check("reply bytes: a step with two full reads and a full page stays within 61,440 bytes", bytes <= 61_440, "\(bytes) bytes")
+    c.equal("reply bytes: both reads render", observationLines(reply.page).filter { $0.hasPrefix("[read] ") }.count, 2)
+  } catch { c.check("reply bytes", false, "\(error)") }
 }
 
 /// True when each result has the ref of its action, and the target_id of a navigate action.

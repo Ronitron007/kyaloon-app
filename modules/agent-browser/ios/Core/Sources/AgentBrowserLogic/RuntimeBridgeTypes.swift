@@ -363,9 +363,28 @@ public struct SettleOutcome: Codable, Equatable {
   }
 }
 
+public struct PageRect: Equatable {
+  public var x: Double
+  public var y: Double
+  public var width: Double
+  public var height: Double
+
+  public init(x: Double, y: Double, width: Double, height: Double) {
+    self.x = x
+    self.y = y
+    self.width = width
+    self.height = height
+  }
+}
+
 public enum LocateOutcome: Codable, Equatable {
   case rect(x: Double, y: Double, width: Double, height: Double)
   case reason(String)
+
+  public var rect: PageRect? {
+    guard case .rect(let x, let y, let width, let height) = self else { return nil }
+    return PageRect(x: x, y: y, width: width, height: height)
+  }
 
   private enum CodingKeys: String, CodingKey {
     case rect, reason

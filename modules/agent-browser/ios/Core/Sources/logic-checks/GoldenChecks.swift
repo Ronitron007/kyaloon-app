@@ -60,6 +60,59 @@ func goldenCases() -> [(file: String, json: String)] {
   step("no-history", [ActionPayload(type: "go_back")]) { _, driver, _ in driver.back = nil }
   step("back-outside-scope", [ActionPayload(type: "go_back")]) { _, driver, _ in driver.back = URL(string: "https://zeptonow.com/") }
 
+  let getText = ActionPayload(type: "get_text")
+  let clickWithExpect = try! ContractCoding.decode(ActionPayload.self, from: #"{"type":"click","ref":3,"expect":{"kind":"cart_count_delta","delta":1}}"#)
+  step("navigate-url", [ActionPayload(type: "navigate", url: Fixture.targetURL)])
+  step("forward-outside-scope", [ActionPayload(type: "go_forward")]) { _, driver, _ in driver.forward = URL(string: "https://zeptonow.com/") }
+  step("reload-checkout", [ActionPayload(type: "reload")]) { _, driver, _ in driver.facts.url = URL(string: "https://blinkit.com/checkout") }
+  step("read-text", [getText, click]) { _, _, runtime in
+    runtime.actReply = { call in .value(call.index == 0 ? readTextReply : okClick) }
+    runtime.observeReply = .value(productParts())
+  }
+  step("stage-change", [click, click]) { _, _, runtime in
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(SettleOutcome(result: .ok, ms: 300, stage: "cart"))
+    runtime.observeReply = .value(productParts())
+  }
+  step("expect-failed", [clickWithExpect, getText]) { _, _, runtime in
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(SettleOutcome(result: .expectFailed, ms: 2_000, stage: "product"))
+    runtime.observeReply = .value(productParts())
+  }
+  step("challenge-wait", [click]) { _, _, runtime in
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(SettleOutcome(result: .challenge, ms: 1_830, stage: "challenge"))
+    runtime.signalsReplies = [true, false].map { .value(challengeSignals($0)) }
+    runtime.observeReply = .value(productParts())
+  }
+  step("click-navigates", [click, getText]) { _, driver, runtime in
+    runtime.outcome = .invalid
+    runtime.onAct = { _ in driver.documentCounter += 1 }
+    runtime.observeReply = .value(productParts())
+  }
+  step("app-background", [click, click]) { runner, _, runtime in
+    runtime.outcome = .value(okClick)
+    runtime.onAct = { _ in runner.activity.set(active: false) }
+  }
+  step("phase-unavailable", [ActionPayload(type: "screenshot"), click])
+
+  do {
+    let clock = FakeClock()
+    let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    runtime.outcome = .timedOut
+    runtime.observeReply = .timedOut
+    runtime.onAct = { _ in clock.now += 30_000 }
+    let deadRunner = Fixture.runner(driver: driver, runtime: runtime, clock: clock)
+    let request = Fixture.request([click])
+    var reply = try! deadRunner.step(request)
+    for _ in 0..<3 { reply = try! deadRunner.step(request) }
+    cases.append(("StepRequest.dead-tab.json", ContractCoding.encode(request)))
+    cases.append(("StepReply.dead-tab.json", ContractCoding.encode(reply)))
+  }
+
+  cases.append(("registry/action-registry.json", ContractCoding.encode(ActionRegistry.rows)))
+
   let runner = Fixture.runner()
   let load = try! runner.loadUrl(LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000))
   cases.append(("LoadUrlReply.ok.json", ContractCoding.encode(load)))
@@ -73,7 +126,7 @@ func goldenChecks(_ c: Checker, write: Bool) {
   for (file, json) in goldenCases() {
     let url = goldenDirectory.appendingPathComponent(file)
     if write {
-      try? FileManager.default.createDirectory(at: goldenDirectory, withIntermediateDirectories: true)
+      try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try? (json + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
     let stored = (try? String(contentsOf: url, encoding: .utf8))?.trimmingCharacters(in: .newlines)

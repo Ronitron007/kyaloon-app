@@ -23,6 +23,7 @@ public struct ActionPayload: Codable, Equatable {
   public var url: String?
   public var index: Int?
   public var ref: Int?
+  public var selector: String?
   public var text: String?
   public var optionText: String?
   public var direction: String?

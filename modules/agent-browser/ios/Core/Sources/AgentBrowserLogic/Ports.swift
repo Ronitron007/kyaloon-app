@@ -39,11 +39,15 @@ public final class ModeState {
 
 public protocol MonotonicClock: AnyObject {
   func nowMs() -> Int
+  func pause(ms: Int)
 }
 
 public final class SystemClock: MonotonicClock {
   public init() {}
   public func nowMs() -> Int { Int(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
+  public func pause(ms: Int) {
+    let _: DeadlineOutcome<Void> = Deadline.wait(milliseconds: ms) { _ in }
+  }
 }
 
 public enum LoadOutcome: Equatable {
@@ -68,6 +72,7 @@ public protocol PageDriver: AnyObject {
   func goForward(deadlineMs: Int) -> LoadOutcome
   func reload(deadlineMs: Int) -> LoadOutcome
   func switchTab(to index: Int) -> Bool
+  func lastCommittedGetURL() -> URL?
   func rebuildActiveTab(at url: URL) -> Bool
 }
 

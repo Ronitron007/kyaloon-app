@@ -5,12 +5,18 @@ final class FakeClock: MonotonicClock {
   var now = 1_000
   var stepPerRead = 0
   var onRead: ((Int) -> Void)?
+  private(set) var pauses: [Int] = []
   private var reads = 0
   func nowMs() -> Int {
     now += stepPerRead
     reads += 1
     onRead?(reads)
     return now
+  }
+
+  func pause(ms: Int) {
+    pauses.append(ms)
+    now += ms
   }
 }
 
@@ -23,11 +29,12 @@ final class FakeDriver: PageDriver {
   var reloadOutcome: LoadOutcome = .finished
   var back: URL? = URL(string: "https://blinkit.com/")
   var forward: URL?
+  var lastCommittedGet: URL? = URL(string: "https://blinkit.com/prn/whey/prid/1")
   var tabCount = 1
   private(set) var loads: [(url: URL, deadlineMs: Int)] = []
   private(set) var backs = 0
-  private(set) var forwards = 0
-  private(set) var reloads = 0
+  private(set) var forwards: [Int] = []
+  private(set) var reloads: [Int] = []
   private(set) var rebuilds: [URL] = []
 
   func currentPage() -> PageFacts { facts }
@@ -62,12 +69,12 @@ final class FakeDriver: PageDriver {
   func forwardURL() -> URL? { forward }
 
   func goForward(deadlineMs: Int) -> LoadOutcome {
-    forwards += 1
+    forwards.append(deadlineMs)
     return forwardOutcome
   }
 
   func reload(deadlineMs: Int) -> LoadOutcome {
-    reloads += 1
+    reloads.append(deadlineMs)
     return reloadOutcome
   }
 
@@ -76,6 +83,8 @@ final class FakeDriver: PageDriver {
     facts.tabIndex = index
     return true
   }
+
+  func lastCommittedGetURL() -> URL? { lastCommittedGet }
 
   func rebuildActiveTab(at url: URL) -> Bool {
     rebuilds.append(url)
@@ -86,29 +95,73 @@ final class FakeDriver: PageDriver {
 
 final class FakeRuntime: PageRuntime {
   var outcome: RuntimeReply<ActOutcome> = .value(ActOutcome(status: .ok))
+  var actReply: ((ActCall) -> RuntimeReply<ActOutcome>)?
   var onAct: ((Int) -> Void)?
+  var settleReply: RuntimeReply<SettleOutcome> = .notSent(detail: "runtime_unavailable")
+  var settleReplyAfterMs: Int?
+  var onSettle: ((SettleCall) -> Void)?
+  var signalsReplies: [RuntimeReply<Signals>] = []
+  var locateReply: RuntimeReply<LocateOutcome> = .notSent(detail: "runtime_unavailable")
+  var observeReply: RuntimeReply<ObserveParts> = .notSent(detail: "runtime_unavailable")
   private(set) var calls: [ActCall] = []
   private(set) var deadlines: [Int] = []
+  private(set) var settleCalls: [SettleCall] = []
+  private(set) var settleDeadlines: [Int] = []
+  private(set) var signalsCalls = 0
+  private(set) var locateCalls: [LocateCall] = []
+  private(set) var observeCalls: [ObserveCall] = []
+  private(set) var observeDeadlines: [Int] = []
+  private(set) var events: [String] = []
 
   var acted: [ActionPayload] { calls.map(\.action) }
 
-  func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts> { .notSent(detail: "runtime_unavailable") }
+  func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts> {
+    events.append("observe")
+    observeCalls.append(call)
+    observeDeadlines.append(deadlineMs)
+    return observeReply
+  }
 
   func act(_ call: ActCall, deadlineMs: Int) -> RuntimeReply<ActOutcome> {
+    events.append("act")
     calls.append(call)
     deadlines.append(deadlineMs)
     onAct?(call.index)
-    return outcome
+    return actReply?(call) ?? outcome
   }
 
-  func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome> { .notSent(detail: "runtime_unavailable") }
-  func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome> { .notSent(detail: "runtime_unavailable") }
-  func signals(deadlineMs: Int) -> RuntimeReply<Signals> { .notSent(detail: "runtime_unavailable") }
+  func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome> {
+    events.append("settle")
+    settleCalls.append(call)
+    settleDeadlines.append(deadlineMs)
+    onSettle?(call)
+    if let settleReplyAfterMs, settleReplyAfterMs > deadlineMs { return .timedOut }
+    return settleReply
+  }
+
+  func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome> {
+    events.append("locate")
+    locateCalls.append(call)
+    return locateReply
+  }
+
+  func signals(deadlineMs: Int) -> RuntimeReply<Signals> {
+    events.append("signals")
+    signalsCalls += 1
+    guard let last = signalsReplies.last else { return .notSent(detail: "runtime_unavailable") }
+    return signalsCalls <= signalsReplies.count ? signalsReplies[signalsCalls - 1] : last
+  }
 }
 
 extension Fixture {
-  static func runner(driver: FakeDriver = FakeDriver(), runtime: PageRuntime = FakeRuntime(), clock: FakeClock = FakeClock()) -> StepRunner {
-    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock)
+  static func runner(
+    driver: FakeDriver = FakeDriver(),
+    runtime: PageRuntime = FakeRuntime(),
+    clock: FakeClock = FakeClock(),
+    activity: AppActivity = AppActivity(),
+    onHighlight: ((PageRect) -> Void)? = nil
+  ) -> StepRunner {
+    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, settings: .standard, activity: activity, onHighlight: onHighlight)
     _ = runner.configure(context())
     return runner
   }

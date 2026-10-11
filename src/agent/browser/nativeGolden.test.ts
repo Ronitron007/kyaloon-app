@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod/v4'
 import {
+  ActionType,
+  BROWSER_ACTION_CONTRACTS,
   parseContract,
+  ReadKind,
   renderLastSection,
   schemaNames,
   toObservationResultLine,
@@ -62,5 +66,37 @@ describe('node 12 golden step replies against their calls (contract I04 to I07)'
     if (!reply.ok || !request.ok) return
     const call: BrowserStep = { status_line: 'Golden step', actions: request.value.actions }
     expect(validateStepResultForCall(call, phoneResult(reply.value, request.value.tool_use_id))).toEqual([])
+  })
+})
+
+const registryFiles = import.meta.glob<string>('../../../modules/agent-browser/golden/registry/action-registry.json', { eager: true, import: 'default', query: '?raw' })
+
+const RegistryRow = z.strictObject({
+  type: ActionType,
+  navigation: z.boolean(),
+  settle: z.enum(['auto', 'none']),
+  default_deadline_ms: z.number().int().positive(),
+  read_kind: ReadKind.nullable(),
+  side_effect: z.boolean(),
+})
+
+function registryRows(): z.infer<typeof RegistryRow>[] {
+  return z.array(RegistryRow).parse(JSON.parse(Object.values(registryFiles)[0] ?? 'null'))
+}
+
+describe('node 12 action registry (the Swift copy against BROWSER_ACTION_CONTRACTS)', () => {
+  it('lists the 31 action types of release 4 in the contract order, once each', () => {
+    expect(registryRows().map((row) => row.type)).toEqual(BROWSER_ACTION_CONTRACTS.map((contract) => contract.type))
+  })
+
+  it.each(BROWSER_ACTION_CONTRACTS.map((contract) => [contract.type, contract] as const))('%s equals its contract row', (type, contract) => {
+    expect(registryRows().find((row) => row.type === type)).toEqual({
+      type,
+      navigation: contract.navigation,
+      settle: contract.settle,
+      default_deadline_ms: contract.default_deadline_ms,
+      read_kind: contract.read_kind,
+      side_effect: contract.side_effect,
+    })
   })
 })

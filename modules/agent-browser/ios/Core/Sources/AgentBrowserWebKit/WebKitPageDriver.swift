@@ -102,6 +102,10 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     }
   }
 
+  public func lastCommittedGetURL() -> URL? {
+    onMain { self.lastCommittedGet[ObjectIdentifier(self.tabs[self.active])] }
+  }
+
   public func rebuildActiveTab(at url: URL) -> Bool {
     onMain {
       let old = self.tabs[self.active]
