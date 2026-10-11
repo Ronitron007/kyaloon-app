@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amul Taaza Toned Fresh Milk 500 ml | Blinkit</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  h1 { font-size: 19px; margin: 0 0 6px; }
+  p { margin: 2px 0; }
+  .add { display: inline-block; margin: 6px 0; padding: 4px 20px; border: 1px solid #318616; border-radius: 6px; color: #318616; font-weight: 600; cursor: pointer; }
+  .under { position: absolute; top: 66vh; left: 16px; right: 16px; }
+  .passive { pointer-events: none; }
+  .wall { position: fixed; left: 0; right: 0; bottom: 0; height: 45vh; padding: 16px; box-sizing: border-box; background: #fff; border-radius: 16px 16px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.2); z-index: 10; }
+  .wall h2 { font-size: 18px; margin: 0 0 8px; }
+  .get { display: block; margin: 12px 0; padding: 10px; text-align: center; background: #318616; color: #fff; border-radius: 8px; text-decoration: none; }
+  .continue { padding: 10px; text-align: center; color: #318616; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Amul Taaza Toned Fresh Milk</h1>
+  <p>500 ml</p>
+  <p>₹29</p>
+  <p class="passive">Price drops at midnight</p>
+  <div class="add" id="add">ADD</div>
+  <div class="under">
+    <p data-under-wall>Fresh from the dairy every morning</p>
+    <button type="button" data-under-wall>Notify me about offers</button>
+    <p class="passive" data-under-wall>Offer ends tonight</p>
+  </div>
+</main>
+<div class="wall" role="dialog" aria-modal="true" tabindex="-1">
+  <div>
+    <h2>Get the blinkit app</h2>
+    <p>Faster checkout and live order tracking.</p>
+    <div>
+      <a class="get" href="https://apps.example/blinkit">Get the app</a>
+      <div class="continue" id="continue">Continue on web</div>
+    </div>
+  </div>
+</div>
+<script>
+  document.getElementById('continue').addEventListener('click', () => { document.querySelector('.wall').remove() })
+</script>
+</body>
+</html>

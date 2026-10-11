@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layers</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; }
+  main { padding: 16px; }
+  .layer { position: fixed; box-sizing: border-box; padding: 8px; background: #fff; border: 1px solid #ccc; }
+  .sheet { left: 0; right: 0; bottom: 0; height: 40vh; z-index: 3; }
+  .strip { left: 0; right: 0; top: 0; height: 10vh; z-index: 2; }
+  .box { left: 10vw; width: 80vw; top: 40vh; height: 15vh; z-index: 4; }
+  .stack { left: 0; right: 0; height: 8vh; }
+  .grid { left: 0; right: 0; bottom: 0; height: 75vh; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-content: start; }
+  .grid button { height: 36px; }
+  .page-root { position: fixed; inset: 0; overflow: hidden; }
+  .backdrop { inset: 0; padding: 0; border: 0; background: rgba(0, 0, 0, 0.5); z-index: 5; }
+  .sign-in { left: 0; right: 0; bottom: 0; height: 45vh; z-index: 6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Layer scenarios</h1>
+  <p>Page content behind the layers.</p>
+</main>
+<template id="kinds">
+  <div class="layer sheet"><h2>Your cart</h2><button type="button">Checkout</button></div>
+  <div class="layer strip" role="dialog" aria-label="Offer strip"><span>Free delivery today</span> <button type="button">Close offer</button></div>
+  <div class="layer box" aria-modal="true" aria-label="Pick a size"><button type="button">500 g</button> <button type="button">1 kg</button></div>
+</template>
+<template id="locked">
+  <div class="page-root">
+    <main>
+      <h1>Locked page</h1>
+      <p>Page content under the backdrop.</p>
+      <ul><li>Milk</li><li>Bread</li><li>Eggs</li><li>Butter</li><li>Curd</li><li>Paneer</li><li>Cheese</li><li>Ghee</li></ul>
+      <button type="button">Under the backdrop</button>
+    </main>
+  </div>
+  <div class="layer backdrop"></div>
+  <div class="layer sign-in" role="dialog" aria-label="Sign in"><button type="button">Not now</button></div>
+</template>
+<script>
+  const scenario = location.hash.slice(1)
+  if (scenario === 'kinds') {
+    document.body.append(document.getElementById('kinds').content.cloneNode(true))
+  }
+  if (scenario === 'locked') {
+    document.querySelector('main').remove()
+    document.body.prepend(document.getElementById('locked').content.cloneNode(true))
+  }
+  if (scenario === 'nine') {
+    for (let index = 0; index < 9; index += 1) {
+      const dialog = document.createElement('div')
+      dialog.className = 'layer stack'
+      dialog.setAttribute('role', 'dialog')
+      dialog.setAttribute('aria-label', `Notice ${index + 1}`)
+      dialog.style.top = `${index * 10}vh`
+      dialog.style.zIndex = String(index + 1)
+      dialog.textContent = `Notice ${index + 1}`
+      document.body.append(dialog)
+    }
+  }
+  if (scenario === 'forty') {
+    const grid = document.createElement('div')
+    grid.className = 'layer grid'
+    grid.setAttribute('role', 'dialog')
+    grid.setAttribute('aria-label', 'Pick a slot')
+    for (let index = 0; index < 40; index += 1) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = `Slot ${index + 1}`
+      grid.append(button)
+    }
+    document.body.append(grid)
+  }
+</script>
+</body>
+</html>

@@ -28,7 +28,7 @@ The spec names 8 files. `isomorphic/ariaSnapshotRenderer.ts` imports two functio
 
 ## Changes
 
-The changes do not change what the code does. Except for the first-line comment, each change is a type change or an import path.
+Changes 1 to 8 do not change what the code does. Except for the first-line comment, each of them is a type change or an import path. Change 9 changes how a node gets its ref. Change 10 exports a function.
 
 1. All files: a new first line, `/*! Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0. Modified by Kyaloon. */`. esbuild keeps a `/*!` comment as a legal comment. The original header stays below the new line.
 
@@ -44,8 +44,22 @@ The changes do not change what the code does. Except for the first-line comment,
 
 7. `injected/roleUtils.ts`: `validRoles.includes(role as any)` is now `role as AriaRole`. `.includes(element as any)` on the label list is now `element as HTMLLabelElement`.
 
-8. `injected/ariaSnapshot.ts`: `computeAriaRef` reads and writes `_ariaRef` through `Element & { _ariaRef?: AriaRef }`. `cachedRegex` uses one local `holder` of type `aria.AriaTextValue & { [cachedRegexSymbol]?: RegExp | null }`. `ariaNodeElement` and `setAriaNodeElement` use `aria.AriaNode & { [elementSymbol]: Element }`.
+8. `injected/ariaSnapshot.ts`: `computeAriaRef` reads and writes `_ariaRef` through `Element & { _ariaRef?: AriaRef }`. `cachedRegex` uses one local `holder` of type `aria.AriaTextValue & { [cachedRegexSymbol]?: RegExp | null }`. `ariaNodeElement` and `setAriaNodeElement` use `aria.AriaNode & { [elementSymbol]: Element }`. Change 9 later removed the `_ariaRef` part.
 
 Changes 4 to 8 remove each `any`, because the repo allows no `any`, also in vendored files. After changes 2 and 3, the strict TypeScript check of the repo found no error.
+
+9. `injected/ariaSnapshot.ts`: the caller gives the refs.
+
+   - `AriaTreeOptions` and `InternalOptions` have a new optional function, `refFor(ariaNode, element)`. The `ai` mode passes it on.
+
+   - `computeAriaRef` keeps the Playwright rule for which node gets a ref: a visible node that receives pointer events. For such a node, it calls `refFor`. When `refFor` returns a number, the node gets that number as its ref, as a string. When `refFor` returns `undefined` or is absent, the node gets no ref.
+
+   - The module counter `lastRef`, the type `AriaRef` and the `_ariaRef` property on the element are removed. Thus this file writes nothing on a page element.
+
+   - The page runtime gives refs from its `RefRegistry` (`src/agent/runtime/refs.ts`): `ref_base + n`, with one map from element to ref in the private world.
+
+   - Playwright gave a new ref when the role or the name of an element changed. The registry maps elements only, so one element keeps one ref while it lives.
+
+10. `injected/ariaSnapshot.ts`: `ariaNodeElement` is exported. The page reader uses it to get the element of each node.
 
 Add each later change to this list.

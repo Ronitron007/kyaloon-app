@@ -1,4 +1,6 @@
-const runtime = { version: 1 } as const
+import { observe } from './observe'
+
+const runtime = { version: 1, observe } as const
 
 declare global {
   var __ky: typeof runtime | undefined

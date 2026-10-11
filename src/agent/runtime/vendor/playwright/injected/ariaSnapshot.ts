@@ -30,26 +30,20 @@ export type AriaSnapshot = {
   iframeRefs: string[];
 };
 
-type AriaRef = {
-  role: string;
-  name: string;
-  ref: string;
-};
-
-let lastRef = 0;
-
 export type AriaTreeOptions = {
   mode: 'ai' | 'default' | 'codegen' | 'autoexpect';
   refPrefix?: string;
   doNotRenderActive?: boolean;
   depth?: number;
   boxes?: boolean;
+  refFor?: (ariaNode: aria.AriaNode, element: Element) => number | undefined;
 };
 
 type InternalOptions = {
   visibility: 'aria' | 'ariaOrVisible' | 'ariaAndVisible',
   refs: 'all' | 'interactable' | 'none',
   refPrefix?: string,
+  refFor?: (ariaNode: aria.AriaNode, element: Element) => number | undefined,
   includeGenericRole?: boolean,
   renderCursorPointer?: boolean,
   renderActive?: boolean,
@@ -64,6 +58,7 @@ function toInternalOptions(options: AriaTreeOptions): InternalOptions {
       visibility: 'ariaOrVisible',
       refs: 'interactable',
       refPrefix: options.refPrefix,
+      refFor: options.refFor,
       includeGenericRole: true,
       renderActive: !options.doNotRenderActive,
       renderCursorPointer: true,
@@ -224,13 +219,9 @@ function computeAriaRef(ariaNode: aria.AriaNode, options: InternalOptions) {
   if (options.refs === 'interactable' && (!ariaNode.box.visible || !ariaNode.receivesPointerEvents))
     return;
 
-  const element = ariaNodeElement(ariaNode);
-  let ariaRef = (element as Element & { _ariaRef?: AriaRef })._ariaRef as AriaRef | undefined;
-  if (!ariaRef || ariaRef.role !== ariaNode.role || ariaRef.name !== ariaNode.name) {
-    ariaRef = { role: ariaNode.role, name: ariaNode.name, ref: (options.refPrefix ?? '') + 'e' + (++lastRef) };
-    (element as Element & { _ariaRef?: AriaRef })._ariaRef = ariaRef;
-  }
-  ariaNode.ref = ariaRef.ref;
+  const ref = options.refFor?.(ariaNode, ariaNodeElement(ariaNode));
+  if (ref !== undefined)
+    ariaNode.ref = String(ref);
 }
 
 function toAriaNode(element: Element, options: InternalOptions, nameSourceElements: Map<aria.AriaNode, Set<Element> | undefined>): aria.AriaNode | null {
@@ -537,7 +528,7 @@ export function renderAriaTreeAsJSON(ariaSnapshot: AriaSnapshot, publicOptions: 
 
 const elementSymbol = Symbol('element');
 
-function ariaNodeElement(ariaNode: aria.AriaNode): Element {
+export function ariaNodeElement(ariaNode: aria.AriaNode): Element {
   return (ariaNode as aria.AriaNode & { [elementSymbol]: Element })[elementSymbol];
 }
 
