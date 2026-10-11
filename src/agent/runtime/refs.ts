@@ -6,6 +6,7 @@ class RefRegistry {
   private freshAbove: number | undefined
   private readonly refs = new WeakMap<Element, number>()
   private readonly elements = new Map<number, WeakRef<Element>>()
+  private readonly identities = new Map<number, string>()
 
   setBase(base: number): void {
     if (this.baseSet) return
@@ -24,6 +25,14 @@ class RefRegistry {
 
   element(ref: number): Element | undefined {
     return this.elements.get(ref)?.deref()
+  }
+
+  see(ref: number, identity: string): void {
+    this.identities.set(ref, identity)
+  }
+
+  seenAs(ref: number): string | undefined {
+    return this.identities.get(ref)
   }
 
   knownRef(el: Element): number | undefined {

@@ -5,7 +5,7 @@ import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS
 import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
 import { readFrames } from './frames'
-import { isFormNode, mapNode, subtreeText, textItem, type Mapped } from './items'
+import { identityOf, isFormNode, mapNode, subtreeText, textItem, type Mapped } from './items'
 import { coverage, hitAt, isLayerCandidate, layerKind, locate, positionReader, reaches, view, viewport, type Box, type Viewport } from './layout'
 import { readSignals } from './signals'
 import { readStage, rememberPaymentHosts } from './stage'
@@ -45,6 +45,7 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
 
   const toItem = (mapped: Mapped, element: Element | undefined, layer: Layer | undefined): ObservationItem => {
     if (mapped.kind === 'static') return mapped.item
+    if (element !== undefined) refs.see(mapped.ref, identityOf(element))
     const pos = layer === undefined && element !== undefined ? positionOf(element) : undefined
     const attrs = pos === undefined ? mapped.attrs : { ...mapped.attrs, pos }
     return { kind: 'element', fresh: refs.isFresh(mapped.ref), ref: mapped.ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }

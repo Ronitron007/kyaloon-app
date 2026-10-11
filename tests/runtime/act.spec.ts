@@ -91,6 +91,30 @@ test.describe('click', () => {
   })
 })
 
+test.describe('stale refs', () => {
+  test('a ref whose element now has another name is ref_stale and does not run, an unchanged element still clicks, and the next observe takes the new name', async ({ page }) => {
+    await open(page, 'actions.html')
+    const parts = await observe(page)
+    const add = refNamed(parts, 'ADD')
+    const notify = refNamed(parts, 'Notify me')
+    await page.evaluate(() => {
+      const control = document.querySelector('[data-add]')
+      if (control === null) throw new Error('actions.html has no ADD control')
+      control.textContent = 'Remove'
+    })
+
+    expect(await act(page, { type: 'click', ref: add })).toEqual({ status: 'not_run', reason: 'ref_stale' })
+    expect(await locate(page, { type: 'click', ref: add })).toEqual({ reason: 'ref_stale' })
+    expect((await actionsState(page)).adds).toBe(0)
+    expect(split(await act(page, { type: 'click', ref: notify })).result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect((await actionsState(page)).notifies).toBe(1)
+
+    expect(refNamed(await observe(page), 'Remove')).toBe(add)
+    expect(split(await act(page, { type: 'click', ref: add })).result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect((await actionsState(page)).adds).toBe(1)
+  })
+})
+
 test.describe('covered.html', () => {
   test('a covered button is covered with the ref of the cover as ref_hint, and a disabled button is disabled; neither runs', async ({ page }) => {
     await open(page, 'covered.html')

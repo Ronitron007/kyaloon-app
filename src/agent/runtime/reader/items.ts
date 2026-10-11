@@ -1,5 +1,6 @@
 import type { ObservationAttributes, ObservationItem, ObservationOption, Role } from '../../agent-contracts'
 import { LABEL_UNITS, MAX_OPTIONS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
+import { getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
 import { refOf, type AriaNodeJSON, type AriaTree } from './aria'
 import { controlValue, fieldClassOf, maskValue } from './fields'
 
@@ -57,6 +58,11 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): M
     return { kind: 'element', ref, role: 'generic', name: pageString(text, LABEL_UNITS), attrs: attributes(node, element), options: [], consumed: true }
   }
   return textItem(text)
+}
+
+export function identityOf(element: Element): string {
+  const name = getElementAccessibleNameText(element, false) || (element instanceof HTMLElement ? element.innerText : (element.textContent ?? ''))
+  return `${getAriaRole(element) ?? 'generic'} ${pageString(normalizeWhiteSpace(name), LABEL_UNITS)}`
 }
 
 export function isFormNode(node: AriaNodeJSON): boolean {

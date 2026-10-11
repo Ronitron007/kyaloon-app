@@ -155,6 +155,6 @@ export type LocateCall = z.infer<typeof LocateCall>
 
 export const LocateOutcome = z.union([
   z.strictObject({ rect: z.strictObject({ x: z.number(), y: z.number(), width: z.number().min(0), height: z.number().min(0) }) }),
-  z.strictObject({ reason: ActionReason.extract(['ref_unknown', 'selector_none', 'point_outside', 'hidden']) }),
+  z.strictObject({ reason: ActionReason.extract(['ref_unknown', 'ref_stale', 'selector_none', 'point_outside', 'hidden']) }),
 ])
 export type LocateOutcome = z.infer<typeof LocateOutcome>

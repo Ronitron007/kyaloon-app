@@ -1,5 +1,6 @@
 import type { NativeAction } from '../../agent-contracts'
 import type { ActOutcome } from '../bridge'
+import { identityOf } from '../reader/items'
 import { refs } from '../refs'
 import { normalizeWhiteSpace } from '../text'
 import { isElementVisible, isInsideScope, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
@@ -14,7 +15,7 @@ export type Point = { x: number; y: number }
 export type Target = { kind: 'ref'; ref: number } | { kind: 'selector'; selector: string; match: string | undefined } | { kind: 'point'; x: number; y: number }
 export type Ready = { element: Element; point: Point; offscreen: boolean }
 
-export type Unresolved = { status: 'not_run'; reason: 'ref_unknown' | 'selector_none' | 'point_outside' }
+export type Unresolved = { status: 'not_run'; reason: 'ref_unknown' | 'ref_stale' | 'selector_none' | 'point_outside' }
 
 export type TargetFields = { type: string; ref?: number; selector?: string; match?: string; x?: number; y?: number }
 
@@ -36,7 +37,9 @@ export function resolveTarget(action: NativeAction): { element: Element } | Unre
   switch (target?.kind) {
     case 'ref': {
       const element = refs.element(target.ref)
-      return element?.isConnected ? { element } : { status: 'not_run', reason: 'ref_unknown' }
+      if (!element?.isConnected) return { status: 'not_run', reason: 'ref_unknown' }
+      const seen = refs.seenAs(target.ref)
+      return seen === undefined || seen === identityOf(element) ? { element } : { status: 'not_run', reason: 'ref_stale' }
     }
     case 'selector': {
       const element = queryAll(target.selector)?.find((candidate) => target.match === undefined || hasText(candidate, target.match))
