@@ -66,7 +66,7 @@ Decision: vendor Playwright's reader. Its full-page output needs the visible-are
 
 | Source | License | Take | Change |
 |---|---|---|---|
-| Playwright v1.64.0: `injected/src/{ariaSnapshot,roleUtils,domUtils,ariaSnapshotDistiller}.ts`, `isomorphic/{ariaSnapshot,ariaSnapshotRenderer,stringUtils,cssTokenizer}.ts` | Apache-2.0, with NOTICE | The aria tree, roles and names, visibility, the AI-mode distiller | Relative imports instead of `@isomorphic/*`. A local type in place of the `yaml` type import. Integer refs from our registry. Each change is listed in `vendor/playwright/README.md`. |
+| Playwright v1.64.0: `injected/src/{ariaSnapshot,roleUtils,domUtils,ariaSnapshotDistiller}.ts`, `isomorphic/{ariaSnapshot,ariaSnapshotRenderer,stringUtils,cssTokenizer,yaml}.ts` | Apache-2.0, with NOTICE | The aria tree, roles and names, visibility, the AI-mode distiller | Relative imports instead of `@isomorphic/*`. A local type in place of the `yaml` type import. Integer refs from our registry. Each change is listed in `vendor/playwright/README.md`. |
 | Playwright `injectedScript.ts` (`checkElementStates`, `expectHitTarget`) | Apache-2.0 | Visible, stable, hit-test and enabled checks | Ported as functions, without the retry loop |
 | page-agent `clickElement` | MIT | The W3C pointer and mouse event order | Reference only |
 | browser-use `_build_search_page_js` | MIT | The text search of `extract` and `scroll_to_text` | Reference only |
@@ -238,7 +238,7 @@ Fixture pages are synthetic copies of the structures seen in the spike: a Blinki
 
 | ID | Decision | Rejected |
 |---|---|---|
-| P1 | Vendor 8 Playwright files at v1.64.0 | page-agent (DOM writes, missed the dialog); the 328 KB prebuilt Playwright script (230 KB unused, private constructor, no way to change refs) |
+| P1 | Vendor 9 Playwright files at v1.64.0. The 9th file is `isomorphic/yaml.ts`, because `ariaSnapshotRenderer.ts` imports its two escape functions. | page-agent (DOM writes, missed the dialog); the 328 KB prebuilt Playwright script (230 KB unused, private constructor, no way to change refs) |
 | P2 | Refs `ref_base + n` with a per-controller document counter | Refs that restart at 1 on each page |
 | P3 | The runtime returns structured parts, and Swift renders the text | The runtime renders the text, so the budget logic would sit in two places |
 | P4 | One script in the main frame, no `signals.js`, no message handler in phase B | A script in every frame, and a handler that nothing uses yet |

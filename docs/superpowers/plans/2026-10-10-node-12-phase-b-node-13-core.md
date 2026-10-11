@@ -48,7 +48,7 @@
 | `src/agent/runtime/reader/{aria,items,layout,fields,stage,signals,siteHints}.ts` | The reader |
 | `src/agent/runtime/act/{targets,pointer,typing,keys,scroll,wait,reads,index}.ts` | The actions |
 | `src/agent/runtime/settle.ts` | Settle |
-| `src/agent/runtime/vendor/playwright/**` | 8 vendored files, `LICENSE`, `NOTICE`, `README.md` |
+| `src/agent/runtime/vendor/playwright/**` | 9 vendored files, `LICENSE`, `NOTICE`, `README.md` |
 | `scripts/build-agent-runtime.mjs` | esbuild bundle, generated Swift file, `--check` |
 | `playwright.config.ts`, `tests/runtime/*.spec.ts`, `tests/runtime/pages/*.html` | WebKit runtime tests and fixture pages |
 | `modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/{RuntimeBridgeTypes,RuntimeSettings,ObservationComposer,AppActivity,ActionRegistry}.swift` | Typed bridge, settings, composer, scene state, registry copy |
@@ -88,7 +88,7 @@
 ### Task 2: Vendored reader and the build pipeline
 
 **Files:**
-- Create: `src/agent/runtime/vendor/playwright/` with `injected/{ariaSnapshot,roleUtils,domUtils,ariaSnapshotDistiller}.ts`, `isomorphic/{ariaSnapshot,ariaSnapshotRenderer,stringUtils,cssTokenizer}.ts`, `LICENSE`, `NOTICE`, `README.md`
+- Create: `src/agent/runtime/vendor/playwright/` with `injected/{ariaSnapshot,roleUtils,domUtils,ariaSnapshotDistiller}.ts`, `isomorphic/{ariaSnapshot,ariaSnapshotRenderer,stringUtils,cssTokenizer,yaml}.ts`, `LICENSE`, `NOTICE`, `README.md`
 - Create: `src/agent/runtime/index.ts`, `scripts/build-agent-runtime.mjs`, `playwright.config.ts`, `tests/runtime/version.spec.ts`
 - Generated: `modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/RuntimeSource.generated.swift`
 - Modify: `package.json` (devDependencies `esbuild`, `@playwright/test`; scripts `build:runtime`, `test:runtime`), `.gitignore` (`src/agent/runtime/.build/`)
@@ -96,7 +96,7 @@
 **Interfaces:**
 - Produces: `npm run build:runtime` (`node scripts/build-agent-runtime.mjs`) writes `src/agent/runtime/.build/runtime.js` and the Swift file `public enum RuntimeSource { public static let script: String }`. `npm run test:runtime` is `npm run build:runtime && playwright test`. `node scripts/build-agent-runtime.mjs --check` exits 1 when the committed Swift file differs. `__ky.version === 1`. Vitest keeps its `src/**/*.test.ts` include, so it never loads `tests/runtime/*.spec.ts`.
 
-- [ ] **Step 1: Vendor.** Copy the 8 files from the Playwright tag `v1.64.0`. Replace `@isomorphic/...` imports with relative paths. Replace the `import type * as yamlTypes from 'yaml'` use with a local type that covers the fields used. Add `/*! Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0. Modified by Kyaloon. */` at the top of each file. Write `README.md` with the tag, the commit SHA and every change. Run: `npm run typecheck`. Expected: PASS. Fix strict errors with the smallest change and list each change in the README.
+- [ ] **Step 1: Vendor.** Copy the 9 files from the Playwright tag `v1.64.0`. The 9th file is `isomorphic/yaml.ts`, because `isomorphic/ariaSnapshotRenderer.ts` imports `yamlEscapeKeyIfNeeded` and `yamlEscapeValueIfNeeded` from it. Replace `@isomorphic/...` imports with relative paths. Replace the `import type * as yamlTypes from 'yaml'` use with a local type that covers the fields used. Add `/*! Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0. Modified by Kyaloon. */` at the top of each file. Write `README.md` with the tag, the commit SHA and every change. Run: `npm run typecheck`. Expected: PASS. Fix strict errors with the smallest change and list each change in the README.
 - [ ] **Step 2: Write the failing test.** `tests/runtime/version.spec.ts`: load `about:blank`, add `src/agent/runtime/.build/runtime.js` with `page.addInitScript`, expect `await page.evaluate(() => globalThis.__ky.version)` to be `1`.
 - [ ] **Step 3: Implement the build.** esbuild: entry `src/agent/runtime/index.ts`, `bundle`, `format: 'iife'`, `target: 'safari17'`, `minify`, `legalComments: 'external'`. Fail when the output contains `zod` or exceeds 250,000 bytes. The Swift file uses a raw string literal whose `#` count does not occur in the source. Add the devDependencies with `npm install -D esbuild @playwright/test`, then check the rolldown count.
 - [ ] **Step 4: Run.** Run: `npx playwright install webkit && npm run test:runtime && npm run typecheck`. Expected: PASS.
