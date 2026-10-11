@@ -3,7 +3,7 @@ import type { ActRead } from '../bridge'
 import { controlValue, fieldClassOf, maskValue } from '../reader/fields'
 import { scroller } from '../reader/layout'
 import { refs } from '../refs'
-import { cutUnits, LABEL_UNITS, normalizeWhiteSpace, pageString, sanitizePageText, wrapUnits } from '../text'
+import { cutUnits, isIconGlyph, LABEL_UNITS, normalizeWhiteSpace, pageString, sanitizePageText, wrapUnits } from '../text'
 import { elementSafeTagName, isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { getAriaChecked, getAriaDisabled, getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
 import { hasText, queryAll, resolveTarget, targetOf, TEXT_INPUT_TYPES, visibleText, type Done, type Prepared } from './targets'
@@ -46,6 +46,7 @@ export class ReadLines {
   }
 
   text(raw: string): void {
+    if (isIconGlyph(raw)) return
     for (const piece of wrapUnits(clean(raw), LINE_UNITS)) this.line(piece)
   }
 

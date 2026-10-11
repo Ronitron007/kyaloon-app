@@ -370,6 +370,23 @@ test.describe('actions.html: reads', () => {
   })
 })
 
+test.describe('seo-heading.html: reads', () => {
+  test('get_text drops an icon glyph, but keeps a quantity 1, a lone ₹ and a size letter', async ({ page }) => {
+    await open(page, 'seo-heading.html')
+    const lines = readOf(await act(page, { type: 'get_text' })).lines
+    expect(lines).toContain('Delivery in 8 minutes')
+    expect(lines).not.toContain('œ')
+    expect(lines).not.toContain('!')
+
+    await page.evaluate(() => {
+      const bar = document.querySelector('.add-bar')
+      if (bar === null) throw new Error('seo-heading.html has no add bar')
+      bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div>'
+    })
+    expect(readOf(await act(page, { type: 'get_text' })).lines).toEqual(expect.arrayContaining(['₹', '4,407', 'M', '1']))
+  })
+})
+
 test.describe('login-otp.html: secrets in reads', () => {
   test('after the page fills the code 1234, find_elements shows {{secret}} for each code box, and the other reads stay as they were', async ({ page }) => {
     await open(page, 'login-otp.html')

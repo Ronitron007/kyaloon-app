@@ -10,6 +10,7 @@ export const MAX_OPTIONS = 20
 const PAGE_LESS_THAN = '‹'
 const PAGE_LEFT_BRACE = '｛'
 const ELLIPSIS = '…'
+const READABLE_CHARACTER = /^[\p{Nd}\p{Sc}A-Za-z]$/u
 
 export function sanitizePageText(raw: string): string {
   return raw.replace(/</g, PAGE_LESS_THAN).replace(/\{/g, PAGE_LEFT_BRACE)
@@ -28,6 +29,11 @@ export function pageString(raw: string, max: number): string {
 
 export function normalizeWhiteSpace(raw: string): string {
   return raw.replace(/[​­]/g, '').trim().replace(/\s+/g, ' ')
+}
+
+export function isIconGlyph(text: string): boolean {
+  const characters = Array.from(text.trim())
+  return characters.length === 1 && !READABLE_CHARACTER.test(characters[0] ?? '')
 }
 
 export function wrapUnits(value: string, max: number): string[] {

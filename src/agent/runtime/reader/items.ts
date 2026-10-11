@@ -1,5 +1,5 @@
 import type { ObservationAttributes, ObservationItem, ObservationOption, Role } from '../../agent-contracts'
-import { LABEL_UNITS, MAX_OPTIONS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
+import { isIconGlyph, LABEL_UNITS, MAX_OPTIONS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
 import { getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
 import { refOf, type AriaNodeJSON, type AriaTree } from './aria'
 import { controlValue, fieldClassOf, maskValue } from './fields'
@@ -31,7 +31,6 @@ const INTERACTIVE: Partial<Record<AriaNodeJSON['role'], ElementRole>> = {
 
 const FORM_ROLES = new Set<string>(['textbox', 'searchbox', 'spinbutton', 'combobox'])
 const INLINE_ROLES = new Set<string>(['strong', 'emphasis', 'code', 'mark', 'superscript', 'subscript', 'time', 'term', 'insertion', 'deletion'])
-const READABLE_CHARACTER = /^[\p{Nd}\p{Sc}A-Za-z]$/u
 
 export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): Mapped | undefined {
   if (node.role === 'iframe') return undefined
@@ -76,11 +75,6 @@ export function isFormNode(node: AriaNodeJSON): boolean {
 export function textItem(text: string): Mapped | undefined {
   if (isIconGlyph(text)) return undefined
   return { kind: 'static', item: { kind: 'text', text: pageString(text, TEXT_UNITS) }, consumed: true }
-}
-
-function isIconGlyph(text: string): boolean {
-  const characters = Array.from(text.trim())
-  return characters.length === 1 && !READABLE_CHARACTER.test(characters[0] ?? '')
 }
 
 export function subtreeText(node: AriaNodeJSON): string {
