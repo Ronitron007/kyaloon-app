@@ -50,10 +50,18 @@ public final class WebKitRuntime: PageRuntime {
     guard !Thread.isMainThread else { return .notSent(detail: "main_thread") }
     guard let call = try? object() else { return .notSent(detail: "action_json") }
     let started = DispatchTime.now()
-    if let failure: RuntimeReply<Reply> = checkVersion(deadlineMs: deadlineMs) { return failure }
+    let document: Int
+    switch checkVersion(deadlineMs: deadlineMs) {
+    case .value(let verified): document = verified
+    case .timedOut: return .timedOut
+    case .invalid: return .invalid
+    case .notSent(let detail): return .notSent(detail: detail)
+    }
+    if let base = call["ref_base"] as? Int, base != RefBase.of(document: document) { return .notSent(detail: "document_changed") }
     let outcome = evaluate(deadlineMs: deadlineMs - Self.elapsedMs(since: started)) { webView, finish in
       webView.callAsyncJavaScript("return JSON.stringify(await globalThis.__ky.\(name)(call))", arguments: ["call": call], in: nil, in: self.world, completionHandler: finish)
     }
+    guard driver.documentCounter == document else { return .invalid }
     switch outcome {
     case .timedOut:
       return .timedOut
@@ -64,11 +72,11 @@ public final class WebKitRuntime: PageRuntime {
     }
   }
 
-  private func checkVersion<Reply>(deadlineMs: Int) -> RuntimeReply<Reply>? {
+  private func checkVersion(deadlineMs: Int) -> RuntimeReply<Int> {
     let started = DispatchTime.now()
     while true {
       let document = driver.documentCounter
-      if lock.withLock({ verifiedDocument == document }) { return nil }
+      if lock.withLock({ verifiedDocument == document }) { return .value(document) }
       let remaining = deadlineMs - Self.elapsedMs(since: started)
       guard remaining > 0 else { return .timedOut }
       let outcome = evaluate(deadlineMs: remaining) { webView, finish in
@@ -77,7 +85,7 @@ public final class WebKitRuntime: PageRuntime {
       switch outcome {
       case .value(.replied("1")):
         lock.withLock { verifiedDocument = document }
-        return nil
+        return .value(document)
       case .value(.replied("missing")), .value(.failed):
         return .notSent(detail: "runtime_unavailable")
       case .value(.replied):

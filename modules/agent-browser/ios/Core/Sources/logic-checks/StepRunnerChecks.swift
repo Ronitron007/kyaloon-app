@@ -639,6 +639,18 @@ func runtimeStepChecks(_ c: Checker) {
 
   do {
     let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.locateReply = .value(.rect(PageRect(x: 1, y: 2, width: 3, height: 4)))
+    let runner = Fixture.runner(driver: driver, runtime: runtime, onHighlight: { _ in driver.documentCounter += 1 })
+    let reply = try runner.step(Fixture.request([click, click]))
+    c.equal("ref base: a commit after the ref base read stops the rest with after_navigation",
+            reply.results.map(line), ["ok//method:pointer", "not_run/after_navigation/"])
+    c.equal("ref base: locate and act carry the base of one counter read", [runtime.locateCalls.first?.refBase, runtime.calls.first?.refBase], [300_000, 300_000])
+  } catch { c.check("ref base: one counter read", false, "\(error)") }
+
+  do {
+    let driver = FakeDriver()
     driver.documentCounter = 7
     let runtime = FakeRuntime()
     runtime.observeReply = .value(productParts())

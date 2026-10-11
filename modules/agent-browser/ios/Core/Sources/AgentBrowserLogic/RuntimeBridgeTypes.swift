@@ -1,5 +1,11 @@
 import Foundation
 
+public enum RefBase {
+  public static func of(document: Int) -> Int {
+    document * 100_000
+  }
+}
+
 public struct ObserveCall: Equatable {
   public var refBase: Int
   public var paymentHosts: [String]

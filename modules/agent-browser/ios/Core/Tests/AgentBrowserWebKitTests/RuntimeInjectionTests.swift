@@ -38,6 +38,16 @@ final class RuntimeInjectionTests: XCTestCase {
   };
   """
 
+  private static let countingActStub = """
+  globalThis.__ky = {
+    version: 1,
+    act() {
+      globalThis.acts = (globalThis.acts || 0) + 1;
+      return { status: 'ok' };
+    },
+  };
+  """
+
   private func productPage() -> String {
     "<title>Whey</title><h1>Whey</h1><button>ADD</button>"
   }
@@ -54,10 +64,11 @@ final class RuntimeInjectionTests: XCTestCase {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: Self.observeStub)
     loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
-    let reply = background { runtime.observe(ObserveCall(refBase: 300_000, paymentHosts: ["razorpay.com", "payu.in"]), deadlineMs: 5_000) }
+    let refBase = driver.documentCounter * 100_000
+    let reply = background { runtime.observe(ObserveCall(refBase: refBase, paymentHosts: ["razorpay.com", "payu.in"]), deadlineMs: 5_000) }
     guard case .value(let parts) = reply else { return XCTFail("expected a value, got \(reply)") }
     guard case .items(let items, let truncated) = parts.content else { return XCTFail("expected items, got \(parts.content)") }
-    XCTAssertEqual(items, [.element(ObservationItemPart.Element(ref: 300_001, role: "button", name: "ADD"))])
+    XCTAssertEqual(items, [.element(ObservationItemPart.Element(ref: refBase + 1, role: "button", name: "ADD"))])
     XCTAssertEqual(truncated, 0)
     XCTAssertEqual(parts.stage, "unknown")
     XCTAssertEqual(parts.signals.cartCount, 2)
@@ -94,11 +105,23 @@ final class RuntimeInjectionTests: XCTestCase {
     let before = driver.documentCounter
     let started = Date()
     let reply = background {
-      runtime.act(ActCall(index: 0, rawAction: #"{"type":"navigate","url":"about:blank"}"#, refBase: 300_000), deadlineMs: 5_000)
+      runtime.act(ActCall(index: 0, rawAction: #"{"type":"navigate","url":"about:blank"}"#, refBase: before * 100_000), deadlineMs: 5_000)
     }
     XCTAssertEqual(reply, .invalid)
     XCTAssertLessThan(Date().timeIntervalSince(started), 1)
     waitUntil("the second document commits") { driver.documentCounter == before + 1 }
+  }
+
+  func testACallWithTheBaseOfAnOlderDocumentIsNotSent() {
+    let driver = WebKitPageDriver(dataStoreId: UUID())
+    let runtime = WebKitRuntime(driver: driver, source: Self.countingActStub)
+    loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
+    let document = driver.documentCounter
+    let stale = background { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: (document - 1) * 100_000), deadlineMs: 5_000) }
+    XCTAssertEqual(stale, .notSent(detail: "document_changed"))
+    XCTAssertEqual(evaluate("String(globalThis.acts)", in: Self.agentWorld, on: driver.activeWebView), "undefined")
+    let current = background { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: document * 100_000), deadlineMs: 5_000) }
+    XCTAssertEqual(current, .value(ActOutcome(status: .ok)))
   }
 
   func testDocumentCounterRises() {

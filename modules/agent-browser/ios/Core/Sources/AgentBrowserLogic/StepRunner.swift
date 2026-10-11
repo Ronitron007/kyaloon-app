@@ -308,14 +308,14 @@ public final class StepRunner {
   }
 
   private func pageAct(_ action: ActionPayload, row: ActionRow, rawAction: String, index: Int, endMs: Int) -> Acted {
-    let refBase = driver.documentCounter * 100_000
+    let documents = driver.documentCounter
+    let refBase = RefBase.of(document: documents)
     let targeted = action.ref != nil || action.selector != nil
     if let onHighlight, Self.highlighted.contains(action.type) || (action.type == "press_key" && targeted) {
       let located = call(deadlineMs: min(settings.readCallMs, endMs - clock.nowMs()), { runtime.locate(LocateCall(rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
       if case .value(.rect(let rect)) = located { onHighlight(rect) }
     }
     let deadline = min(row.defaultDeadlineMs, endMs - clock.nowMs())
-    let documents = driver.documentCounter
     let reply = call(deadlineMs: deadline, { runtime.act(ActCall(index: index, rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
     let navigated = driver.documentCounter > documents
     func result(_ status: ActionStatus, _ reason: String? = nil, _ detail: String? = nil) -> ActionResult {
@@ -448,7 +448,7 @@ public final class StepRunner {
     limits.replyBytes = max(limits.replyBytes - reserveBytes, 0)
     let parts: ObserveParts
     if activity.isActive, !facts.terminated,
-       case .value(let observed) = call(deadlineMs: deadlineMs, { runtime.observe(ObserveCall(refBase: driver.documentCounter * 100_000, paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: $0) }) {
+       case .value(let observed) = call(deadlineMs: deadlineMs, { runtime.observe(ObserveCall(refBase: RefBase.of(document: driver.documentCounter), paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: $0) }) {
       parts = observed
     } else {
       parts = ObserveParts(stage: "unknown", content: .unavailable(facts.terminated ? "process_terminated" : "loading"))
