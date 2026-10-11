@@ -114,6 +114,24 @@ test.describe('stale refs', () => {
     expect((await actionsState(page)).adds).toBe(1)
   })
 
+  test('a ref that find_elements lists with its new name clicks, and a ref past the limit of the list stays ref_stale', async ({ page }) => {
+    await open(page, 'actions.html')
+    const parts = await observe(page)
+    const notify = refNamed(parts, 'Notify me')
+    const add = refNamed(parts, 'ADD')
+    await page.evaluate(() => {
+      const [sold, control] = Array.from(document.querySelectorAll('.variants .add'))
+      if (sold === undefined || control === undefined) throw new Error('actions.html has no two add controls')
+      sold.textContent = 'Notified'
+      control.textContent = 'Remove'
+    })
+
+    expect(readOf(await act(page, { type: 'find_elements', selector: '.add', limit: 1 })).lines).toEqual([`${notify} generic "Notified"`])
+    expect(split(await act(page, { type: 'click', ref: notify })).result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect(await act(page, { type: 'click', ref: add })).toEqual({ status: 'not_run', reason: 'ref_stale' })
+    expect(await actionsState(page)).toMatchObject({ notifies: 1, adds: 0 })
+  })
+
   test('a name that changes only its digits, as a countdown does, still clicks, and a card that now shows another product is ref_stale', async ({ page }) => {
     await open(page, 'actions.html')
     const labels: Array<[string, string, string]> = [

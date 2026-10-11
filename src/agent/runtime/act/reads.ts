@@ -1,6 +1,7 @@
 import type { NativeAction, ReadKind } from '../../agent-contracts'
 import type { ActRead } from '../bridge'
 import { controlValue, fieldClassOf, maskValue } from '../reader/fields'
+import { identityOf } from '../reader/items'
 import { scroller } from '../reader/layout'
 import { refs } from '../refs'
 import { cutUnits, isIconGlyph, LABEL_UNITS, normalizeWhiteSpace, pageString, sanitizePageText, wrapUnits } from '../text'
@@ -50,16 +51,17 @@ export class ReadLines {
     for (const piece of wrapUnits(clean(raw), LINE_UNITS)) this.line(piece)
   }
 
-  line(line: string): void {
+  line(line: string): boolean {
     const room = Math.min(LINE_UNITS, this.cap - this.units)
     if (room <= 1) {
       this.cut += line.length
-      return
+      return false
     }
     const kept = cutUnits(line, room)
     this.lines.push(kept)
     this.units += kept.length
     if (kept !== line) this.cut += line.length - (kept.length - 1)
+    return true
   }
 
   skip(units: number): void {
@@ -184,7 +186,9 @@ function textRead(root: Element, cap: number, kind: ReadKind, skip?: (element: E
 function findElements(found: Element[], match: string | undefined, limit: number): ActRead {
   const listed = found.filter((element) => isElementVisible(element) && (match === undefined || hasText(element, match)))
   const out = new ReadLines(READ_UNITS)
-  for (const element of listed.slice(0, limit)) out.line(elementLine(element))
+  for (const element of listed.slice(0, limit)) {
+    if (out.line(elementLine(element))) refs.see(refs.refFor(element), identityOf(element))
+  }
   for (const element of listed.slice(limit, limit + FIND_COUNTED)) out.skip(elementLine(element).length)
   return out.read(READ_KINDS.find_elements)
 }
