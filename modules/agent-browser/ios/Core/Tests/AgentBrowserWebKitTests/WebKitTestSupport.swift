@@ -4,6 +4,7 @@ import XCTest
 @testable import AgentBrowserWebKit
 
 let signalsStub = "globalThis.__ky = { version: 1, signals() { return {}; } };"
+let mainThreadQoS = DispatchQoS.QoSClass(rawValue: qos_class_main()) ?? .default
 
 extension XCTestCase {
   /// The driver blocks its caller, so each test calls it from a background queue and waits
@@ -11,7 +12,7 @@ extension XCTestCase {
   func background<T>(_ body: @escaping () -> T) -> T {
     let done = expectation(description: "background call")
     var value: T?
-    DispatchQueue.global(qos: .userInitiated).async {
+    DispatchQueue.global(qos: mainThreadQoS).async {
       value = body()
       done.fulfill()
     }
