@@ -1,7 +1,8 @@
 import type { NativeAction, ReadKind } from '../../agent-contracts'
 import type { ActRead } from '../bridge'
+import { fieldClassOf, maskValue } from '../reader/fields'
 import type { RefRegistry } from '../refs'
-import { cutUnits, LABEL_UNITS, normalizeWhiteSpace, pageString, sanitizePageText, TEXT_UNITS, wrapUnits } from '../text'
+import { cutUnits, LABEL_UNITS, normalizeWhiteSpace, pageString, sanitizePageText, wrapUnits } from '../text'
 import { elementSafeTagName, isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { getAriaChecked, getAriaDisabled, getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
 import { hasText, queryAll, resolveTarget, targetOf, TEXT_INPUT_TYPES, visibleText, type Done, type Prepared } from './targets'
@@ -197,9 +198,14 @@ function elementLine(element: Element, registry: RefRegistry): string {
 }
 
 function shownValue(element: Element): string | undefined {
-  if (element instanceof HTMLInputElement) return TEXT_INPUT_TYPES.has(element.type) && element.type !== 'password' ? pageString(element.value, TEXT_UNITS) : undefined
-  if (element instanceof HTMLTextAreaElement) return pageString(element.value, TEXT_UNITS)
-  if (element instanceof HTMLSelectElement) return pageString(element.selectedOptions[0]?.text ?? '', TEXT_UNITS)
+  const raw = rawValue(element)
+  return raw === undefined ? undefined : maskValue(element, fieldClassOf(element), raw)
+}
+
+function rawValue(element: Element): string | undefined {
+  if (element instanceof HTMLInputElement) return TEXT_INPUT_TYPES.has(element.type) ? element.value : undefined
+  if (element instanceof HTMLTextAreaElement) return element.value
+  if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
   return undefined
 }
 

@@ -79,7 +79,7 @@ test.describe('click', () => {
     const { result, before } = split(await act(page, { type: 'click', ref: refNamed(parts, 'ADD') }))
 
     expect(result).toEqual({ status: 'ok', detail: 'method:pointer' })
-    expect(before).toEqual({ href: page.url(), stage: parts.stage })
+    expect(before).toEqual({ href: page.url(), stage: 'product' })
     const state = await actionsState(page)
     expect(state.adds).toBe(1)
     expect(state.notifies).toBe(0)
@@ -173,6 +173,32 @@ test.describe('actions.html: fields and keys', () => {
 
     expect(await act(page, { type: 'select_option', selector: '#size', option_text: '3 lb' })).toEqual({ status: 'not_run', reason: 'option_missing' })
     expect((await actionsState(page)).changes).toEqual(['2 lb'])
+  })
+
+  test('input_text into a password field, a search field or a one-time-code field is not_run, field_not_allowed, and types nothing', async ({ page }) => {
+    await open(page, 'actions.html')
+    await page.evaluate(() => {
+      const view = window as Window & { __typed?: number }
+      view.__typed = 0
+      const form = document.querySelector('#ask')
+      for (const [id, type, autocomplete] of [
+        ['secret', 'password', ''],
+        ['find', 'search', ''],
+        ['code', 'text', 'one-time-code'],
+      ]) {
+        const input = document.createElement('input')
+        input.id = id
+        input.type = type
+        if (autocomplete) input.setAttribute('autocomplete', autocomplete)
+        input.addEventListener('input', () => (view.__typed = (view.__typed ?? 0) + 1))
+        form?.append(input)
+      }
+    })
+    for (const selector of ['#secret', '#find', '#code']) {
+      expect(await act(page, { type: 'input_text', selector, text: '4242' }), selector).toEqual({ status: 'not_run', reason: 'field_not_allowed' })
+      await expect(page.locator(selector)).toHaveValue('')
+    }
+    expect(await page.evaluate(() => (window as Window & { __typed?: number }).__typed)).toBe(0)
   })
 
   test('an action on the wrong kind of element is not_editable or not_select', async ({ page }) => {
@@ -335,6 +361,28 @@ test.describe('actions.html: reads', () => {
     expect(read.lines.at(-1)).toBe('End of the page')
     expect(new Set(read.lines).size).toBe(read.lines.length)
     expect(await page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1)).toBe(true)
+  })
+})
+
+test.describe('login-otp.html: secrets in reads', () => {
+  test('after the page fills the code 1234, find_elements shows {{secret}} for each code box, and no read shows the code', async ({ page }) => {
+    await open(page, 'login-otp.html')
+    await page.evaluate(() => (window as Window & { fillCode?: (code: string) => void }).fillCode?.('1234'))
+
+    const found = readOf(await act(page, { type: 'find_elements', selector: 'input' }))
+    expect(found.lines.map((line) => line.replace(/^3\d{5} /, ''))).toEqual([
+      'textbox "Mobile number" value="9876543210"',
+      'textbox "Enter OTP" value="{{secret}}"',
+      'textbox "" value="{{secret}}"',
+      'textbox "" value="{{secret}}"',
+      'textbox "" value="{{secret}}"',
+      'textbox "Password"',
+    ])
+    for (const action of [{ type: 'find_elements', selector: 'input' }, { type: 'get_readable' }, { type: 'extract', query: 'code' }, { type: 'get_text' }]) {
+      const read = readOf(await act(page, action))
+      expect(read.lines.length, action.type).toBeGreaterThan(0)
+      for (const line of read.lines) expect(line, action.type).not.toContain('1234')
+    }
   })
 })
 

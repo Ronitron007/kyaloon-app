@@ -1,4 +1,5 @@
-import type { FieldClass, NativeAction } from '../../agent-contracts'
+import type { NativeAction } from '../../agent-contracts'
+import { fieldClassOf, isSecretField } from '../reader/fields'
 import type { RefRegistry } from '../refs'
 import { normalizeWhiteSpace } from '../text'
 import { actionable, resolveTarget, TEXT_INPUT_TYPES, type Done, type Prepared, type Ready } from './targets'
@@ -8,8 +9,6 @@ type InputAction = Extract<NativeAction, { type: 'input_text' }>
 type SelectAction = Extract<NativeAction, { type: 'select_option' }>
 type Field = HTMLInputElement | HTMLTextAreaElement
 
-export const REFUSED_FIELDS: ReadonlySet<FieldClass> = new Set<FieldClass>(['password', 'otp', 'card', 'cvv', 'upi_pin', 'pan', 'aadhaar', 'search'])
-
 const VALUE_REVERTED: Done = { status: 'no_effect', reason: 'no_change', detail: 'value_reverted' }
 
 export async function prepareInput(action: InputAction, registry: RefRegistry): Promise<Prepared> {
@@ -17,8 +16,7 @@ export async function prepareInput(action: InputAction, registry: RefRegistry): 
   if ('reason' in resolved) return { status: 'not_run', reason: resolved.reason }
   const field = resolved.element
   if (!isEditable(field)) return { status: 'not_run', reason: 'not_editable' }
-  const fieldClass = fieldClassOf(field)
-  if (fieldClass !== undefined && REFUSED_FIELDS.has(fieldClass)) return { status: 'not_run', reason: 'field_not_allowed' }
+  if (isSecretField(field) || fieldClassOf(field) === 'search') return { status: 'not_run', reason: 'field_not_allowed' }
   const ready = await actionable(field, action, registry)
   if ('status' in ready) return ready
   return { run: () => typeInto(field, action.text, ready) }
@@ -36,10 +34,6 @@ export async function prepareSelect(action: SelectAction, registry: RefRegistry)
   const ready = await actionable(select, action, registry)
   if ('status' in ready) return ready
   return { run: () => choose(select, option, ready) }
-}
-
-function fieldClassOf(_field: Field): FieldClass | undefined {
-  return undefined
 }
 
 function isEditable(element: Element): element is Field {
