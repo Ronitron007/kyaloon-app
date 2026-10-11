@@ -28,7 +28,7 @@ The spec names 8 files. `isomorphic/ariaSnapshotRenderer.ts` imports two functio
 
 ## Changes
 
-Changes 1 to 8 do not change what the code does. Except for the first-line comment, each of them is a type change or an import path. Change 9 changes how a node gets its ref. Change 10 exports a function. Change 11 changes which text a name holds.
+Changes 1 to 8 do not change what the code does. Except for the first-line comment, each of them is a type change or an import path. Change 9 changes how a node gets its ref. Change 10 exports a function. Change 11 changes which text a name holds. Change 12 removes a value from the tree.
 
 1. All files: a new first line, `/*! Copyright (c) Microsoft Corporation. Licensed under the Apache License, Version 2.0. Modified by Kyaloon. */`. esbuild keeps a `/*!` comment as a legal comment. The original header stays below the new line.
 
@@ -62,6 +62,14 @@ Changes 4 to 8 remove each `any`, because the repo allows no `any`, also in vend
 
 10. `injected/ariaSnapshot.ts`: `ariaNodeElement` is exported. The page reader uses it to get the element of each node.
 
-11. `injected/roleUtils.ts`: the value of an `input` or a `textarea` no longer goes into the name of another element. Two places in `getTextAlternativeInternal`, in the rule for an embedded control: the textbox branch and the `input` fallback of the combobox branch now return an empty string, in place of the value. The accessible name rule (step 2E) puts the value of a text field that sits in a label, a button or a `aria-labelledby` target into the name of that label or button. A secret value, for example the boxes of a one-time code in one label, then reaches the reply in a name. The field keeps its own name, and the reader shows its own value separately, masked when it is secret.
+11. `injected/roleUtils.ts`: the value of a field no longer goes into the name of another element. The accessible name rule (step 2E) puts the value of a field that sits in a label, a button, a link, a heading or an `aria-labelledby` target into the name of that element. A secret value, for example the boxes of a one-time code in one label or the chosen month of a card expiry, then reaches the reply in a name. Four places in `getTextAlternativeInternal`, in the rule for an embedded control, now return an empty string:
+    - the textbox branch, for an `input` or a `textarea` (in place of its value);
+    - the combobox branch, for an `input` without a selected option (in place of its value);
+    - the combobox branch, for a `select` (in place of the text of the chosen option; the dead `select` code below it is removed);
+    - the range branch (progressbar, scrollbar, slider, spinbutton, meter), for an `input` such as `type="number"` (in place of its `value` attribute, which React and server renders keep equal to the value).
+
+    The field keeps its own name, and the reader shows its own value separately, masked when it is secret. A field made of other elements (an ARIA combobox, a `div` with `aria-valuenow`) is unchanged.
+
+12. `injected/ariaSnapshot.ts`: the node of an `input` or a `textarea` no longer gets its value as a text child (`result.children = [element.value]`). The distiller (`inlineTextIntoGeneric`) lifts the text child of a nameless generic node into its parent, so a value of an `input` with a generic role could become a text item. The page reader never used this child.
 
 Add each later change to this list.

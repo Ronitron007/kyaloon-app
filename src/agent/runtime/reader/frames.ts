@@ -10,9 +10,14 @@ const MIN_FRAME_SIDE = 10
 // Fixed lists. Swift sends the payment hosts (SitePolicy), so this file holds no payment host.
 const LOGIN_HOSTS: readonly string[] = ['accounts.google.com', 'appleid.apple.com', 'idmsa.apple.com']
 const CHALLENGE_HOSTS: readonly string[] = ['challenges.cloudflare.com', 'awswaf.com']
-const CLASS_ORDER: readonly FrameClass[] = ['payment', 'challenge', 'login', 'other']
+export const FRAME_CLASS_ORDER = ['payment', 'challenge', 'login', 'other'] as const satisfies readonly FrameClass[]
 
-function onHost(host: string, listed: readonly string[]): boolean {
+// A class of the contract that the list lacks makes the next line a type error, so a new class cannot be dropped.
+type Assert<T extends true> = T
+type EveryClassListed = Assert<[Exclude<FrameClass, (typeof FRAME_CLASS_ORDER)[number]>] extends [never] ? true : false>
+
+/** The host is a listed domain or a subdomain of one. */
+function onDomain(host: string, listed: readonly string[]): boolean {
   return listed.some((entry) => host === entry || host.endsWith(`.${entry}`))
 }
 
@@ -24,9 +29,9 @@ export function classifyFrame(origin: string, paymentHosts: readonly string[]): 
   } catch {
     return 'other'
   }
-  if (onHost(host, paymentHosts)) return 'payment'
-  if (onHost(host, CHALLENGE_HOSTS)) return 'challenge'
-  if (onHost(host, LOGIN_HOSTS)) return 'login'
+  if (onDomain(host, paymentHosts)) return 'payment'
+  if (onDomain(host, CHALLENGE_HOSTS)) return 'challenge'
+  if (onDomain(host, LOGIN_HOSTS)) return 'login'
   return 'other'
 }
 
@@ -61,7 +66,7 @@ export function readPageFrames(body: Element, viewport: Viewport): PageFrame[] {
 /** At most 10 frames. Payment and challenge frames come first, so the cut never drops one. */
 export function frameParts(frames: readonly PageFrame[], paymentHosts: readonly string[]): FramePart[] {
   const classed = frames.map((frame) => ({ frame, class: classifyFrame(frame.origin, paymentHosts) }))
-  return CLASS_ORDER.flatMap((frameClass) => classed.filter((entry) => entry.class === frameClass))
+  return FRAME_CLASS_ORDER.flatMap((frameClass) => classed.filter((entry) => entry.class === frameClass))
     .slice(0, MAX_FRAMES)
     .map(({ frame, class: frameClass }) => ({ origin: pageString(frame.origin, LABEL_UNITS), class: frameClass, covers: frame.covers }))
 }

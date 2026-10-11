@@ -757,15 +757,11 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
       }
       if (['combobox', 'listbox'].includes(role)) {
         options.visitedElements.add(element);
-        let selectedOptions: Element[];
-        if (tagName === 'SELECT') {
-          selectedOptions = [...(element as HTMLSelectElement).selectedOptions];
-          if (!selectedOptions.length && (element as HTMLSelectElement).options.length)
-            selectedOptions.push((element as HTMLSelectElement).options[0]);
-        } else {
-          const listbox = role === 'combobox' ? queryInAriaOwned(element, '*').find(e => getAriaRole(e) === 'listbox') : element;
-          selectedOptions = listbox ? queryInAriaOwned(listbox, '[aria-selected="true"]').filter(e => getAriaRole(e) === 'option') : [];
-        }
+        // Kyaloon: the chosen option of a select never goes into the name of another element, because it can be a secret (a card expiry).
+        if (tagName === 'SELECT')
+          return emptyCompositeString();
+        const listbox = role === 'combobox' ? queryInAriaOwned(element, '*').find(e => getAriaRole(e) === 'listbox') : element;
+        const selectedOptions: Element[] = listbox ? queryInAriaOwned(listbox, '[aria-selected="true"]').filter(e => getAriaRole(e) === 'option') : [];
         if (!selectedOptions.length && tagName === 'INPUT') {
           // SPEC DIFFERENCE:
           // This fallback is not explicitly mentioned in the spec, but all browsers and
@@ -777,6 +773,9 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
       }
       if (['progressbar', 'scrollbar', 'slider', 'spinbutton', 'meter'].includes(role)) {
         options.visitedElements.add(element);
+        // Kyaloon: the value of an input (type number or range) never goes into the name of another element, because it can be a secret.
+        if (tagName === 'INPUT')
+          return emptyCompositeString();
         if (element.hasAttribute('aria-valuetext'))
           return compositeString(element.getAttribute('aria-valuetext'), element, options.collectElements);
         if (element.hasAttribute('aria-valuenow'))

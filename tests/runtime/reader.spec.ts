@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { type ObservationItemPart, type ObserveParts } from '../../src/agent/runtime/bridge'
-import { gotoFixture, loadRuntime, observePage, openFixture, routeStub } from './helpers'
+import { gotoFixture, loadRuntime, loadTestBundle, observePage, openFixture, routeStub } from './helpers'
 
 type ElementItem = Extract<ObservationItemPart, { kind: 'element' }>
 
@@ -13,6 +13,13 @@ function elements(parts: ObserveParts): ElementItem[] {
 
 function ofClass(parts: ObserveParts, field: string): ElementItem[] {
   return elements(parts).filter((item) => item.attrs.field === field)
+}
+
+function strings(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  if (Array.isArray(value)) return value.flatMap(strings)
+  if (typeof value === 'object' && value !== null) return Object.values(value).flatMap(strings)
+  return []
 }
 
 function fieldItems(parts: ObserveParts): ElementItem[] {
@@ -93,6 +100,67 @@ test.describe('fields and secrets', () => {
     const text = JSON.stringify(parts)
     for (const value of ['Z Z', '5555', '6666']) expect(text).not.toContain(value)
     expect(ofClass(parts, 'otp').filter((item) => item.attrs.value === '{{secret}}').length).toBeGreaterThanOrEqual(6)
+  })
+
+  test('number boxes that keep their value in the attribute leave no digit in a label, a button, a link, a heading or a labelledby name', async ({ page }) => {
+    await openFixture(page, 'otp-label')
+    const parts = await observePage(page, call)
+    const boxes = ofClass(parts, 'otp')
+    expect(boxes.length).toBeGreaterThanOrEqual(9)
+    for (const box of boxes) expect(['{{secret}}', '']).toContain(box.attrs.value)
+    const names = elements(parts).map((item) => item.name)
+    for (const name of ['Code', 'Go', 'Open', 'Named by']) expect(names).toContain(name)
+    expect(strings(parts).filter((text) => /\d/.test(text))).toEqual([])
+  })
+
+  test('the chosen month and year of a card expiry never leave the page, and a plain select keeps its options', async ({ page }) => {
+    await openFixture(page, 'expiry-select')
+    const parts = await observePage(page, call)
+    const expiry = ofClass(parts, 'card')
+    expect(expiry.map((item) => [item.role, item.attrs.value, item.options, item.attrs.options])).toEqual([
+      ['combobox', '{{secret}}', [], undefined],
+      ['combobox', '{{secret}}', [], undefined],
+    ])
+    expect(elements(parts).map((item) => item.name)).toContain('Expiry')
+    expect(strings(parts).filter((text) => /\d/.test(text))).toEqual([])
+    const slot = ofClass(parts, 'other')[0]
+    expect(slot?.attrs.options).toBe(2)
+    expect(slot?.options).toEqual([
+      { text: 'Morning', selected: false },
+      { text: 'Evening', selected: true },
+    ])
+    await page.evaluate(() => {
+      for (const select of document.querySelectorAll('select[autocomplete^="cc-exp"]')) if (select instanceof HTMLSelectElement) select.selectedIndex = 0
+    })
+    expect(ofClass(await observePage(page, call), 'card').map((item) => item.attrs.value)).toEqual(['', ''])
+  })
+
+  for (const role of ['generic', 'none', 'presentation']) {
+    test(`a secret input with the role ${role} shows no value and lifts none into a text item`, async ({ page }) => {
+      await openFixture(page, 'product')
+      await page.evaluate((inputRole) => {
+        document.body.insertAdjacentHTML('afterbegin', `<div style="padding: 60px 16px 0"><div><input role="${inputRole}" name="otp" value="LEAKED-VALUE"></div></div>`)
+      }, role)
+      const parts = await observePage(page, call)
+      expect(strings(parts).filter((text) => text.includes('LEAKED'))).toEqual([])
+    })
+  }
+
+  test('the aria tree holds no value of an input or a text area', async ({ page }) => {
+    await loadTestBundle(page, 'entries/aria-tree.ts')
+    await gotoFixture(page, 'product')
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        'afterbegin',
+        `<div style="padding: 60px 16px 0">
+          <input value="LEAKED-TEXT"><input type="password" value="LEAKED-PASSWORD"><textarea>LEAKED-AREA</textarea>
+          <div><input role="generic" value="LEAKED-GENERIC"></div><div><input role="none" value="LEAKED-NONE"></div>
+        </div>`,
+      )
+    })
+    const found = await page.evaluate(() => globalThis.__kyAria?.treeStrings() ?? [])
+    expect(found.length).toBeGreaterThan(5)
+    expect(found.filter((text) => text.includes('LEAKED'))).toEqual([])
   })
 
   test('card details are masked in the page, and a coupon in the same form is not', async ({ page }) => {
@@ -219,6 +287,9 @@ test.describe('stage and signals', () => {
     ['<p>Your cart is empty</p>', 0],
     ['<button>Add to cart</button>', undefined],
     ['<a href="/cart">Cart 1200</a>', undefined],
+    ['<span>Cart: 1200 items</span>', undefined],
+    ['<span>Cart: 1,200 items</span>', undefined],
+    ['<span>Cart: 12 items</span>', 12],
     ['<a href="/cart">Cart · 10 min delivery</a>', undefined],
   ] as const) {
     test(`the cart text ${html}`, async ({ page }) => {
@@ -251,6 +322,16 @@ test.describe('stage and signals', () => {
     const normal = await observePage(page, { ...call, ref_base: 40_000_000 })
     expect(normal.stage).not.toBe('challenge')
     expect(normal.signals.challenge).toBeUndefined()
+  })
+
+  test('a challenge frame alone, with no challenge title and under 400 units of text, is a challenge page', async ({ page }) => {
+    await routeStub(page, 'https://challenges.cloudflare.com')
+    await openFixture(page, 'challenge', '#frame-only')
+    expect(await page.title()).toBe('Verify to continue')
+    expect(await page.evaluate(() => document.body.innerText.length)).toBeLessThan(400)
+    const parts = await observePage(page, call)
+    expect(parts.stage).toBe('challenge')
+    expect(parts.signals.challenge).toBe(true)
   })
 
   test('a Turnstile widget on a page with text is not a challenge page', async ({ page }) => {

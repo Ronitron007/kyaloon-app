@@ -69,6 +69,13 @@ const CASES: ReadonlyArray<readonly [string, Partial<FieldFacts>, FieldClass]> =
   ['delivery instructions', { label: 'Delivery instructions' }, 'other'],
   ['a pincode id', { id: 'delivery-pincode' }, 'pincode'],
   ['a mobile placeholder', { placeholder: 'Enter mobile number' }, 'phone'],
+  ['a tel box for the code that was sent', { type: 'tel', label: 'Enter the code sent to your mobile' }, 'otp'],
+  ['a code that was received', { label: 'Code received on your phone' }, 'otp'],
+  ['a code to verify', { type: 'tel', placeholder: 'Verify code' }, 'otp'],
+  ['a Hindi code that was sent', { type: 'tel', label: 'आपके मोबाइल पर भेजा गया कोड' }, 'otp'],
+  ['a promo code that was received', { label: 'Promo code received' }, 'coupon'],
+  ['a real phone field', { type: 'tel', autocomplete: 'tel', label: 'Mobile number' }, 'phone'],
+  ['a phone field that says we send a code', { type: 'tel', label: 'Mobile number', placeholder: 'We will send a code' }, 'phone'],
   ['an e-mail name', { name: 'e-mail' }, 'email'],
 ]
 

@@ -3,7 +3,7 @@ import { getElementComputedStyle, isElementVisible } from '../vendor/playwright/
 import { normalizeWhiteSpace } from '../vendor/playwright/isomorphic/stringUtils'
 import { classifyFrame } from './frames'
 import { boxOf, layerKind, positionOf } from './layout'
-import { MAX_PRODUCT_ADD_CONTROLS, ancestors, phoneLoginForm, pricedAddControls, productHeadings, withScan, type PageScan } from './scan'
+import { EMPTY_CART, MAX_PRODUCT_ADD_CONTROLS, ancestors, phoneLoginForm, pricedAddControls, productHeadings, withScan, type PageScan } from './scan'
 
 const MAX_CART_COUNT = 999
 const MAX_PRICE_INR = 1_000_000
@@ -19,9 +19,8 @@ const CLOUDFLARE_TEXT_UNITS = 400
 const AWS_WAF_TEXT_UNITS = 100
 
 const AMOUNT = /(?:₹|\brs\.?|\binr)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i
-const ITEMS_COUNT = /(\d{1,3})\s*(?:items?\b|products?\b|आइटम)/i
+const ITEMS_COUNT = /(?<![\d,.])(\d{1,3})\s*(?:items?\b|products?\b|आइटम)/i
 const CART_THEN_COUNT = /\b(?:cart|basket)\b[^\d\n₹]{0,3}\(?\s*(\d{1,3})\s*\)?(?![\d,.]|\s*(?:min|mins|₹|%))/i
-const EMPTY_CART = /\bcart\s+(?:is\s+)?empty\b|\bempty\s+cart\b|कार्ट\s*खाली|\b0\s+items?\b/i
 
 /**
  * A Cloudflare or AWS WAF bot check. Many normal pages hold a Turnstile widget or an AWS WAF script,

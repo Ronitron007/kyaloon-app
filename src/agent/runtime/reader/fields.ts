@@ -71,6 +71,8 @@ const CVV = /\bcv[vcnd] ?2?\b|\bcsc\b|\bccv\b|\bcid\b|\bsecurity (?:code|value|n
 const OTP = /\botp\b|\bone time\b|\bverification code\b|\bverify code\b|\b2fa\b|\bsix digit\b|\b(?:\d+|four|six) digit (?:code|otp|pin)\b|\bsms code\b|\bauth(?:entication)? code\b|ओटीपी|वन टाइम|सत्यापन/
 const ONLY_CODE = new Set(['code', 'enter code', 'enter the code', 'otp code'])
 const OTHER_CODE = /coupon|promo|voucher|giftcard|referral|\brefer\b|invite|offer/
+// A code that was sent, received or must be verified. Each part of the hints is tested alone.
+const CODE_SENT = /\bcode\b.{0,40}\b(?:sent|received|verify|verification|otp|one time)\b|\b(?:sent|received|verify|verification|otp|one time)\b.{0,40}\bcode\b|कोड.{0,40}(?:भेजा|प्राप्त|सत्यापन|ओटीपी|वन टाइम)|(?:भेजा|प्राप्त|सत्यापन|ओटीपी|वन टाइम).{0,40}कोड/
 const AADHAAR = /\baa?dh?aa?r|uidai|आधार/
 const PAN = /\bpan\b|permanent account|पैन/
 const CARD = /\bcard|\bcc\b|\bccn\b|\bacct\b|\bdebit\b|\bcredit\b|\bexpir|\bexp date\b|\bvalid (?:thru|through|till|until)\b|\bmm yy|\b(?:0000|1234|xxxx) (?:0000|1234|xxxx) (?:0000|1234|xxxx) (?:0000|1234|xxxx)\b|कार्ड/
@@ -145,7 +147,8 @@ function plainToken(tokens: readonly string[]): FieldClass | undefined {
 function secretByText(text: string, parts: readonly string[]): FieldClass | undefined {
   if (UPI_PIN.test(text)) return 'upi_pin'
   if (CVV.test(text)) return 'cvv'
-  if (OTP.test(text) || (parts.some((part) => ONLY_CODE.has(part)) && !OTHER_CODE.test(text))) return 'otp'
+  if (OTP.test(text)) return 'otp'
+  if (!OTHER_CODE.test(text) && parts.some((part) => ONLY_CODE.has(part) || CODE_SENT.test(part))) return 'otp'
   if (AADHAAR.test(text)) return 'aadhaar'
   if (PAN.test(text)) return 'pan'
   if (CARD.test(text)) return 'card'
@@ -247,12 +250,20 @@ function isAutofilled(element: Element): boolean {
   return matches(element, ':-webkit-autofill') || matches(element, ':autofill')
 }
 
+// A select of a secret class (a card expiry month or year) shows the marker when an option other than the empty
+// placeholder is chosen. A select of another class has no value: its options show the choice.
+function secretSelectValue(select: HTMLSelectElement, field: FieldClass): string | undefined {
+  if (!isSecretField(field) || field === 'password') return undefined
+  return Array.from(select.selectedOptions).some((option) => option.value !== '' && !option.disabled) ? SECRET_MARKER : ''
+}
+
 /**
  * The value of a field as the reply shows it. A secret field gives the marker when it holds anything or when the
  * browser filled it, and nothing for a password. The value is read live, so a value that a script or the browser
- * set is masked as well. A field that is not an input or a text area gives no value.
+ * set is masked as well. A select of a secret class gives the marker, or nothing when no option is chosen. Any other field that is not an input or a text area gives no value.
  */
 export function fieldValue(element: Element, field: FieldClass): string | undefined {
+  if (element instanceof HTMLSelectElement) return secretSelectValue(element, field)
   if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) return undefined
   if (!isSecretField(field)) return pageString(element.value, TEXT_UNITS)
   if (field === 'password') return undefined

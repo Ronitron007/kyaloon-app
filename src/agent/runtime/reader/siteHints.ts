@@ -28,13 +28,14 @@ const SITES: readonly SiteHints[] = [
   },
 ]
 
-function onHost(host: string, listed: readonly string[]): boolean {
+/** The host is a listed host, with or without www. */
+function isSiteHost(host: string, listed: readonly string[]): boolean {
   return listed.some((entry) => host === entry || host === `www.${entry}`)
 }
 
 /** The stage that the URL names on a known site. Nothing for another site or another path. */
 export function stageHint(url: URL): Stage | undefined {
   const host = url.hostname.toLowerCase()
-  const site = SITES.find((candidate) => onHost(host, candidate.hosts))
+  const site = SITES.find((candidate) => isSiteHost(host, candidate.hosts))
   return site?.rules.find(([pattern]) => pattern.test(url.pathname))?.[1]
 }

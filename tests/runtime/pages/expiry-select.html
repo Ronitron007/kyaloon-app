@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card expiry</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  select { font-size: 16px; padding: 6px; margin: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Card expiry</h1>
+  <label>Expiry
+    <select name="exp-month" autocomplete="cc-exp-month">
+      <option value="">Month</option>
+      <option value="01">01</option>
+      <option value="07" selected>07</option>
+      <option value="12">12</option>
+    </select>
+    <select name="exp-year" autocomplete="cc-exp-year">
+      <option value="">Year</option>
+      <option value="2028">2028</option>
+      <option value="2029" selected>2029</option>
+    </select>
+  </label>
+  <label>Delivery slot
+    <select name="slot">
+      <option value="a">Morning</option>
+      <option value="b" selected>Evening</option>
+    </select>
+  </label>
+</main>
+</body>
+</html>

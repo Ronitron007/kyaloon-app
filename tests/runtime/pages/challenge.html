@@ -32,6 +32,12 @@
     document.querySelector('h1').textContent = 'Create your account'
     document.querySelector('p').textContent = 'Join to save your addresses and track every order. '.repeat(12)
   }
+  // #frame-only: a title that is not a Cloudflare title, a short text and a challenge frame.
+  if (location.hash === '#frame-only') {
+    document.title = 'Verify to continue'
+    document.querySelector('h1').textContent = 'Security check'
+    document.querySelector('p').textContent = 'Confirm that you are a person.'
+  }
   // #waf-text: a normal page that holds the AWS WAF script and a lot of text.
   if (location.hash === '#waf-text') {
     document.title = 'Zepto'

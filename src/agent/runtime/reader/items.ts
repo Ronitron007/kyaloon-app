@@ -6,7 +6,7 @@ import { isElementHiddenForAria } from '../vendor/playwright/injected/roleUtils'
 import { hasPointerCursor, type AriaNode } from '../vendor/playwright/isomorphic/ariaSnapshot'
 import { normalizeWhiteSpace } from '../vendor/playwright/isomorphic/stringUtils'
 import type { AriaRead } from './aria'
-import { readFieldAttributes } from './fields'
+import { isSecretField, readFieldAttributes, type FieldAttributes } from './fields'
 import { isDialog } from './layout'
 
 type ElementItem = Extract<ObservationItemPart, { kind: 'element' }>
@@ -53,13 +53,8 @@ function isTextual(node: AriaNode): boolean {
   return node.children.every((child) => typeof child === 'string' || (PHRASING_ROLES.has(child.role) && isTextual(child)))
 }
 
-// The children of a field hold its value, so the text of a node never reads a field.
 function textOf(node: AriaNode): string {
-  const parts = node.children.map((child) => {
-    if (typeof child === 'string') return child
-    return isField(child, ariaNodeElement(child)) ? '' : child.name || textOf(child)
-  })
-  return normalizeWhiteSpace(parts.join(' '))
+  return normalizeWhiteSpace(node.children.map((child) => (typeof child === 'string' ? child : child.name || textOf(child))).join(' '))
 }
 
 function isField(node: AriaNode, element: Element): boolean {
@@ -89,7 +84,7 @@ function headingLevel(level: number | undefined): number {
   return level === undefined || level < 1 ? 2 : Math.min(level, 6)
 }
 
-function attributes(node: AriaNode, element: Element, role: ElementRole, name: string): ElementItem['attrs'] {
+function attributes(node: AriaNode, element: Element, field: FieldAttributes | undefined): ElementItem['attrs'] {
   const attrs: ElementItem['attrs'] = {}
   if (node.checked === true) attrs.checked = true
   if (node.selected === true) attrs.selected = true
@@ -97,14 +92,19 @@ function attributes(node: AriaNode, element: Element, role: ElementRole, name: s
   if (element.hasAttribute('required') || element.getAttribute('aria-required') === 'true') attrs.required = true
   if (node.expanded === true) attrs.expanded = true
   if (node.expanded === false) attrs.collapsed = true
-  if (element instanceof HTMLSelectElement && node.role === 'combobox') attrs.options = element.options.length
+  if (element instanceof HTMLSelectElement && node.role === 'combobox' && !isSecretSelect(field)) attrs.options = element.options.length
   // The class and the masked value of a field are set here, inside the page, so a secret never leaves it.
-  if (CLASSED_ROLES.has(role)) Object.assign(attrs, readFieldAttributes(element, name))
+  if (field !== undefined) Object.assign(attrs, field)
   return attrs
 }
 
-function options(node: AriaNode, element: Element): ElementItem['options'] {
-  if (!(element instanceof HTMLSelectElement) || node.role !== 'combobox') return []
+// A select of a secret class (a card expiry) sends no option list, because the selected flags would show the choice.
+function isSecretSelect(field: FieldAttributes | undefined): boolean {
+  return field !== undefined && isSecretField(field.field)
+}
+
+function options(node: AriaNode, element: Element, field: FieldAttributes | undefined): ElementItem['options'] {
+  if (!(element instanceof HTMLSelectElement) || node.role !== 'combobox' || isSecretSelect(field)) return []
   return Array.from(element.options)
     .slice(0, MAX_OPTIONS)
     .map((option) => ({ text: pageString(option.label, LABEL_UNITS), selected: option.selected }))
@@ -132,12 +132,13 @@ export function collectItems(read: AriaRead, layerRoots: ReadonlySet<Element>): 
   const pushElement = (node: AriaNode, name: string, at = candidates.length) => {
     const element = ariaNodeElement(node)
     const role = elementRole(node.role)
+    const field = CLASSED_ROLES.has(role) ? readFieldAttributes(element, name) : undefined
     const draft: ElementDraft = {
       kind: 'element',
       role,
       name: pageString(name, LABEL_UNITS),
-      attrs: attributes(node, element, role, name),
-      options: options(node, element),
+      attrs: attributes(node, element, field),
+      options: options(node, element, field),
     }
     candidates.splice(at, 0, { draft, element, hitTest: true })
   }

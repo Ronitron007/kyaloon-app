@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enter your code</title>
+<style>
+  body { margin: 0; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main { padding: 16px; }
+  h1, h2 { font-size: 18px; margin: 8px 0; }
+  input[type=number] { width: 40px; }
+  .row { margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Enter your code</h1>
+  <!-- Number boxes that keep their value in the attribute, as a server render or React does. -->
+  <div class="row">
+    <label for="target">Code
+      <input type="number" maxlength="1" aria-label="OTP digit" value="7" data-box>
+      <input type="number" maxlength="1" aria-label="OTP digit" value="3" data-box>
+      <input type="number" maxlength="1" aria-label="OTP digit" value="9" data-box>
+      <input type="number" maxlength="1" aria-label="OTP digit" value="5" data-box>
+    </label>
+    <input id="target">
+  </div>
+  <div class="row"><button type="button">Go <input type="number" aria-label="OTP code" value="2"></button></div>
+  <div class="row"><a href="/next">Open <input type="number" aria-label="OTP code" value="4"></a></div>
+  <h2>Title <input type="number" aria-label="OTP code" value="6"></h2>
+  <div class="row">
+    <div id="named">Named by <input type="number" aria-label="OTP code" value="8"></div>
+    <button type="button" aria-labelledby="named">Use</button>
+  </div>
+</main>
+</body>
+</html>

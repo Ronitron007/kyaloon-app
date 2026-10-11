@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { classifyFrame, frameParts, type PageFrame } from './frames'
+import { FramePart } from '../bridge'
+import { FRAME_CLASS_ORDER, classifyFrame, frameParts, type PageFrame } from './frames'
 
 describe('classifyFrame', () => {
   it('takes a payment host and its subdomains from the list that Swift sends', () => {
@@ -47,5 +48,12 @@ describe('frameParts', () => {
 
   it('gives no frame for no frame', () => {
     expect(frameParts([], [])).toEqual([])
+  })
+})
+
+describe('FRAME_CLASS_ORDER', () => {
+  it('lists every frame class of the contract once, so a new class cannot be dropped', () => {
+    expect([...FRAME_CLASS_ORDER].sort()).toEqual([...FramePart.shape.class.options].sort())
+    expect(new Set(FRAME_CLASS_ORDER).size).toBe(FRAME_CLASS_ORDER.length)
   })
 })

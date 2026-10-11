@@ -168,7 +168,8 @@ export function ancestors(element: Element, levels: number = CLIMB): Element[] {
 }
 
 const CART_HEADING = /^(?:my\s+|your\s+|shopping\s+)?(?:cart|basket)\b/i
-const EMPTY_CART = /\bcart\s+(?:is\s+)?empty\b|\bempty\s+cart\b|कार्ट\s*खाली/i
+/** Text that says the cart is empty, with a zero count. */
+export const EMPTY_CART = /\bcart\s+(?:is\s+)?empty\b|\bempty\s+cart\b|कार्ट\s*खाली|(?<![\d,.])0\s+items?\b/i
 
 function isCartHeading(heading: Heading): boolean {
   return CART_HEADING.test(heading.text)
