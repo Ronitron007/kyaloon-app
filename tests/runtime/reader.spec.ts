@@ -122,6 +122,15 @@ test.describe('seo-heading.html', () => {
   })
 })
 
+test.describe('listing.html', () => {
+  test('a listing with three priced cards on the first screen gives no price_inr and no out_of_stock', async ({ page }) => {
+    await open(page, 'listing.html')
+    const parts = await observe(page)
+    expect(parts.stage).toBe('listing')
+    expect(parts.signals).toEqual({})
+  })
+})
+
 test.describe('challenge.html', () => {
   test('stage challenge, the challenge signal, and a challenge frame', async ({ page }) => {
     const served = await stubFrames(page)

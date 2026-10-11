@@ -3,6 +3,7 @@ import { normalizeWhiteSpace } from '../text'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { ADDRESS_LINE_CLASSES, pageFields, type PageField } from './fields'
 import { APP_WALL, isLayerCandidate, viewport, type Viewport } from './layout'
+import { readStage } from './stage'
 
 export const MAX_INR = 1_000_000
 export const HAS_PRICE = /₹\s*\d|\b(?:rs\.?|inr)\s*\d/i
@@ -25,6 +26,7 @@ const SPARSE_BODY_UNITS = 200
 const MAX_CART_LABEL_UNITS = 40
 const MAX_REGION_NODES = 300
 const PROBES = [1 / 8, 3 / 8, 5 / 8, 7 / 8]
+const CARD_LEVELS = 6
 
 type Product = { price?: number; outOfStock?: boolean }
 
@@ -70,7 +72,22 @@ export function productHeadings(): Element[] {
   return Array.from(document.querySelectorAll('h1, [role="heading"][aria-level="1"]')).filter(isElementVisible)
 }
 
-export function addControls(): Element[] {
+export function pricedAddControls(): Element[] {
+  const controls = addControls()
+  return controls.filter((control) => isPriced(control, controls))
+}
+
+function isPriced(control: Element, controls: Element[]): boolean {
+  let scope = control.parentElement
+  for (let level = 0; scope !== null && level < CARD_LEVELS; level += 1, scope = scope.parentElement) {
+    const card = scope
+    if (controls.some((other) => other !== control && card.contains(other))) return false
+    if (HAS_PRICE.test(card.textContent ?? '')) return true
+  }
+  return false
+}
+
+function addControls(): Element[] {
   const body = document.body
   if (!body) return []
   const controls = new Set<Element>()
@@ -83,10 +100,13 @@ export function addControls(): Element[] {
 }
 
 function readProduct(): Product {
+  const nodes = firstScreen()
+  const priced = new Set<Node>(pricedAddControls())
+  if (nodes.filter((node) => priced.has(node)).length > 1 && readStage() !== 'product') return {}
   let price: number | undefined
   let outOfStock = false
   let addControl = false
-  for (const node of firstScreen()) {
+  for (const node of nodes) {
     if (node instanceof Element) {
       price ??= shownPrice(node)
       continue

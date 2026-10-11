@@ -3,7 +3,7 @@ import { normalizeWhiteSpace } from '../text'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { ADDRESS_LINE_CLASSES, pageFields } from './fields'
 import { matchesHost, readFrames } from './frames'
-import { addControls, HAS_PRICE, isChallengePage, isPhoneLoginForm, productHeadings } from './signals'
+import { HAS_PRICE, isChallengePage, isPhoneLoginForm, pricedAddControls, productHeadings } from './signals'
 import { siteHint } from './siteHints'
 
 export type StageFacts = {
@@ -31,7 +31,6 @@ const STEPPER = /^(?:[+−–-]|remove|delete|increase|decrease|add one|remove o
 const ORDER_TEXT = 'h1, h2, h3, [role="heading"], [role="alert"], [role="status"]'
 const HEADINGS = 'h1, h2, h3, h4, [role="heading"]'
 const CART_CONTAINERS = '[role="dialog"], dialog, aside, section, form, main'
-const CARD_LEVELS = 6
 
 const onlyFromHint = (): boolean => false
 
@@ -76,7 +75,7 @@ function readStageFacts(paymentHosts: readonly string[]): StageFacts {
     phoneLoginForm: isPhoneLoginForm(fields),
     cartHeadingWithLines: hasCartHeadingWithLines(),
     productHeadings: productHeadings().length,
-    pricedAddControls: countPricedAddControls(),
+    pricedAddControls: pricedAddControls().length,
     ...(hint === undefined ? {} : { hint }),
   }
 }
@@ -97,21 +96,6 @@ function hasCartHeadingWithLines(): boolean {
 function hasQuantityControl(container: Element): boolean {
   if (container.querySelector('input[type="number"]') !== null) return true
   return Array.from(container.querySelectorAll('button, [role="button"]')).some((button) => STEPPER.test(normalizeWhiteSpace(button.getAttribute('aria-label') || button.textContent || '')))
-}
-
-function countPricedAddControls(): number {
-  const controls = addControls()
-  return controls.filter((control) => isPriced(control, controls)).length
-}
-
-function isPriced(control: Element, controls: Element[]): boolean {
-  let scope = control.parentElement
-  for (let level = 0; scope !== null && level < CARD_LEVELS; level += 1, scope = scope.parentElement) {
-    const card = scope
-    if (controls.some((other) => other !== control && card.contains(other))) return false
-    if (HAS_PRICE.test(card.textContent ?? '')) return true
-  }
-  return false
 }
 
 function inViewport(element: Element): boolean {
