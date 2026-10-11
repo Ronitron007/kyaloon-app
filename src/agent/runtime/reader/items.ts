@@ -49,7 +49,11 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): M
     return text ? { kind: 'static', item: { kind: 'heading', level: headingLevel(node), text: pageString(text, TEXT_UNITS) }, consumed } : undefined
   }
   if (node.role === 'img') {
-    return node.name ? { kind: 'static', item: { kind: 'img', text: pageString(node.name, TEXT_UNITS) }, consumed: true } : undefined
+    if (!node.name) return undefined
+    if (inLayer && ref !== undefined && element !== undefined) {
+      return { kind: 'element', ref, role: 'img', name: pageString(node.name, LABEL_UNITS), attrs: attributes(node, element), options: [], consumed: true }
+    }
+    return { kind: 'static', item: { kind: 'img', text: pageString(node.name, TEXT_UNITS) }, consumed: true }
   }
   if (FORM_ROLES.has(node.role)) return undefined
   const text = node.text ?? inlineRun(node) ?? (node.children ? undefined : node.name)

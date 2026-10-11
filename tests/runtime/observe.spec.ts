@@ -29,7 +29,7 @@ test.describe('app-wall.html', () => {
     expect(parts.blocking.map((layer) => [layer.kind, layer.label, layer.covers])).toEqual([['app_wall', 'Get the blinkit app', 38]])
     const layer = parts.blocking[0]
     expect(layer?.items.map(line)).toEqual([
-      'generic "×"',
+      'img "Close Slider"',
       'img "blinkit"',
       'heading 2 "Get the blinkit app"',
       'generic "Rated 4.8 by 1 Cr+ users"',
@@ -61,6 +61,18 @@ test.describe('app-wall.html', () => {
     expect(after.blocking).toEqual([])
     expect(after.signals.app_wall).toBeUndefined()
     expect(names(contentItems(after))).toContain('ADD')
+  })
+
+  test('the image-only close control has a ref and the name of its alt text, in a dialog that the page hides from aria, and a click on it removes the layer', async ({ page }) => {
+    await open(page, 'app-wall.html')
+    const close = elements((await observe(page)).blocking[0]?.items ?? []).find((item) => item.name === 'Close Slider')
+    expect(close).toMatchObject({ role: 'img', ref: expect.any(Number) })
+    if (close === undefined) throw new Error('the app wall shows no Close Slider element')
+    expect(await act(page, { type: 'click', ref: close.ref })).toMatchObject({ status: 'ok' })
+
+    const after = await observe(page)
+    expect(after.blocking).toEqual([])
+    expect(after.signals.app_wall).toBeUndefined()
   })
 })
 

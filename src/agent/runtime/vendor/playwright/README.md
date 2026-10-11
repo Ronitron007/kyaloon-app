@@ -24,7 +24,7 @@ The imports of these files stay in this folder, with two exceptions. `injected/a
 
 ## Changes
 
-The changes are in types, import paths and comments only, except the ref registry change in `injected/ariaSnapshot.ts` and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+The changes are in types, import paths and comments only, except the ref registry change and the hidden name change in `injected/ariaSnapshot.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
 
 ### The ref registry
 
@@ -46,6 +46,16 @@ The accessible name of an element can contain the value of a text field in it. A
 |---|---|---|
 | 21 (new line after it) | – | `import { isSecretField } from '../../../reader/fields';` |
 | 748 (4 new lines after it) | – | `if ((tagName === 'INPUT' \|\| tagName === 'TEXTAREA') && isSecretField(element)) {`, then `options.visitedElements.add(element);` and `return emptyCompositeString();` |
+
+### Names of elements that aria hides
+
+In `ai` mode, the tree keeps an element that is visible on the screen, also when aria hides it (`ariaOrVisible`). Playwright gives such an element an empty accessible name. A page can hide an ancestor of an open modal from aria, for example with `aria-hidden="true"` on the body. Then an image in the modal has no name, and `removeNamelessImages` in `injected/ariaSnapshotDistiller.ts` removes it. An image-only close control of the modal is then lost. `toAriaNode` now computes the name of such an element with the hidden content included.
+
+| Lines in Playwright | Playwright | Here |
+|---|---|---|
+| 137 | `toAriaNode(element, options, nameSourceElements)` | `toAriaNode(element, options, nameSourceElements, !isElementVisibleForAria)` |
+| 235 | `toAriaNode` has three parameters | A fourth parameter, `hiddenForAria: boolean` |
+| 257 | `roleUtils.getElementAccessibleName(element, false)` | `roleUtils.getElementAccessibleName(element, hiddenForAria)` |
 
 ### The license line
 

@@ -18,15 +18,16 @@
   section { padding: 12px; border-top: 8px solid #f3f3f3; }
   .backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.5); pointer-events: none; }
   .sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 38%; padding: 16px; background: #fff; border-radius: 16px 16px 0 0; pointer-events: auto; text-align: center; }
-  .sheet img { display: block; width: 48px; height: 48px; margin: 0 auto 8px; background: #fc0; }
+  .sheet .logo img { display: block; width: 48px; height: 48px; margin: 0 auto 8px; }
   .sheet h2 { font-size: 18px; margin-bottom: 4px; }
   .sheet p { color: #555; margin-bottom: 12px; }
-  .sheet .close { position: absolute; top: -48px; left: 50%; width: 36px; height: 36px; margin-left: -18px; border-radius: 50%; background: #fff; line-height: 36px; font-size: 20px; }
+  .sheet .close { position: absolute; top: -48px; left: 50%; width: 36px; height: 39px; margin-left: -18px; }
+  .sheet .close img { display: block; width: 36px; height: 36px; }
   .sheet .download { height: 44px; margin-bottom: 8px; background: #0c831f; color: #fff; border-radius: 8px; font-size: 16px; line-height: 44px; }
   .continue { padding: 10px; color: #0c831f; }
 </style>
 </head>
-<body>
+<body aria-hidden="true">
 <header>
   <button type="button" aria-label="Go back">&lsaquo;</button>
   <input type="search" placeholder='Search "milk"'>
@@ -47,9 +48,9 @@
 </section>
 
 <div class="backdrop">
-  <div class="sheet" role="dialog">
-    <div class="close">&times;</div>
-    <img alt="blinkit">
+  <div class="sheet" role="dialog" aria-modal="true">
+    <div class="close"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Ccircle cx='18' cy='18' r='17' fill='%23fff'/%3E%3Cpath d='M12 12l12 12M24 12L12 24' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E" alt="Close Slider"></div>
+    <div class="logo"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Crect width='48' height='48' rx='10' fill='%23fc0'/%3E%3C/svg%3E" alt="blinkit"></div>
     <h2>Get the blinkit app</h2>
     <p>Rated 4.8 by 1 Cr+ users</p>
     <div class="download">Download the app now</div>
@@ -59,7 +60,9 @@
 
 <script>
   document.addEventListener('click', (event) => {
-    if (event.target instanceof Element && event.target.closest('.continue, .close')) document.querySelector('.backdrop').remove()
+    if (!(event.target instanceof Element) || !event.target.closest('.continue, .close')) return
+    document.querySelector('.backdrop').remove()
+    document.body.removeAttribute('aria-hidden')
   })
   document.querySelector('[data-add]').addEventListener('click', (event) => {
     event.currentTarget.dataset.count = '1'

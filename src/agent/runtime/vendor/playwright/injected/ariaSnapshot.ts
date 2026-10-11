@@ -128,7 +128,7 @@ export function generateAriaTree(rootElement: Element, publicOptions: AriaTreeOp
       }
     }
 
-    const childAriaNode = visible ? toAriaNode(element, options, nameSourceElements) : null;
+    const childAriaNode = visible ? toAriaNode(element, options, nameSourceElements, !isElementVisibleForAria) : null;
     if (childAriaNode && element.getAttribute('aria-hidden')?.toLowerCase() === 'true')
       childAriaNode.props['aria-hidden'] = 'true';
     let elementInfo: { element: Element, nameFromContentRefs: string[] } | undefined;
@@ -220,7 +220,7 @@ function computeAriaRef(ariaNode: aria.AriaNode, options: InternalOptions) {
   ariaNode.ref = String(refs.refFor(ariaNodeElement(ariaNode)));
 }
 
-function toAriaNode(element: Element, options: InternalOptions, nameSourceElements: Map<aria.AriaNode, Set<Element> | undefined>): aria.AriaNode | null {
+function toAriaNode(element: Element, options: InternalOptions, nameSourceElements: Map<aria.AriaNode, Set<Element> | undefined>, hiddenForAria: boolean): aria.AriaNode | null {
   const active = element.ownerDocument.activeElement === element && element.ownerDocument.hasFocus();
   if (element.nodeName === 'IFRAME' || element.nodeName === 'FRAME') {
     const ariaNode: aria.AriaNode = {
@@ -242,7 +242,7 @@ function toAriaNode(element: Element, options: InternalOptions, nameSourceElemen
   if (!role || role === 'presentation' || role === 'none')
     return null;
 
-  const name = roleUtils.getElementAccessibleName(element, false);
+  const name = roleUtils.getElementAccessibleName(element, hiddenForAria);
   const receivesPointerEvents = roleUtils.receivesPointerEvents(element);
 
   const box = computeBox(element);
