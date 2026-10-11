@@ -434,10 +434,15 @@ func runtimeStepChecks(_ c: Checker) {
     runtime.outcome = .value(okClick)
     runtime.settleReply = .value(SettleOutcome(result: .challenge, ms: 1_830, stage: "challenge"))
     runtime.signalsReplies = [.value(challengeSignals(true))]
+    runtime.observeReply = .value(productParts())
+    runtime.observeReplyAfterMs = 50
     let start = clock.now
     let reply = try Fixture.runner(runtime: runtime, clock: clock).step(Fixture.request([click], deadlineMs: 30_000))
-    let pastDeadline = clock.now - (start + 30_000)
-    c.check("bot check: a challenge that never clears ends at most 60 s past the step deadline", (60_000...60_100).contains(pastDeadline), "\(pastDeadline) ms past the deadline")
+    let pastDeadline = clock.now - (start + 30_000) + (runtime.observeDeadlines.last ?? 0)
+    c.check("bot check: a challenge that never clears ends with its final observe at most 60 s past the step deadline",
+            (60_000...60_100).contains(pastDeadline), "\(pastDeadline) ms past the deadline")
+    c.equal("bot check: after a full wait the final observe gets the read call time", runtime.observeDeadlines.last, 10_000)
+    c.equal("bot check: after a full wait the page is a real observation", [reply.page.stage, reply.page.observationMeta.fallback ?? "none"], ["product", "none"])
     c.equal("bot check: a challenge that never clears leaves the action ok with challenge_wait", line(reply.results[0]), "ok//challenge_wait")
     c.check("bot check: a challenge that never clears is polled for the whole wait", runtime.signalsCalls >= 600, "\(runtime.signalsCalls) polls")
     c.check("bot check: settle_ms carries the whole wait", reply.timings.settleMs >= 60_000, "\(reply.timings.settleMs) ms")

@@ -101,6 +101,7 @@ final class FakeRuntime: PageRuntime {
   var signalsReplies: [RuntimeReply<Signals>] = []
   var locateReply: RuntimeReply<LocateOutcome> = .notSent(detail: "runtime_unavailable")
   var observeReply: RuntimeReply<ObserveParts> = .notSent(detail: "runtime_unavailable")
+  var observeReplyAfterMs: Int?
   private(set) var calls: [ActCall] = []
   private(set) var deadlines: [Int] = []
   private(set) var settleCalls: [SettleCall] = []
@@ -125,6 +126,7 @@ final class FakeRuntime: PageRuntime {
     events.append("observe")
     observeCalls.append(call)
     observeDeadlines.append(deadlineMs)
+    if let observeReplyAfterMs, observeReplyAfterMs > deadlineMs { return .timedOut }
     return observeReply
   }
 

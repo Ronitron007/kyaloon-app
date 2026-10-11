@@ -372,12 +372,13 @@ public final class StepRunner {
   private func waitForChallenge(run: inout StepRun) {
     let waitEnd = run.end + settings.challengeWaitMs
     run.observeEnd = max(run.observeEnd, waitEnd)
+    let pollEnd = waitEnd - settings.readCallMs
     let started = clock.nowMs()
     var now = started
     var done = false
-    while !done, now < waitEnd {
+    while !done, now < pollEnd {
       let documents = driver.documentCounter
-      let reply = call(deadlineMs: min(settings.readCallMs, waitEnd - now), { runtime.signals(deadlineMs: $0) })
+      let reply = call(deadlineMs: min(settings.readCallMs, pollEnd - now), { runtime.signals(deadlineMs: $0) })
       switch reply {
       case .value(let signals) where signals.challenge != true:
         done = true
