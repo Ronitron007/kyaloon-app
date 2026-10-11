@@ -113,6 +113,41 @@ test.describe('stale refs', () => {
     expect(split(await act(page, { type: 'click', ref: add })).result).toEqual({ status: 'ok', detail: 'method:pointer' })
     expect((await actionsState(page)).adds).toBe(1)
   })
+
+  test('a name that changes only its digits, as a countdown does, still clicks, and a card that now shows another product is ref_stale', async ({ page }) => {
+    await open(page, 'actions.html')
+    const labels: Array<[string, string, string]> = [
+      ['resend', 'Resend OTP in 0:30', 'Resend OTP in 0:29'],
+      ['pay', 'Pay ₹499 in 09:59', 'Pay ₹499 in 09:58'],
+      ['card', 'Fast&Up Reload Orange, 20 tablets', 'Gatorade Lemon Sports Drink, 500 ml'],
+    ]
+    await page.evaluate((buttons) => {
+      for (const [id, text] of buttons) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.id = id
+        button.textContent = text
+        button.addEventListener('click', () => {
+          button.dataset.clicks = String(Number(button.dataset.clicks ?? 0) + 1)
+        })
+        document.querySelector('.variants')?.after(button)
+      }
+    }, labels.map(([id, text]) => [id, text]))
+    const parts = await observe(page)
+    const [resend, pay, card] = labels.map(([, text]) => refNamed(parts, text))
+    await page.evaluate((changes) => {
+      for (const [id, text] of changes) {
+        const button = document.getElementById(id)
+        if (button === null) throw new Error(`actions.html has no #${id}`)
+        button.textContent = text
+      }
+    }, labels.map(([id, , text]) => [id, text]))
+
+    expect(split(await act(page, { type: 'click', ref: resend })).result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect(split(await act(page, { type: 'click', ref: pay })).result).toEqual({ status: 'ok', detail: 'method:pointer' })
+    expect(await act(page, { type: 'click', ref: card })).toEqual({ status: 'not_run', reason: 'ref_stale' })
+    expect(await page.evaluate(() => ['resend', 'pay', 'card'].map((id) => document.getElementById(id)?.dataset.clicks ?? '0'))).toEqual(['1', '1', '0'])
+  })
 })
 
 test.describe('covered.html', () => {

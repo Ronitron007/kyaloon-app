@@ -30,6 +30,7 @@ const INTERACTIVE: Partial<Record<AriaNodeJSON['role'], ElementRole>> = {
 }
 
 const FORM_ROLES = new Set<string>(['textbox', 'searchbox', 'spinbutton', 'combobox'])
+const DIGIT_RUNS = /\p{Nd}+/gu
 const INLINE_ROLES = new Set<string>(['strong', 'emphasis', 'code', 'mark', 'superscript', 'subscript', 'time', 'term', 'insertion', 'deletion'])
 
 export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): Mapped | undefined {
@@ -65,7 +66,7 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): M
 
 export function identityOf(element: Element): string {
   const name = getElementAccessibleNameText(element, false) || (element instanceof HTMLElement ? element.innerText : (element.textContent ?? ''))
-  return `${getAriaRole(element) ?? 'generic'} ${pageString(normalizeWhiteSpace(name), LABEL_UNITS)}`
+  return `${getAriaRole(element) ?? 'generic'} ${pageString(normalizeWhiteSpace(name).replace(DIGIT_RUNS, '#'), LABEL_UNITS)}`
 }
 
 export function isFormNode(node: AriaNodeJSON): boolean {
