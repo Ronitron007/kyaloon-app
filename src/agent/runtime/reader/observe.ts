@@ -74,7 +74,8 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
 
   const visit = (node: AriaNodeJSON | string, scope: Scope): void => {
     if (typeof node === 'string') {
-      admit(textItem(node), scope.box, scope.element, scope.layer)
+      const mapped = textItem(node)
+      if (mapped !== undefined) admit(mapped, scope.box, scope.element, scope.layer)
       return
     }
     const element = tree.elementOf(node)

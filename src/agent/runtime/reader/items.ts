@@ -31,6 +31,7 @@ const INTERACTIVE: Partial<Record<AriaNodeJSON['role'], ElementRole>> = {
 const FORM_ROLES = new Set<string>(['textbox', 'searchbox', 'spinbutton', 'combobox'])
 const INLINE_ROLES = new Set<string>(['strong', 'emphasis', 'code', 'mark', 'superscript', 'subscript', 'time', 'term', 'insertion', 'deletion'])
 const MAX_OPTIONS = 20
+const READABLE_CHARACTER = /^[\p{Nd}\p{Sc}A-Za-z]$/u
 
 export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): Mapped | undefined {
   if (node.role === 'iframe') return undefined
@@ -56,15 +57,21 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, inLayer: boolean): M
   if (inLayer && ref !== undefined && element !== undefined && node.children === undefined) {
     return { kind: 'element', ref, role: 'generic', name: pageString(text, LABEL_UNITS), attrs: attributes(node, element), options: [], consumed: true }
   }
-  return { kind: 'static', item: { kind: 'text', text: pageString(text, TEXT_UNITS) }, consumed: true }
+  return textItem(text)
 }
 
 export function isFormNode(node: AriaNodeJSON): boolean {
   return FORM_ROLES.has(node.role)
 }
 
-export function textItem(text: string): Mapped {
+export function textItem(text: string): Mapped | undefined {
+  if (isIconGlyph(text)) return undefined
   return { kind: 'static', item: { kind: 'text', text: pageString(text, TEXT_UNITS) }, consumed: true }
+}
+
+function isIconGlyph(text: string): boolean {
+  const characters = Array.from(text.trim())
+  return characters.length === 1 && !READABLE_CHARACTER.test(characters[0] ?? '')
 }
 
 export function subtreeText(node: AriaNodeJSON): string {

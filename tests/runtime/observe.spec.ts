@@ -216,6 +216,24 @@ test.describe('product.html', () => {
   })
 })
 
+test.describe('seo-heading.html', () => {
+  test('an icon glyph is not a text item, but a quantity 1, a lone ₹ and a size letter stay', async ({ page }) => {
+    await open(page, 'seo-heading.html')
+    const lines = contentItems(await observe(page)).map(line)
+    expect(lines).toContain('text "Delivery in 8 minutes"')
+    expect(lines).not.toContain('text "œ"')
+    expect(lines).not.toContain('text "!"')
+
+    await page.evaluate(() => {
+      const bar = document.querySelector('.add-bar')
+      if (bar === null) throw new Error('seo-heading.html has no add bar')
+      bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div>'
+    })
+    const kept = contentItems(await observe(page)).map(line)
+    expect(kept).toEqual(expect.arrayContaining(['text "₹"', 'text "4,407"', 'text "M"', 'text "1"']))
+  })
+})
+
 test.describe('layers.html', () => {
   test('a bottom sheet, a banner and a modal, top first; a button under the fixed header or the modal is not content; a feed with a ref is generic', async ({ page }) => {
     await open(page, 'layers.html')

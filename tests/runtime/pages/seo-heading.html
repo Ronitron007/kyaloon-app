@@ -7,7 +7,9 @@
 <style>
   * { box-sizing: border-box; margin: 0; }
   body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; line-height: 20px; padding-bottom: 64px; }
-  header { position: sticky; top: 0; z-index: 10; height: 56px; padding: 8px 12px; background: #fff; border-bottom: 1px solid #ddd; overflow: hidden; }
+  header { position: sticky; top: 0; z-index: 10; height: 56px; display: flex; gap: 8px; padding: 8px 12px; background: #fff; border-bottom: 1px solid #ddd; overflow: hidden; }
+  header .where { flex: 1; overflow: hidden; white-space: nowrap; }
+  .glyph { width: 20px; height: 20px; overflow: hidden; }
   .cart { height: 40px; display: flex; gap: 8px; align-items: center; padding: 0 12px; background: #0c831f; color: #fff; overflow: hidden; }
   .gallery { height: 240px; background: #eef; }
   .gallery img { display: block; width: 100%; height: 240px; }
@@ -30,8 +32,12 @@
 </head>
 <body>
 <header>
-  <div>Delivery in 8 minutes</div>
-  <div>TOWER-C, Nirvana Country, Sector 50, Gurugram</div>
+  <div class="glyph">&oelig;</div>
+  <div class="where">
+    <div>Delivery in 8 minutes</div>
+    <div>TOWER-C, Nirvana Country, Sector 50, Gurugram</div>
+  </div>
+  <div class="glyph">!</div>
 </header>
 <div class="cart"><span>2 items</span><span>&#8377; 8814</span><span>View Cart</span></div>
 
