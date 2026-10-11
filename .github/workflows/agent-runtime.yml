@@ -1,0 +1,33 @@
+name: agent-runtime
+
+on:
+  pull_request:
+    paths:
+      - 'src/agent/runtime/**'
+      - 'tests/runtime/**'
+      - 'scripts/build-agent-runtime.mjs'
+      - 'playwright.config.ts'
+      - 'tsconfig.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/RuntimeSource.generated.swift'
+      - 'src/agent/agent-contracts.ts'
+      - 'src/agent/contracts/**'
+      - '.github/workflows/agent-runtime.yml'
+
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the app
+        run: npm ci
+      - name: Generated Swift file is up to date (node 13)
+        run: node scripts/build-agent-runtime.mjs --check
+      - name: Install WebKit for Playwright
+        run: npx playwright install --with-deps webkit
+      - name: Runtime tests in WebKit (node 13)
+        run: npm run test:runtime
