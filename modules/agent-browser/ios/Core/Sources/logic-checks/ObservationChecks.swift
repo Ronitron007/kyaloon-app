@@ -15,13 +15,14 @@ func observationChecks(_ c: Checker) {
   let facts = PageFacts(url: URL(string: "https://Blinkit.com/prn/x?q=1#top"), title: "Blinkit <b>", tabIndex: 0, tabCount: 1)
   let snap = ObservationBuilder.snapshot(facts)
   c.equal("observation: the url is host and path only", snap.url, "https://blinkit.com/prn/x")
-  c.equal("observation: v1 text with content unavailable", snap.observation, [
+  c.equal("observation: format 2 text with content unavailable", snap.observation, [
     "<<PAGE>>",
     "[page] host=\"blinkit.com\" path=\"/prn/x\" stage=unknown tab=0 tabs=1 title=\"Blinkit \u{2039}b>\"",
     "[content] unavailable reason=loading",
     "[signals]",
     "<</PAGE>>",
   ].joined(separator: "\n"))
+  c.equal("observation: the snapshot says format 2", snap.observationMeta.format, 2)
   c.equal("observation: the fallback matches the content block", snap.observationMeta.fallback, "loading")
 
   let empty = ObservationBuilder.snapshot(PageFacts(url: URL(string: "https://example.com"), title: ""))
@@ -44,4 +45,5 @@ func observationChecks(_ c: Checker) {
   c.equal("observation: user mode marks the page withheld", withheld.withheld, "user_control")
   c.equal("observation: user mode hides the url", withheld.url, ObservationBuilder.unavailableURL)
   c.equal("observation: user mode has no fallback", withheld.observationMeta.fallback, nil)
+  c.equal("observation: user mode says format 2", withheld.observationMeta.format, 2)
 }

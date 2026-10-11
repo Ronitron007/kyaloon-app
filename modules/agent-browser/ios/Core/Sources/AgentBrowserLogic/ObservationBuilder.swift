@@ -19,7 +19,7 @@ public struct PageFacts: Equatable {
 }
 
 /// Builds the phase A page snapshot. Node 13 replaces the content block later.
-/// Until then the content is `unavailable reason=loading`, which format v1 allows.
+/// Until then the content is `unavailable reason=loading`, which format 2 allows.
 /// After the web content process dies, the content is `unavailable reason=process_terminated`.
 public enum ObservationBuilder {
   public static let unavailableURL = "https://invalid.local/unavailable"
