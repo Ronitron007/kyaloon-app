@@ -122,10 +122,28 @@ func stepRunnerChecks(_ c: Checker) {
       if index == 0 { cancelState = runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state }
     }
     let reply = try runner.step(Fixture.request([click, click, click]))
-    c.equal("cancel: during a step it stops after the current action", cancelState, "stopping_after_current")
-    c.equal("cancel: the rest is aborted user_stop", reply.results.map(\.status), [.ok, .aborted, .aborted])
+    c.equal("cancel after start says stopping_after_current", cancelState, "stopping_after_current")
+    c.equal("cancel after start finishes action 0 and aborts the rest",
+            reply.results.map { "\($0.status.rawValue)/\($0.reason ?? "")" }, ["ok/", "aborted/user_stop", "aborted/user_stop"])
+    c.equal("cancel after start runs one action", runtime.acted.count, 1)
     c.equal("cancel: with no step running", runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state, "not_running")
-  } catch { c.check("cancel", false, "\(error)") }
+  } catch { c.check("cancel after start", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let runtime = FakeRuntime()
+    let runner = Fixture.runner(runtime: runtime, clock: clock)
+    let readBeforeFirstAction = 2
+    var cancelState = ""
+    clock.onRead = { read in
+      if read == readBeforeFirstAction { cancelState = runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state }
+    }
+    let reply = try runner.step(Fixture.request([click, click]))
+    c.equal("cancel before start says cancelled_before_start", cancelState, "cancelled_before_start")
+    c.equal("cancel before start runs nothing", runtime.acted.count, 0)
+    c.equal("cancel before start aborts every action",
+            reply.results.map { "\($0.status.rawValue)/\($0.reason ?? "")" }, ["aborted/user_stop", "aborted/user_stop"])
+  } catch { c.check("cancel before start", false, "\(error)") }
 
   // 6. Busy, task and request checks.
   do {
@@ -138,6 +156,47 @@ func stepRunnerChecks(_ c: Checker) {
     _ = try runner.step(Fixture.request([click]))
     c.equal("step: a second step while one runs is busy", inner as? BrowserError, .busy)
   } catch { c.check("step: busy", false, "\(error)") }
+
+  do {
+    let driver = FakeDriver()
+    let runner = Fixture.runner(driver: driver)
+    let gate = driver.blockNextLoad()
+    let stepDone = DispatchSemaphore(value: 0)
+    let stepReply = Slot<Result<StepReply, Error>>()
+    DispatchQueue(label: "logic-checks.step").async {
+      stepReply.value = Result { try runner.step(Fixture.request([navigate])) }
+      stepDone.signal()
+    }
+    c.check("loadUrl during a step: the step is inside its load", reached(gate.entered))
+    c.equal("loadUrl during a step is busy", rejection { try runner.loadUrl(loadUrlRequest()) }, .busy)
+    c.equal("loadUrl during a step loads nothing", driver.loads.count, 1)
+    c.equal("cancel from another thread during an action says stopping_after_current",
+            runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state, "stopping_after_current")
+    gate.release.signal()
+    c.check("loadUrl during a step: the step ends", reached(stepDone))
+    c.equal("loadUrl during a step: the step finishes its load", try stepReply.value?.get().results.map(\.status), [.ok])
+    c.check("loadUrl after a step loads", try runner.loadUrl(loadUrlRequest()).ok && driver.loads.count == 2)
+  } catch { c.check("loadUrl during a step", false, "\(error)") }
+
+  do {
+    let driver = FakeDriver()
+    let runner = Fixture.runner(driver: driver)
+    let gate = driver.blockNextLoad()
+    let loadDone = DispatchSemaphore(value: 0)
+    let loadReply = Slot<Result<LoadUrlReply, Error>>()
+    DispatchQueue(label: "logic-checks.load").async {
+      loadReply.value = Result { try runner.loadUrl(loadUrlRequest()) }
+      loadDone.signal()
+    }
+    c.check("step during loadUrl: the load is in progress", reached(gate.entered))
+    c.equal("step during loadUrl is busy", rejection { try runner.step(Fixture.request([navigate])) }, .busy)
+    c.equal("cancel during loadUrl is not_running", runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state, "not_running")
+    c.equal("step during loadUrl loads nothing", driver.loads.count, 1)
+    gate.release.signal()
+    c.check("step during loadUrl: the load ends", reached(loadDone))
+    c.equal("step during loadUrl: the load finishes ok", try loadReply.value?.get().ok, true)
+    c.equal("step after loadUrl runs", try runner.step(Fixture.request([navigate])).results.map(\.status), [.ok])
+  } catch { c.check("step during loadUrl", false, "\(error)") }
 
   let runner = Fixture.runner()
   c.equal("step: a wrong task_id is no_running_task",
@@ -238,4 +297,16 @@ func echoChecks(_ c: Checker) {
     let reply = try Fixture.runner(runtime: runtime, clock: clock).step(Fixture.request(actions, deadlineMs: 30_000))
     c.check("echo: step-deadline results keep ref", echoesCall(reply, actions), ContractCoding.encode(reply.results))
   } catch { c.check("echo: deadline", false, "\(error)") }
+}
+
+final class Slot<Value> {
+  var value: Value?
+}
+
+func reached(_ gate: DispatchSemaphore) -> Bool {
+  gate.wait(timeout: .now() + .seconds(5)) == .success
+}
+
+func loadUrlRequest() -> LoadUrlRequest {
+  LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000)
 }

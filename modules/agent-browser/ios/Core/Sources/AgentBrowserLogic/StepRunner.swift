@@ -15,9 +15,14 @@ public final class StepRunner {
 
   private let lock = NSLock()
   private var scope: TaskScope?
-  private var runningToolUseId: String?
+  private var occupant: Occupant?
   private var startedActions = 0
   private var cancelRequested = false
+
+  private enum Occupant: Equatable {
+    case step(toolUseId: String)
+    case load
+  }
 
   public init(driver: PageDriver, runtime: PageRuntime, mode: ModeState, clock: MonotonicClock) {
     self.driver = driver
@@ -48,8 +53,10 @@ public final class StepRunner {
 
   /// Code-only load of a pinned target URL (node 06 section 12.1).
   public func loadUrl(_ request: LoadUrlRequest) throws -> LoadUrlReply {
-    let scope = try requireTask(request.taskId)
+    _ = try requireTask(request.taskId)
     guard (1_000...30_000).contains(request.deadlineMs) else { throw BrowserError.invalidCall }
+    let scope = try begin(.load, taskId: request.taskId)
+    defer { end() }
     if mode.mode == .user {
       return LoadUrlReply(ok: false, error: "user_control", page: page())
     }
@@ -67,7 +74,7 @@ public final class StepRunner {
 
   public func cancel(_ request: CancelRequest) -> CancelReply {
     locked {
-      guard runningToolUseId == request.toolUseId else { return CancelReply(state: "not_running") }
+      guard occupant == .step(toolUseId: request.toolUseId) else { return CancelReply(state: "not_running") }
       cancelRequested = true
       return CancelReply(state: startedActions == 0 ? "cancelled_before_start" : "stopping_after_current")
     }
@@ -77,7 +84,7 @@ public final class StepRunner {
     _ = try requireTask(request.taskId)
     guard (1...4).contains(request.actions.count), (1_000...30_000).contains(request.deadlineMs),
           !request.toolUseId.isEmpty else { throw BrowserError.invalidCall }
-    let scope = try begin(request)
+    let scope = try begin(.step(toolUseId: request.toolUseId), taskId: request.taskId)
     defer { end() }
 
     let start = clock.nowMs()
@@ -95,18 +102,17 @@ public final class StepRunner {
         rest = (.refusedUserControl, "user_control")
         continue
       }
-      if takeCancel() {
-        results.append(Self.echo(ActionResult(index: index, type: action.type, status: .aborted, reason: "user_stop"), action))
-        rest = (.aborted, "user_stop")
-        continue
-      }
       let remaining = request.deadlineMs - (clock.nowMs() - start)
       if remaining <= 0 && index > 0 {
         results.append(Self.echo(ActionResult(index: index, type: action.type, status: .notRun, reason: "after_failure", detail: "step_deadline"), action))
         rest = (.notRun, "after_failure")
         continue
       }
-      markStarted()
+      guard beginAction() else {
+        results.append(Self.echo(ActionResult(index: index, type: action.type, status: .aborted, reason: "user_stop"), action))
+        rest = (.aborted, "user_stop")
+        continue
+      }
       let begun = clock.nowMs()
       var result = Self.echo(run(action, index: index, remainingMs: max(remaining, 1), scope: scope), action)
       result.ms = clock.nowMs() - begun
@@ -192,11 +198,11 @@ public final class StepRunner {
     return scope
   }
 
-  private func begin(_ request: StepRequest) throws -> TaskScope {
+  private func begin(_ claim: Occupant, taskId: String) throws -> TaskScope {
     try locked {
-      guard runningToolUseId == nil else { throw BrowserError.busy }
-      guard let scope, scope.taskId == request.taskId else { throw BrowserError.noRunningTask }
-      runningToolUseId = request.toolUseId
+      guard occupant == nil else { throw BrowserError.busy }
+      guard let scope, scope.taskId == taskId else { throw BrowserError.noRunningTask }
+      occupant = claim
       startedActions = 0
       cancelRequested = false
       return scope
@@ -205,14 +211,18 @@ public final class StepRunner {
 
   private func end() {
     locked {
-      runningToolUseId = nil
+      occupant = nil
       cancelRequested = false
     }
   }
 
-  private func markStarted() { locked { startedActions += 1 } }
-
-  private func takeCancel() -> Bool { locked { cancelRequested } }
+  private func beginAction() -> Bool {
+    locked {
+      if cancelRequested { return false }
+      startedActions += 1
+      return true
+    }
+  }
 
   private func locked<T>(_ body: () throws -> T) rethrows -> T {
     lock.lock()

@@ -4,8 +4,12 @@ import AgentBrowserLogic
 final class FakeClock: MonotonicClock {
   var now = 1_000
   var stepPerRead = 0
+  var onRead: ((Int) -> Void)?
+  private var reads = 0
   func nowMs() -> Int {
     now += stepPerRead
+    reads += 1
+    onRead?(reads)
     return now
   }
 }
@@ -28,6 +32,17 @@ final class FakeDriver: PageDriver {
     onLoad?()
     if loadOutcome == .finished { facts.url = url }
     return loadOutcome
+  }
+
+  func blockNextLoad() -> (entered: DispatchSemaphore, release: DispatchSemaphore) {
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    onLoad = { [weak self] in
+      self?.onLoad = nil
+      entered.signal()
+      release.wait()
+    }
+    return (entered, release)
   }
 
   func backURL() -> URL? { back }
