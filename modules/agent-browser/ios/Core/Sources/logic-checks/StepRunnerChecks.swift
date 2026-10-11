@@ -462,6 +462,20 @@ func runtimeStepChecks(_ c: Checker) {
     } catch { c.check("navigation during act: \(describe(reply))", false, "\(error)") }
   }
 
+  for reply in [RuntimeReply<ActOutcome>.invalid, .timedOut] {
+    for action in [ActionPayload(type: "hover", ref: 3), ActionPayload(type: "scroll"), ActionPayload(type: "scroll_to_text"), ActionPayload(type: "wait_for")] {
+      do {
+        let driver = FakeDriver()
+        let runtime = FakeRuntime()
+        runtime.outcome = reply
+        runtime.onAct = { _ in driver.documentCounter += 1 }
+        let results = try Fixture.runner(driver: driver, runtime: runtime).step(Fixture.request([action, click])).results
+        c.equal("navigation during act: a \(action.type) cut by a navigation (\(describe(reply))) is timeout deadline, and the rest is after_navigation",
+                results.map(line), ["timeout/deadline/", "not_run/after_navigation/"])
+      } catch { c.check("navigation during act: \(action.type)", false, "\(error)") }
+    }
+  }
+
   do {
     let driver = FakeDriver()
     let runtime = FakeRuntime()

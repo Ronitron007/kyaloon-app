@@ -330,7 +330,7 @@ public final class StepRunner {
       acted.result.refHint = outcome.refHint
       return acted
     case .timedOut where navigated && row.readKind == nil, .invalid where navigated && row.readKind == nil:
-      return Acted(result: result(.ok), navigated: true)
+      return Acted(result: row.sideEffect ? result(.ok) : result(.timeout, "deadline"), navigated: true)
     case .timedOut:
       if tabIsDead() { return Acted(result: deadTab(index: index, type: action.type), navigated: navigated) }
       return Acted(result: result(row.sideEffect ? .outcomeUnknown : .timeout, "deadline"), navigated: navigated)
