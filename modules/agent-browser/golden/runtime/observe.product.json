@@ -1,0 +1,53 @@
+{
+  "stage": "product",
+  "view": { "screen": 1, "screens": 5, "width": 390, "height": 664, "scrolled": 0 },
+  "blocking": [
+    {
+      "kind": "app_wall",
+      "label": "Get the Blinkit app",
+      "covers": 31,
+      "items": [
+        { "kind": "element", "fresh": true, "ref": 300014, "role": "button", "name": "Continue on web", "attrs": {}, "options": [] },
+        { "kind": "element", "fresh": true, "ref": 300015, "role": "link", "name": "Get the app", "attrs": {}, "options": [] }
+      ]
+    }
+  ],
+  "content": {
+    "items": [
+      { "kind": "heading", "level": 1, "text": "Amul Taaza Toned Milk" },
+      { "kind": "img", "text": "Amul Taaza Toned Milk pouch, 500 ml" },
+      { "kind": "text", "text": "500 ml" },
+      { "kind": "text", "text": "₹29" },
+      { "kind": "element", "fresh": false, "ref": 300031, "role": "generic", "name": "ADD", "attrs": {}, "options": [] },
+      {
+        "kind": "element",
+        "fresh": false,
+        "ref": 300032,
+        "role": "combobox",
+        "name": "Pack size",
+        "attrs": { "options": 3 },
+        "options": [
+          { "text": "500 ml", "selected": true },
+          { "text": "1 L", "selected": false },
+          { "text": "2 L", "selected": false }
+        ]
+      },
+      { "kind": "element", "fresh": false, "ref": 300033, "role": "spinbutton", "name": "Quantity", "attrs": { "value": "1", "field": "quantity" }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300034, "role": "textbox", "name": "Delivery pincode", "attrs": { "required": true, "value": "560034", "field": "pincode" }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300035, "role": "checkbox", "name": "Add gift wrap", "attrs": { "checked": true }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300036, "role": "tab", "name": "Description", "attrs": { "selected": true }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300037, "role": "button", "name": "Product details", "attrs": { "expanded": true }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300038, "role": "button", "name": "Highlights", "attrs": { "collapsed": true }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300039, "role": "button", "name": "Notify me", "attrs": { "disabled": true }, "options": [] },
+      { "kind": "element", "fresh": true, "ref": 300040, "role": "button", "name": "View cart", "attrs": { "pos": "sticky_bottom" }, "options": [] },
+      { "kind": "list", "text": "Similar products", "items": 12, "loaded": 6 }
+    ],
+    "truncated": 0
+  },
+  "offscreen": { "above": 0, "below": 9, "landmarks_below": ["Product details", "Similar products", "Reviews"] },
+  "frames": [
+    { "origin": "https://accounts.google.com", "class": "login", "covers": 12 },
+    { "origin": "https://widget.example", "class": "other", "covers": 3 }
+  ],
+  "signals": { "cart_count": 1, "price_inr": 29, "out_of_stock": false, "app_wall": true }
+}
