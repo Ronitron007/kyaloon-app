@@ -70,7 +70,7 @@ final class SceneAndHighlightTests: XCTestCase {
     let webView = driver.activeWebView
     webView.frame = CGRect(x: 0, y: 0, width: width, height: 600)
     webView.scrollView.contentInset = inset
-    loadHTML(driver, html, base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, html, base: "https://shop.example/p/whey")
     return webView
   }
 

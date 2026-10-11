@@ -19,8 +19,8 @@ final class SignalsTimingTests: XCTestCase {
   func testTheTimingCallMeasuresTheRuntimeFromTheRunnerQueue() throws {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let bridge = bridge(driver)
-    loadHTML(driver, "<title>Whey</title><button>ADD</button>", base: "https://shop.example/p/whey")
-    let timing = try value(of: background { bridge.timeSignals(#"{"count":20}"#) })
+    loadHTMLWithHistory(driver, "<title>Whey</title><button>ADD</button>", base: "https://shop.example/p/whey")
+    let timing = try value(of: offMainThread { bridge.timeSignals(#"{"count":20}"#) })
     XCTAssertEqual(timing["count"] as? Int, 20)
     XCTAssertEqual(timing["not_values"] as? Int, 0)
     let p50 = try XCTUnwrap(timing["p50_ms"] as? Double)

@@ -55,7 +55,7 @@ final class RuntimeInjectionTests: XCTestCase {
   func testRuntimeOnlyInAgentWorld() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     _ = WebKitRuntime(driver: driver)
-    loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, productPage(), base: "https://shop.example/p/whey")
     XCTAssertEqual(evaluate("typeof __ky", in: Self.agentWorld, on: driver.activeWebView), "object")
     XCTAssertEqual(evaluate("typeof __ky", in: .page, on: driver.activeWebView), "undefined")
   }
@@ -63,9 +63,9 @@ final class RuntimeInjectionTests: XCTestCase {
   func testObserveRoundTrip() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: Self.observeStub)
-    loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, productPage(), base: "https://shop.example/p/whey")
     let refBase = driver.documentCounter * 100_000
-    let reply = background { runtime.observe(ObserveCall(refBase: refBase, paymentHosts: ["razorpay.com", "payu.in"]), deadlineMs: 5_000) }
+    let reply = offMainThread { runtime.observe(ObserveCall(refBase: refBase, paymentHosts: ["razorpay.com", "payu.in"]), deadlineMs: 5_000) }
     guard case .value(let parts) = reply else { return XCTFail("expected a value, got \(reply)") }
     guard case .items(let items, let truncated) = parts.content else { return XCTFail("expected items, got \(parts.content)") }
     XCTAssertEqual(items, [.element(ObservationItemPart.Element(ref: refBase + 1, role: "button", name: "ADD"))])
@@ -78,9 +78,9 @@ final class RuntimeInjectionTests: XCTestCase {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver)
     driver.activeWebView.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-    loadHTML(driver, "<title>Whey</title><button>Add to cart</button>", base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, "<title>Whey</title><button>Add to cart</button>", base: "https://shop.example/p/whey")
     let refBase = driver.documentCounter * 100_000
-    let reply = background { runtime.observe(ObserveCall(refBase: refBase, paymentHosts: []), deadlineMs: 10_000) }
+    let reply = offMainThread { runtime.observe(ObserveCall(refBase: refBase, paymentHosts: []), deadlineMs: 10_000) }
     guard case .value(let parts) = reply else { return XCTFail("expected a value, got \(reply)") }
     guard case .items(let items, _) = parts.content else { return XCTFail("expected items, got \(parts.content)") }
     guard items.count == 1, case .element(let button) = items[0] else { return XCTFail("expected one element item, got \(items)") }
@@ -93,19 +93,19 @@ final class RuntimeInjectionTests: XCTestCase {
   func testVersionMismatch() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: Self.versionTwoStub)
-    loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
-    let reply = background { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: 300_000), deadlineMs: 5_000) }
+    loadHTMLWithHistory(driver, productPage(), base: "https://shop.example/p/whey")
+    let reply = offMainThread { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: 300_000), deadlineMs: 5_000) }
     XCTAssertEqual(reply, .notSent(detail: "runtime_version"))
   }
 
   func testCallEndsOnNavigation() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: Self.navigatingActStub)
-    loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, productPage(), base: "https://shop.example/p/whey")
     let before = driver.documentCounter
     let deadlineMs = 15_000
     let started = Date()
-    let reply = background {
+    let reply = offMainThread {
       runtime.act(ActCall(index: 0, rawAction: #"{"type":"navigate","url":"about:blank"}"#, refBase: before * 100_000), deadlineMs: deadlineMs)
     }
     XCTAssertEqual(reply, .invalid)
@@ -116,37 +116,37 @@ final class RuntimeInjectionTests: XCTestCase {
   func testACallWithTheBaseOfAnOlderDocumentIsNotSent() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: Self.countingActStub)
-    loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, productPage(), base: "https://shop.example/p/whey")
     let document = driver.documentCounter
-    let stale = background { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: (document - 1) * 100_000), deadlineMs: 5_000) }
+    let stale = offMainThread { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: (document - 1) * 100_000), deadlineMs: 5_000) }
     XCTAssertEqual(stale, .notSent(detail: "document_changed"))
     XCTAssertEqual(evaluate("String(globalThis.acts)", in: Self.agentWorld, on: driver.activeWebView), "undefined")
-    let current = background { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: document * 100_000), deadlineMs: 5_000) }
+    let current = offMainThread { runtime.act(ActCall(index: 0, rawAction: Self.rawClick, refBase: document * 100_000), deadlineMs: 5_000) }
     XCTAssertEqual(current, .value(ActOutcome(status: .ok)))
   }
 
   func testDocumentCounterRises() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let before = driver.documentCounter
-    loadHTML(driver, "<title>one</title>", base: "https://shop.example/one")
-    loadHTML(driver, "<title>two</title>", base: "https://shop.example/two")
-    XCTAssertEqual(background { driver.documentCounter }, before + 2)
+    loadHTMLWithHistory(driver, "<title>one</title>", base: "https://shop.example/one")
+    loadHTMLWithHistory(driver, "<title>two</title>", base: "https://shop.example/two")
+    XCTAssertEqual(offMainThread { driver.documentCounter }, before + 2)
   }
 
   func testRebuildActiveTab() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     _ = WebKitRuntime(driver: driver)
-    loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, productPage(), base: "https://shop.example/p/whey")
     let old = driver.activeWebView
     var shown: WKWebView?
     driver.onActiveTabChange = { shown = $0 }
     let target = URL(string: "about:blank")!
-    XCTAssertTrue(background { driver.rebuildActiveTab(at: target) })
+    XCTAssertTrue(offMainThread { driver.rebuildActiveTab(at: target) })
     let fresh = driver.activeWebView
     XCTAssertFalse(fresh === old)
     XCTAssertTrue(shown === fresh)
     waitUntil("the new tab shows \(target)") { fresh.url == target && !fresh.isLoading }
-    XCTAssertEqual(background { driver.currentPage() }.url, target)
+    XCTAssertEqual(offMainThread { driver.currentPage() }.url, target)
     XCTAssertEqual(evaluate("typeof __ky", in: Self.agentWorld, on: fresh), "object")
   }
 
@@ -161,7 +161,7 @@ final class RuntimeInjectionTests: XCTestCase {
   func testAnActionThatIsNotJSONIsNotSent() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let runtime = WebKitRuntime(driver: driver, source: signalsStub)
-    let reply = background { runtime.act(ActCall(index: 0, rawAction: "{nope", refBase: 0), deadlineMs: 1_000) }
+    let reply = offMainThread { runtime.act(ActCall(index: 0, rawAction: "{nope", refBase: 0), deadlineMs: 1_000) }
     XCTAssertEqual(reply, .notSent(detail: "action_json"))
   }
 }

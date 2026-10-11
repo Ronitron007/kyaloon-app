@@ -7,10 +7,8 @@ let signalsStub = "globalThis.__ky = { version: 1, signals() { return {}; } };"
 let mainThreadQoS = DispatchQoS.QoSClass(rawValue: qos_class_main()) ?? .default
 
 extension XCTestCase {
-  /// The driver blocks its caller, so each test calls it from a background queue and waits
-  /// with an expectation. The wait keeps the main run loop free for WebKit.
-  func background<T>(_ body: @escaping () -> T) -> T {
-    let done = expectation(description: "background call")
+  func offMainThread<T>(_ body: @escaping () -> T) -> T {
+    let done = expectation(description: "call off the main thread")
     var value: T?
     DispatchQueue.global(qos: mainThreadQoS).async {
       value = body()
@@ -20,9 +18,7 @@ extension XCTestCase {
     return value!
   }
 
-  /// Loads `html` as the response of a GET request for `base`. `loadHTMLString` adds no
-  /// back-forward item, so the helper uses `loadSimulatedRequest`, which acts as a real page load.
-  func loadHTML(_ driver: WebKitPageDriver, _ html: String, base: String) {
+  func loadHTMLWithHistory(_ driver: WebKitPageDriver, _ html: String, base: String) {
     let webView = driver.activeWebView
     webView.loadSimulatedRequest(URLRequest(url: URL(string: base)!), responseHTML: html)
     waitUntil("html loaded at \(base)", timeout: 15) { !webView.isLoading && webView.url?.absoluteString == base }
