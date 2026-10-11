@@ -125,4 +125,18 @@ describe('classifyField', () => {
   ])('a login or checkout label that keeps its class: %s gives %s', (_name, field, facts) => {
     expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
   })
+
+  it.each<[string, FieldClass, Partial<FieldFacts>]>([
+    ['a tel field with the label Mobile number verification and the placeholder Enter OTP', 'otp', { type: 'tel', inputmode: 'numeric', label: 'Mobile number verification', placeholder: 'Enter OTP' }],
+    ['a tel field with the label Mobile number verification Enter the code sent to 98765 43210', 'otp', { type: 'tel', label: 'Mobile number verification Enter the code sent to 98765 43210' }],
+    ['the label Phone number confirmation code', 'otp', { label: 'Phone number confirmation code' }],
+    ['the label Mobile number security code', 'otp', { label: 'Mobile number security code' }],
+    ['the label Mobile number - Enter OTP', 'otp', { label: 'Mobile number - Enter OTP' }],
+    ['the label Mobile number (OTP)', 'otp', { label: 'Mobile number (OTP)' }],
+    ['the label Mobile number: enter the code we sent you', 'otp', { label: 'Mobile number: enter the code we sent you' }],
+    ['the label मोबाइल नंबर ओटीपी', 'otp', { label: 'मोबाइल नंबर ओटीपी' }],
+    ['a numeric tel field with the label Mobile number and the name otp', 'otp', { type: 'tel', inputmode: 'numeric', label: 'Mobile number', name: 'otp' }],
+  ])('a code word after the phone words makes a one-time code: %s gives %s', (_name, field, facts) => {
+    expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
+  })
 })

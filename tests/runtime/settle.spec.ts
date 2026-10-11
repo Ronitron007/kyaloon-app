@@ -123,6 +123,24 @@ test.describe('settle.html', () => {
     expect(results).toEqual(['expect_failed', 'expect_failed'])
   })
 
+  test('value_equals on a one-time-code field that only its label and placeholder name is expect_failed, and the code shows nowhere', async ({ page }) => {
+    await open(page)
+    await page.evaluate(() => {
+      const input = document.createElement('input')
+      input.type = 'tel'
+      input.inputMode = 'numeric'
+      input.setAttribute('aria-label', 'Mobile number verification')
+      input.placeholder = 'Enter OTP'
+      input.value = '482916'
+      input.style.display = 'block'
+      document.querySelector('h1')?.after(input)
+    })
+    const parts = await observe(page)
+    expect(JSON.stringify(parts)).not.toContain('482916')
+    const outcome = await settle(page, settleCall({ kind: 'value_equals', ref: refNamed(parts, 'Mobile number verification'), value: '482916' }, await takeBefore(page)))
+    expect(outcome.result).toBe('expect_failed')
+  })
+
   test('gone is ok after the page removes the toast', async ({ page }) => {
     await open(page)
     const call = settleCall({ kind: 'gone', ref: refNamed(await observe(page), 'Free delivery unlocked') }, await takeBefore(page))

@@ -32,9 +32,11 @@ const PHONE_LABELS = [...CHROMIUM.PHONE, 'मोबाईल|फ़?ोन|फ़�
 const CODE_WORD = '(?:(?<!(?:country|dial(?:l?ing)?|area|isd|std).?)code|otp|one.?time|कोड|ओटीपी)'
 const PHONE_DIGITS = '\\+?\\d(?:[\\s-]?\\d){9,}'
 const PHONE_ENTRY = new RegExp(
-  `^(?:(?:please\\s+)?(?:enter|type|provide|add|give)\\s+)?(?:your\\s+|the\\s+)?(?:registered\\s+)?(?:mobile|phone|cell|contact|whats.?app)(?:\\s*phone)?\\s*(?:number|no\\b)(?!\\s*(?:verification\\s+|one.?time\\s+)?(?:code|otp|pin)\\b)|^(?:मोबाइल|मोबाईल|फ़?ोन|फ़ोन)\\s*(?:नंबर|नम्बर)`,
+  `^(?:(?:please\\s+)?(?:enter|type|provide|add|give)\\s+)?(?:your\\s+|the\\s+)?(?:registered\\s+)?(?:mobile|phone|cell|contact|whats.?app)(?:\\s*phone)?\\s*(?:number|no\\b)|^(?:मोबाइल|मोबाईल|फ़?ोन|फ़ोन)\\s*(?:नंबर|नम्बर)`,
   'i',
 )
+const CODE_AFTER_PHONE = new RegExp(`${CODE_WORD}|verification|\\bpin\\b`, 'i')
+const RECEIVE_VERB = /\b(?:sen(?:t|d|ds|ding)|receive[ds]?|get|texted)\b|भेज|प्राप्त/i
 const PHONE_LENGTH = 10
 const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms|whats.?app|भेज|${PHONE_DIGITS}|${[...PHONE_LABELS, ...CHROMIUM.EMAIL_ADDRESS].join('|')})`
 
@@ -106,6 +108,7 @@ export function classifyField(facts: FieldFacts): FieldClass {
   const texts = [facts.label, facts.placeholder, facts.name, facts.id].filter((text) => text !== '')
   return (
     byAutocomplete(facts.autocomplete) ??
+    byLabel([facts.placeholder, facts.name].filter((text) => text !== ''), SECRET_LABELS) ??
     (isPhoneEntry(facts) ? 'phone' : undefined) ??
     byLabel(texts, SECRET_LABELS) ??
     (facts.maxlength === 1 && facts.groupSize >= CODE_BOXES ? 'otp' : undefined) ??
@@ -164,7 +167,12 @@ function byLabel(texts: string[], rules: LabelRule[]): FieldClass | undefined {
 
 function isPhoneEntry({ type, maxlength, label, placeholder }: FieldFacts): boolean {
   if (type === 'password' || (maxlength !== undefined && maxlength < PHONE_LENGTH)) return false
-  return PHONE_ENTRY.test(label || placeholder)
+  const text = label || placeholder
+  const entry = PHONE_ENTRY.exec(text)
+  if (entry === null) return false
+  const rest = text.slice(entry[0].length)
+  const code = CODE_AFTER_PHONE.exec(rest)
+  return code === null || RECEIVE_VERB.test(rest.slice(0, code.index))
 }
 
 function isCodeLength({ inputmode, type, maxlength }: FieldFacts): boolean {
