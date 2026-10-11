@@ -85,6 +85,9 @@ public final class AgentBrowserController {
     container.addSubview(webView)
   }
 
-  private static func showHighlight(_ rect: PageRect, on view: UIView, durationMs: Int) {}
+  @MainActor
+  private static func showHighlight(_ rect: PageRect, on webView: WKWebView, durationMs: Int) {
+    HighlightOverlay.show(rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), in: webView, durationMs: durationMs)
+  }
 }
 #endif
