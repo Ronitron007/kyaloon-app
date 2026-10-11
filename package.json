@@ -7,7 +7,9 @@
     "start": "expo start --dev-client",
     "ios": "expo start --dev-client --ios",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:runtime": "node scripts/build-agent-runtime.mjs",
+    "test:runtime": "npm run build:runtime && playwright test"
   },
   "dependencies": {
     "@gorhom/bottom-sheet": "^5.2.14",
@@ -55,7 +57,9 @@
     "node": ">=22.13"
   },
   "devDependencies": {
+    "@playwright/test": "1.64.0",
     "@types/react": "~19.3.0",
+    "esbuild": "0.28.2",
     "typescript": "~6.0.3",
     "vitest": "^5.0.2"
   },
