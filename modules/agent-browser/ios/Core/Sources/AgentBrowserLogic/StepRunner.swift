@@ -69,6 +69,12 @@ public final class StepRunner {
     var navigated = false
   }
 
+  private enum SettleEnd {
+    case answered(SettleOutcome)
+    case deadline
+    case unanswered
+  }
+
   public init(
     driver: PageDriver,
     runtime: PageRuntime,
@@ -215,20 +221,28 @@ public final class StepRunner {
 
     var stageChanged = false
     if acted.result.status == .ok, row.settle == .auto, action.settle != "skip" {
-      let settled = settle(action, rawAction: rawAction, before: acted.before, navigated: acted.navigated, run: &run)
+      let settled = settle(rawAction: rawAction, before: acted.before, navigated: acted.navigated, run: &run)
       acted.navigated = acted.navigated || settled.navigated
-      switch settled.outcome?.result {
-      case .expectFailed:
-        acted.result.status = .noEffect
-        acted.result.reason = "expect_failed"
-      case .challenge:
-        waitForChallenge(run: &run)
-        acted.result.detail = "challenge_wait"
-      case .ok, nil:
+      switch settled.end {
+      case .answered(let outcome):
+        switch outcome.result {
+        case .expectFailed:
+          acted.result.status = .noEffect
+          acted.result.reason = "expect_failed"
+        case .challenge:
+          waitForChallenge(run: &run)
+          acted.result.detail = "challenge_wait"
+        case .ok:
+          break
+        }
+        if let before = acted.before {
+          stageChanged = outcome.stage != before.stage
+        }
+      case .deadline where action.expect != nil:
+        acted.result.status = .outcomeUnknown
+        acted.result.reason = "deadline"
+      case .deadline, .unanswered:
         break
-      }
-      if let outcome = settled.outcome, let before = acted.before {
-        stageChanged = outcome.stage != before.stage
       }
     }
 
@@ -327,12 +341,13 @@ public final class StepRunner {
     }
   }
 
-  private func settle(_ action: ActionPayload, rawAction: String, before: ActBefore?, navigated: Bool, run: inout StepRun) -> (outcome: SettleOutcome?, navigated: Bool) {
+  private func settle(rawAction: String, before: ActBefore?, navigated: Bool, run: inout StepRun) -> (end: SettleEnd, navigated: Bool) {
     var afterNavigation = navigated
     for attempt in 0..<2 {
       let now = clock.nowMs()
-      guard run.end > now else { return (nil, afterNavigation) }
-      let cap = afterNavigation ? settings.settleCapAfterNavigationMs : settings.settleCapMs
+      guard run.end > now else { return (.deadline, afterNavigation) }
+      let fullCap = afterNavigation ? settings.settleCapAfterNavigationMs : settings.settleCapMs
+      let cap = max(min(fullCap, run.end - now - Self.settleMarginMs), settings.pollMs)
       let documents = driver.documentCounter
       let settleCall = SettleCall(rawAction: rawAction, before: before, pollMs: settings.pollMs, quietMs: settings.quietMs, capMs: cap)
       let reply = call(deadlineMs: min(cap + Self.settleMarginMs, run.end - now), { runtime.settle(settleCall, deadlineMs: $0) })
@@ -340,18 +355,18 @@ public final class StepRunner {
       let navigatedNow = driver.documentCounter > documents
       switch reply {
       case .value(let outcome):
-        return (outcome, afterNavigation || navigatedNow)
-      case .invalid, .timedOut:
-        if navigatedNow && attempt == 0 {
-          afterNavigation = true
-          continue
-        }
-        return (nil, afterNavigation || navigatedNow)
+        return (.answered(outcome), afterNavigation || navigatedNow)
+      case .invalid where navigatedNow && attempt == 0, .timedOut where navigatedNow && attempt == 0:
+        afterNavigation = true
+      case .timedOut:
+        return (.deadline, afterNavigation || navigatedNow)
+      case .invalid:
+        return (.unanswered, afterNavigation || navigatedNow)
       case .notSent:
-        return (nil, afterNavigation)
+        return (.unanswered, afterNavigation)
       }
     }
-    return (nil, afterNavigation)
+    return (.unanswered, afterNavigation)
   }
 
   private func waitForChallenge(run: inout StepRun) {

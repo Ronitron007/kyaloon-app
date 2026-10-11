@@ -96,7 +96,7 @@ final class FakeRuntime: PageRuntime {
   var actReply: ((ActCall) -> RuntimeReply<ActOutcome>)?
   var onAct: ((Int) -> Void)?
   var settleReply: RuntimeReply<SettleOutcome> = .notSent(detail: "runtime_unavailable")
-  var settleReplyAfterMs: Int?
+  var settleLatencyMs: Int?
   var onSettle: ((SettleCall) -> Void)?
   var signalsReplies: [RuntimeReply<Signals>] = []
   var locateReply: RuntimeReply<LocateOutcome> = .notSent(detail: "runtime_unavailable")
@@ -141,7 +141,7 @@ final class FakeRuntime: PageRuntime {
     settleCalls.append(call)
     settleDeadlines.append(deadlineMs)
     onSettle?(call)
-    if let settleReplyAfterMs, settleReplyAfterMs > deadlineMs { return .timedOut }
+    if let settleLatencyMs, call.capMs + settleLatencyMs > deadlineMs { return .timedOut }
     return settleReply
   }
 

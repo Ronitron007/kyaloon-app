@@ -312,14 +312,37 @@ func runtimeStepChecks(_ c: Checker) {
   do {
     let runtime = FakeRuntime()
     runtime.outcome = .value(okClick)
-    runtime.settleReplyAfterMs = 2_005
+    runtime.settleLatencyMs = 5
     runtime.settleReply = .value(SettleOutcome(result: .ok, ms: 2_005, stage: "cart"))
     let reply = try Fixture.runner(runtime: runtime).step(Fixture.request([click, click]))
     c.equal("settle: a reply at cap_ms + 5 ms is a value, not a timeout", reply.results.map(line), ["ok//method:pointer", "not_run/after_stage_change/"])
     let late = try Fixture.runner(runtime: runtime).step(Fixture.request([click, click], deadlineMs: 2_000))
-    c.equal("settle: with 2 s left in the step the late reply is lost, so its stage change stops nothing", late.results.map(\.status), [.ok, .ok])
+    c.equal("settle: with 2 s left in the step the reply still arrives, so its stage change stops the rest",
+            late.results.map(line), ["ok//method:pointer", "not_run/after_stage_change/"])
+    c.equal("settle: with 2 s left the cap leaves the margin inside the step", runtime.settleCalls.last?.capMs, 1_000)
     c.equal("settle: the call deadline never passes the step deadline", runtime.settleDeadlines.last, 2_000)
   } catch { c.check("settle: margin", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.onAct = { _ in clock.now += 1_000 }
+    runtime.settleLatencyMs = 5
+    runtime.settleReply = .value(SettleOutcome(result: .expectFailed, ms: 1_000, stage: "product"))
+    let expectClick = #"{"type":"click","ref":3,"expect":{"kind":"cart_count_delta","delta":1}}"#
+    let failed = try Fixture.runner(runtime: runtime, clock: clock).step(try decodedRequest(expectClick, deadlineMs: 3_000))
+    c.equal("settle: with 1 s spent of a 3 s step a failed expect is still no_effect expect_failed", line(failed.results[0]), "no_effect/expect_failed/method:pointer")
+    runtime.settleLatencyMs = 100_000
+    let lost = try Fixture.runner(runtime: runtime, clock: clock).step(try decodedRequest(expectClick + "," + expectClick, deadlineMs: 3_000))
+    c.equal("settle: a settle timeout on an action with expect is outcome_unknown deadline and stops the rest",
+            lost.results.map(line), ["outcome_unknown/deadline/method:pointer", "not_run/after_failure/"])
+    let plain = try Fixture.runner(runtime: runtime, clock: clock).step(Fixture.request([click], deadlineMs: 3_000))
+    c.equal("settle: a settle timeout on an action without expect keeps the action ok", line(plain.results[0]), "ok//method:pointer")
+    runtime.onAct = { _ in clock.now += 1_500 }
+    let noTime = try Fixture.runner(runtime: runtime, clock: clock).step(try decodedRequest(expectClick, deadlineMs: 1_000))
+    c.equal("settle: no time left to check an expect is outcome_unknown deadline", line(noTime.results[0]), "outcome_unknown/deadline/method:pointer")
+  } catch { c.check("settle: inside the step deadline", false, "\(error)") }
 
   do {
     let runtime = FakeRuntime()
