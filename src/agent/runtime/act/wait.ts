@@ -1,7 +1,6 @@
 import type { NativeAction } from '../../agent-contracts'
+import { domQuiet, expectation, type Condition } from '../expectations'
 import type { RefRegistry } from '../refs'
-import { normalizeWhiteSpace } from '../text'
-import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import type { Done, Prepared } from './targets'
 
 type WaitAction = Extract<NativeAction, { type: 'wait_for' }>
@@ -24,27 +23,22 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-async function poll(timeoutMs: number, holds: () => boolean): Promise<boolean> {
-  const end = performance.now() + timeoutMs
-  for (;;) {
-    if (holds()) return true
-    const left = end - performance.now()
-    if (left <= 0) return false
-    await sleep(Math.min(POLL_MS, left))
+async function until(condition: Condition, capMs: number): Promise<boolean> {
+  const end = performance.now() + capMs
+  try {
+    for (;;) {
+      if (condition.holds()) return true
+      const left = end - performance.now()
+      if (left <= 0) return false
+      await sleep(Math.min(POLL_MS, left))
+    }
+  } finally {
+    condition.stop()
   }
 }
 
-export async function quietFor(quietMs: number, capMs: number): Promise<boolean> {
-  let last = performance.now()
-  const observer = new MutationObserver(() => {
-    last = performance.now()
-  })
-  observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
-  try {
-    return await poll(capMs, () => performance.now() - last >= quietMs)
-  } finally {
-    observer.disconnect()
-  }
+export function quietFor(quietMs: number, capMs: number): Promise<boolean> {
+  return until(domQuiet(quietMs), capMs)
 }
 
 export function prepareWait(action: WaitAction, registry: RefRegistry): Prepared {
@@ -52,18 +46,13 @@ export function prepareWait(action: WaitAction, registry: RefRegistry): Prepared
 }
 
 async function waitFor(action: WaitAction, registry: RefRegistry): Promise<Done> {
-  const met = 'dom_stable' in action ? await quietFor(DOM_QUIET_MS, action.timeout_ms) : await poll(action.timeout_ms, condition(action, registry))
+  const met = await until(conditionOf(action, registry), action.timeout_ms)
   return met ? { status: 'ok' } : { status: 'timeout', reason: 'wait_expired' }
 }
 
-function condition(action: Exclude<WaitAction, { dom_stable: true }>, registry: RefRegistry): () => boolean {
-  if ('text_visible' in action) {
-    const needle = normalizeWhiteSpace(action.text_visible).toLowerCase()
-    return () => normalizeWhiteSpace(document.body?.innerText ?? '').toLowerCase().includes(needle)
-  }
-  if ('url_contains' in action) return () => location.href.includes(action.url_contains)
-  return () => {
-    const element = registry.element(action.ref_gone)
-    return element === undefined || !element.isConnected || !isElementVisible(element)
-  }
+function conditionOf(action: WaitAction, registry: RefRegistry): Condition {
+  if ('dom_stable' in action) return domQuiet(DOM_QUIET_MS)
+  if ('text_visible' in action) return expectation({ kind: 'appears', text: action.text_visible }, undefined, registry)
+  if ('url_contains' in action) return expectation({ kind: 'url_contains', value: action.url_contains }, undefined, registry)
+  return expectation({ kind: 'gone', ref: action.ref_gone }, undefined, registry)
 }
