@@ -30,7 +30,8 @@ function labelRules(...entries: Array<readonly [FieldClass, readonly string[]]>)
 
 const PHONE_LABELS = [...CHROMIUM.PHONE, 'मोबाईल|फ़?ोन|फ़ोन']
 const CODE_WORD = '(?:(?<!(?:country|dial(?:l?ing)?|area|isd|std).?)code|otp|one.?time|कोड|ओटीपी)'
-const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms|whats.?app|भेज|${[...PHONE_LABELS, ...CHROMIUM.EMAIL_ADDRESS].join('|')})`
+const PHONE_DIGITS = '\\+?\\d(?:[\\s-]?\\d){9,}'
+const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms|whats.?app|भेज|${PHONE_DIGITS}|${[...PHONE_LABELS, ...CHROMIUM.EMAIL_ADDRESS].join('|')})`
 
 const SECRET_LABELS = labelRules(
   ['otp', [`${CODE_WORD}[\\s\\S]*${SENT_OR_CONTACT}|${SENT_OR_CONTACT}[\\s\\S]*${CODE_WORD}`]],

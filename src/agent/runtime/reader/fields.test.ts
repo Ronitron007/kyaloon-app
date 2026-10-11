@@ -72,6 +72,8 @@ describe('classifyField', () => {
     ['the label Enter the 6 digit code sent to your phone', 'otp', { label: 'Enter the 6 digit code sent to your phone' }],
     ['the label Code sent to your mobile number', 'otp', { label: 'Code sent to your mobile number' }],
     ['the label Enter the code we sent to 98765 43210', 'otp', { label: 'Enter the code we sent to 98765 43210' }],
+    ['the label Enter the code for +91 98765 43210', 'otp', { label: 'Enter the code for +91 98765 43210' }],
+    ['the label Enter the code for 9876543210', 'otp', { label: 'Enter the code for 9876543210' }],
     ['the label मोबाइल पर भेजा गया कोड', 'otp', { label: 'मोबाइल पर भेजा गया कोड' }],
     ['a numeric field of 6 characters with the label Verification', 'otp', { label: 'Verification', inputmode: 'numeric', maxlength: 6 }],
     ['the label Verification', 'otp', { label: 'Verification' }],
@@ -113,6 +115,8 @@ describe('classifyField', () => {
     ['the label Flat / House no.', 'address_line1', { label: 'Flat / House no.' }],
     ['a field of 6 characters with the label Pincode', 'pincode', { label: 'Pincode', maxlength: 6 }],
     ['the label Mobile number with country code', 'phone', { label: 'Mobile number with country code' }],
+    ['the label Mobile number with country code, for example +91 98765 43210', 'phone', { label: 'Mobile number with country code, for example +91 98765 43210' }],
+    ['the label Pincode, for example 560034', 'pincode', { label: 'Pincode, for example 560034' }],
     ['the name phoneCountryCode', 'phone', { name: 'phoneCountryCode' }],
   ])('a login or checkout label that keeps its class: %s gives %s', (_name, field, facts) => {
     expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
