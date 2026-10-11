@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ActCall, ActOutcome, LocateCall, LocateOutcome, ObserveParts, type ActBefore, type ActRead } from '../../src/agent/runtime/bridge'
+import { ActCall, ActOutcome, LocateCall, LocateOutcome, ObserveParts, SettleCall, SettleOutcome, type ActBefore, type ActRead } from '../../src/agent/runtime/bridge'
 
 const REF_BASE = 300000
 
@@ -383,6 +383,29 @@ test.describe('login-otp.html: secrets in reads', () => {
       expect(read.lines.length, action.type).toBeGreaterThan(0)
       for (const line of read.lines) expect(line, action.type).not.toContain('1234')
     }
+  })
+})
+
+test.describe('payment-frame.html', () => {
+  test('the payment hosts of the last observe decide the stage before an action and at the end of settle', async ({ page }) => {
+    await page.route(
+      (url) => url.protocol !== 'file:',
+      (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Frame</title><p>Frame body</p>' }),
+    )
+    await open(page, 'payment-frame.html')
+    const scroll = { type: 'scroll', direction: 'down', screens: 1 }
+    const observeWith = async (hosts: string[]): Promise<ObserveParts> =>
+      ObserveParts.parse(await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: REF_BASE, payment_hosts: hosts }))
+    const settleStage = async (): Promise<string> =>
+      SettleOutcome.parse(await page.evaluate((call) => globalThis.__ky.settle(call), SettleCall.parse({ action: scroll, poll_ms: 100, quiet_ms: 300, cap_ms: 2000 }))).stage
+
+    expect((await observeWith(['razorpay.com'])).stage).toBe('payment')
+    expect((await act(page, scroll)).before?.stage).toBe('payment')
+    expect(await settleStage()).toBe('payment')
+
+    expect((await observeWith([])).stage).not.toBe('payment')
+    expect((await act(page, scroll)).before?.stage).not.toBe('payment')
+    expect(await settleStage()).not.toBe('payment')
   })
 })
 

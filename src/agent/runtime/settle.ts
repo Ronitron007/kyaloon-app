@@ -1,7 +1,7 @@
 import type { Expect } from '../agent-contracts'
 import type { ActBefore, SettleCall, SettleOutcome } from './bridge'
 import { readSignals } from './reader/signals'
-import { classifyStage, readStageFacts } from './reader/stage'
+import { readStage } from './reader/stage'
 import { refs } from './refs'
 import { normalizeWhiteSpace } from './text'
 import { isElementVisible } from './vendor/playwright/injected/domUtils'
@@ -67,7 +67,7 @@ function pageText(): string {
 }
 
 function outcome(result: SettleOutcome['result'], ms: number): SettleOutcome {
-  return { result, ms: Math.round(ms), stage: classifyStage(readStageFacts([])) }
+  return { result, ms: Math.round(ms), stage: readStage() }
 }
 
 function sleep(ms: number): Promise<void> {

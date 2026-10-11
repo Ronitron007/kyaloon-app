@@ -1,7 +1,7 @@
 import type { ActionType, NativeAction } from '../../agent-contracts'
 import type { ActBefore, ActCall, ActOutcome, LocateCall, LocateOutcome } from '../bridge'
 import { readSignals } from '../reader/signals'
-import { classifyStage, readStageFacts } from '../reader/stage'
+import { readStage } from '../reader/stage'
 import { refs } from '../refs'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { prepareKey } from './keys'
@@ -60,7 +60,7 @@ function isPhaseB(action: NativeAction): action is PhaseBAction {
 
 function beforeState(): ActBefore {
   const cartCount = readSignals().cart_count
-  const stage = classifyStage(readStageFacts([]))
+  const stage = readStage()
   return cartCount === undefined ? { href: location.href, stage } : { href: location.href, cart_count: cartCount, stage }
 }
 

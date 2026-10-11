@@ -49,11 +49,21 @@ const RULES: readonly Rule[] = [
   ['account', onlyFromHint],
 ]
 
+let knownPaymentHosts: readonly string[] = []
+
 export function classifyStage(facts: StageFacts): Stage {
   return RULES.find(([stage, matches]) => facts.hint === stage || matches(facts))?.[0] ?? 'unknown'
 }
 
-export function readStageFacts(paymentHosts: readonly string[]): StageFacts {
+export function rememberPaymentHosts(hosts: readonly string[]): void {
+  knownPaymentHosts = hosts
+}
+
+export function readStage(): Stage {
+  return classifyStage(readStageFacts(knownPaymentHosts))
+}
+
+function readStageFacts(paymentHosts: readonly string[]): StageFacts {
   const url = new URL(location.href)
   const fields = pageFields()
   const hint = siteHint(url)

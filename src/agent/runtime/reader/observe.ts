@@ -8,7 +8,7 @@ import { readFrames } from './frames'
 import { isFormNode, mapNode, subtreeText, textItem, type Mapped } from './items'
 import { coverage, hitAt, isLayerCandidate, layerKind, locate, positionReader, reaches, view, viewport, type Box, type Viewport } from './layout'
 import { readSignals } from './signals'
-import { classifyStage, readStageFacts } from './stage'
+import { readStage, rememberPaymentHosts } from './stage'
 
 type LayerParts = ObserveParts['blocking'][number]
 type Layer = { parts: LayerParts; root: AriaNodeJSON; element: Element }
@@ -21,6 +21,7 @@ const MAX_FRAMES = 10
 
 export function observe(call: ObserveCall): ObserveParts {
   refs.setBase(call.ref_base)
+  rememberPaymentHosts(call.payment_hosts)
   const body = document.body
   if (!body) return { stage: 'unknown', blocking: [], content: { unavailable: 'loading' }, signals: {} }
   refs.beginObserve()
@@ -100,7 +101,7 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     .map((layer) => layer.parts)
   const frames = readFrames(paymentHosts).slice(0, MAX_FRAMES)
   return {
-    stage: classifyStage(readStageFacts(paymentHosts)),
+    stage: readStage(),
     view: view(vp),
     blocking,
     content: { items: content, truncated: 0 },
