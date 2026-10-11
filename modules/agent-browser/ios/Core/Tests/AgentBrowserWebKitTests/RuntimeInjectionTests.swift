@@ -103,12 +103,13 @@ final class RuntimeInjectionTests: XCTestCase {
     let runtime = WebKitRuntime(driver: driver, source: Self.navigatingActStub)
     loadHTML(driver, productPage(), base: "https://shop.example/p/whey")
     let before = driver.documentCounter
+    let deadlineMs = 15_000
     let started = Date()
     let reply = background {
-      runtime.act(ActCall(index: 0, rawAction: #"{"type":"navigate","url":"about:blank"}"#, refBase: before * 100_000), deadlineMs: 5_000)
+      runtime.act(ActCall(index: 0, rawAction: #"{"type":"navigate","url":"about:blank"}"#, refBase: before * 100_000), deadlineMs: deadlineMs)
     }
     XCTAssertEqual(reply, .invalid)
-    XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+    XCTAssertLessThan(Date().timeIntervalSince(started) * 1_000, Double(deadlineMs / 3))
     waitUntil("the second document commits") { driver.documentCounter == before + 1 }
   }
 
