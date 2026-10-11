@@ -50,7 +50,7 @@ export function isLayerCandidate(role: string, element: Element, box: Box, vp: V
   return getComputedStyle(element).position === 'fixed' && coverage(box, vp) >= 30
 }
 
-const APP_WALL = /\b(get|download|open|install)\b[^.]{0,40}\bapp\b|\bcontinue (on|in) (the )?(web|browser|website)\b|ऐप डाउनलोड|ऐप में खोल|ऐप पाएं|ऐप प्राप्त|वेब पर जारी/i
+export const APP_WALL = /\b(get|download|open|install)\b[^.]{0,40}\bapp\b|\bcontinue (on|in) (the )?(web|browser|website)\b|ऐप डाउनलोड|ऐप में खोल|ऐप पाएं|ऐप प्राप्त|वेब पर जारी/i
 
 export function layerKind(box: Box, vp: Viewport, text: string): LayerKind {
   if (APP_WALL.test(text)) return 'app_wall'

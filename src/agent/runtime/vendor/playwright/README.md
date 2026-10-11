@@ -20,11 +20,11 @@ These files come from Playwright (https://github.com/microsoft/playwright), tag 
 
 `yamlTypes.ts` is Kyaloon code. It is not a Playwright file.
 
-The imports of these files stay in this folder, with one exception: `injected/ariaSnapshot.ts` imports the ref registry from `src/agent/runtime/refs.ts` (see "The ref registry" below).
+The imports of these files stay in this folder, with two exceptions. `injected/ariaSnapshot.ts` imports the ref registry from `src/agent/runtime/refs.ts` (see "The ref registry" below). `injected/roleUtils.ts` imports `isSecretField` from `src/agent/runtime/reader/fields.ts` (see "Secret fields in accessible names" below).
 
 ## Changes
 
-The changes are in types, import paths and comments only, except the ref registry change in `injected/ariaSnapshot.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+The changes are in types, import paths and comments only, except the ref registry change in `injected/ariaSnapshot.ts` and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
 
 ### The ref registry
 
@@ -37,6 +37,15 @@ Playwright gives each element a ref string such as `e12` and stores it on the el
 | 227 to 233 | `_ariaRef` read and write on the element, a new ref when the role or the name changed | `ariaNode.ref = String(refs.refFor(ariaNodeElement(ariaNode)));` |
 
 Two behaviors change with this edit. A ref is now per element only: a change of the role or the name of an element keeps its ref. The `refPrefix` option no longer has an effect, because the registry numbers the refs.
+
+### Secret fields in accessible names
+
+The accessible name of an element can contain the value of a text field in it. An example is a `label` around four boxes of a one-time code: the name of the first box contains the digits of the other three boxes. The page runtime must never show the value of a secret field (contract `SECRET_FIELD_CLASSES`, and every `input[type=password]`). Thus `getTextAlternativeInternal` in `injected/roleUtils.ts` now gives an empty text for an embedded `input` or `textarea` when `isSecretField` in `src/agent/runtime/reader/fields.ts` returns true.
+
+| Lines in Playwright | Playwright | Here |
+|---|---|---|
+| 21 (new line after it) | – | `import { isSecretField } from '../../../reader/fields';` |
+| 748 (4 new lines after it) | – | `if ((tagName === 'INPUT' \|\| tagName === 'TEXTAREA') && isSecretField(element)) {`, then `options.visitedElements.add(element);` and `return emptyCompositeString();` |
 
 ### The license line
 

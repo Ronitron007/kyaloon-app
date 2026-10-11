@@ -1,0 +1,150 @@
+import { expect, test, type Page } from '@playwright/test'
+import { ObserveParts } from '../../src/agent/runtime/bridge'
+
+type Item = ObserveParts['blocking'][number]['items'][number]
+type ElementItem = Extract<Item, { kind: 'element' }>
+
+const FIELD_ROLES = new Set(['textbox', 'spinbutton', 'combobox'])
+
+async function open(page: Page, file: string): Promise<string[]> {
+  const served: string[] = []
+  await page.route(
+    (url) => url.protocol !== 'file:',
+    (route) => {
+      served.push(new URL(route.request().url()).origin)
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Frame</title><p>Frame body</p>' })
+    },
+  )
+  await page.addInitScript({ path: 'src/agent/runtime/.build/runtime.js' })
+  await page.goto(`file://${test.info().config.rootDir}/pages/${file}`)
+  return served
+}
+
+async function observe(page: Page, paymentHosts: string[] = []): Promise<ObserveParts> {
+  const raw = await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: 300000, payment_hosts: paymentHosts })
+  return ObserveParts.parse(raw)
+}
+
+function items(parts: ObserveParts): Item[] {
+  return [...parts.blocking.flatMap((layer) => layer.items), ...('items' in parts.content ? parts.content.items : [])]
+}
+
+function fields(parts: ObserveParts): Array<Pick<ElementItem, 'name' | 'attrs'>> {
+  return items(parts)
+    .filter((item): item is ElementItem => item.kind === 'element' && FIELD_ROLES.has(item.role))
+    .map(({ name, attrs }) => ({ name, attrs }))
+}
+
+test.describe('login-otp.html', () => {
+  test('stage login, otp_prompt, {{secret}} in each OTP box after the page fills 1234, and no value for the prefilled password', async ({ page }) => {
+    await open(page, 'login-otp.html')
+    const empty = await observe(page)
+    expect(fields(empty).slice(1, 5)).toEqual(Array(4).fill({ name: expect.any(String), attrs: { value: '', field: 'otp' } }))
+
+    await page.evaluate(() => (window as Window & { fillCode?: (code: string) => void }).fillCode?.('1234'))
+    const filled = await observe(page)
+    expect(filled.stage).toBe('login')
+    expect(filled.signals).toEqual({ login_wall: true, otp_prompt: true })
+    expect(fields(filled)).toEqual([
+      { name: 'Mobile number', attrs: { value: '9876543210', field: 'phone' } },
+      { name: 'Enter OTP', attrs: { value: '{{secret}}', field: 'otp' } },
+      { name: '', attrs: { value: '{{secret}}', field: 'otp' } },
+      { name: '', attrs: { value: '{{secret}}', field: 'otp' } },
+      { name: '', attrs: { value: '{{secret}}', field: 'otp' } },
+      { name: 'Password', attrs: { field: 'password' } },
+    ])
+    expect(JSON.stringify(filled)).not.toContain('hunter2')
+  })
+
+  test('a dialog with no name whose first node is a prefilled one-time code shows the code nowhere', async ({ page }) => {
+    await open(page, 'login-otp.html')
+    await page.evaluate(() => {
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      dialog.style.cssText = 'position:fixed;left:10%;top:30%;width:80%;height:30%;z-index:5;background:#fff'
+      dialog.innerHTML = '<input autocomplete="one-time-code" value="482916"><button type="button">Verify</button>'
+      document.body.append(dialog)
+    })
+    const parts = await observe(page)
+    expect(parts.blocking.map((layer) => layer.label)).toEqual(['Verify'])
+    expect(fields(parts)[0]).toEqual({ name: '', attrs: { value: '{{secret}}', field: 'otp' } })
+    expect(JSON.stringify(parts)).not.toContain('482916')
+  })
+})
+
+test.describe('cart-drawer.html', () => {
+  test('stage cart and cart_count 2', async ({ page }) => {
+    await open(page, 'cart-drawer.html')
+    const parts = await observe(page)
+    expect(parts.stage).toBe('cart')
+    expect(parts.signals.cart_count).toBe(2)
+  })
+})
+
+test.describe('product.html', () => {
+  test('stage product and price_inr 194; a struck-through price before it does not count', async ({ page }) => {
+    await open(page, 'product.html')
+    const parts = await observe(page)
+    expect(parts.stage).toBe('product')
+    expect(parts.signals).toEqual({ price_inr: 194, out_of_stock: false })
+
+    await page.evaluate(() => {
+      const mrp = document.querySelector('.mrp')
+      const now = document.querySelector('.now')
+      if (mrp === null || now === null) throw new Error('product.html has no price block')
+      mrp.textContent = '₹349'
+      now.before(mrp)
+    })
+    expect((await observe(page)).signals.price_inr).toBe(194)
+  })
+
+  test('a location dialog sets location_prompt', async ({ page }) => {
+    await open(page, 'product.html')
+    await page.evaluate(() => {
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      dialog.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:45%;z-index:20;background:#fff'
+      dialog.innerHTML = '<h2>Select your delivery location</h2><button type="button">Detect my location</button>'
+      document.body.append(dialog)
+    })
+    expect((await observe(page)).signals.location_prompt).toBe(true)
+  })
+})
+
+test.describe('challenge.html', () => {
+  test('stage challenge, the challenge signal, and a challenge frame', async ({ page }) => {
+    const served = await open(page, 'challenge.html')
+    expect(served).toEqual(['https://challenges.cloudflare.com'])
+    const parts = await observe(page)
+    expect(parts.stage).toBe('challenge')
+    expect(parts.signals.challenge).toBe(true)
+    expect(parts.frames?.[0]).toEqual({ origin: 'https://challenges.cloudflare.com', class: 'challenge', covers: expect.any(Number) })
+    expect(parts.frames?.[0]?.covers).toBeGreaterThan(0)
+  })
+})
+
+test.describe('payment-frame.html', () => {
+  test('the Razorpay frame is a payment frame and comes first, and the stage is payment', async ({ page }) => {
+    const served = await open(page, 'payment-frame.html')
+    expect(served.sort()).toEqual(['https://api.razorpay.com', 'https://td.doubleclick.net'])
+    const parts = await observe(page, ['razorpay.com'])
+    expect(parts.frames).toEqual([
+      { origin: 'https://api.razorpay.com', class: 'payment', covers: 100 },
+      { origin: 'https://td.doubleclick.net', class: 'other', covers: 0 },
+    ])
+    expect(parts.stage).toBe('payment')
+
+    const withoutHosts = await observe(page, [])
+    expect(withoutHosts.frames?.map((frame) => frame.class)).toEqual(['other', 'other'])
+    expect(withoutHosts.stage).not.toBe('payment')
+  })
+})
+
+test.describe('out-of-stock.html', () => {
+  test('out_of_stock is true on a product page', async ({ page }) => {
+    await open(page, 'out-of-stock.html')
+    const parts = await observe(page)
+    expect(parts.stage).toBe('product')
+    expect(parts.signals).toEqual({ price_inr: 194, out_of_stock: true })
+  })
+})

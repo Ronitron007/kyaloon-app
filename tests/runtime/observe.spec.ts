@@ -56,6 +56,8 @@ test.describe('app-wall.html', () => {
       'generic "Continue on web"',
     ])
     expect(elements(layer?.items ?? []).find((item) => item.name === 'Continue on web')?.ref).toBeGreaterThan(300000)
+    expect(parts.stage).toBe('product')
+    expect(parts.signals).toEqual({ price_inr: 194, out_of_stock: false, app_wall: true })
 
     const addIsUnderTheSheet = await page.evaluate(() => {
       const sheet = document.querySelector('.sheet')?.getBoundingClientRect()
@@ -163,7 +165,7 @@ test.describe('product.html', () => {
     const parts = await observe(page)
     expect(contentItems(parts).map(line)).toEqual([
       'button "Go back" pos="sticky_top"',
-      'textbox "Search \\"milk\\"" value="" pos="sticky_top"',
+      'textbox "Search \\"milk\\"" value="" field="search" pos="sticky_top"',
       'button "Share" pos="sticky_top"',
       'img "Fast&Up Reload Electrolyte Drink - Lemon Flavour"',
       'link "Fast&Up"',
@@ -178,8 +180,8 @@ test.describe('product.html', () => {
       'text "(Inclusive of all taxes)"',
       'generic "ADD"',
     ])
-    expect(parts.stage).toBe('unknown')
-    expect(parts.signals).toEqual({})
+    expect(parts.stage).toBe('product')
+    expect(parts.signals).toEqual({ price_inr: 194, out_of_stock: false })
     expect(parts.frames).toBeUndefined()
     expect(parts.blocking).toEqual([])
     expect('items' in parts.content && parts.content.truncated).toBe(0)

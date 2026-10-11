@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  header { height: 56px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid #ddd; font-weight: 700; }
+  form { padding: 16px 12px; border-bottom: 8px solid #f3f3f3; }
+  h1 { font-size: 20px; margin-bottom: 12px; }
+  h2 { font-size: 16px; margin-bottom: 8px; }
+  label { display: block; margin: 8px 0 4px; }
+  input { height: 40px; padding: 0 8px; }
+  .otp input { width: 40px; margin-right: 6px; text-align: center; }
+  p { color: #555; margin: 8px 0; }
+  button { display: block; height: 44px; margin-top: 12px; padding: 0 24px; }
+</style>
+</head>
+<body>
+<header>Shop</header>
+
+<form class="phone-login">
+  <h1>Log in or sign up</h1>
+  <label for="phone">Mobile number</label>
+  <input id="phone" type="tel" inputmode="numeric" autocomplete="tel" value="9876543210" readonly>
+  <p>We sent a verification code to +91 98765 43210.</p>
+  <label class="otp">Enter OTP
+    <input inputmode="numeric" maxlength="1" autocomplete="one-time-code">
+    <input inputmode="numeric" maxlength="1">
+    <input inputmode="numeric" maxlength="1">
+    <input inputmode="numeric" maxlength="1">
+  </label>
+  <button type="submit">Verify</button>
+</form>
+
+<form class="password-login">
+  <h2>Or log in with a password</h2>
+  <label for="password">Password</label>
+  <input id="password" type="password" autocomplete="current-password">
+  <button type="submit">Log in</button>
+</form>
+
+<script>
+  document.getElementById('password').value = 'hunter2'
+  window.fillCode = (code) => {
+    document.querySelectorAll('.otp input').forEach((box, index) => {
+      box.value = code[index] ?? ''
+    })
+  }
+  for (const form of document.forms) form.addEventListener('submit', (event) => event.preventDefault())
+</script>
+</body>
+</html>

@@ -20,6 +20,7 @@ import * as css from '../isomorphic/cssTokenizer';
 import { beginDOMCaches, closestCrossShadow, elementSafeTagName, enclosingShadowRootOrDocument, endDOMCaches, getElementComputedStyle, isElementStyleVisibilityVisible, isListBoxSelect, isVisibleTextNode, parentElementOrShadowHost } from './domUtils';
 
 import type { AriaRole } from '../isomorphic/ariaSnapshot';
+import { isSecretField } from '../../../reader/fields';
 
 function hasExplicitAccessibleName(e: Element) {
   return e.hasAttribute('aria-label') || e.hasAttribute('aria-labelledby');
@@ -747,6 +748,10 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
     const isOwnLabel = [...(element as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)).labels || []].includes(element as HTMLLabelElement);
     const isOwnLabelledBy = (labelledBy || []).includes(element);
     if (!isOwnLabel && !isOwnLabelledBy) {
+      if ((tagName === 'INPUT' || tagName === 'TEXTAREA') && isSecretField(element)) {
+        options.visitedElements.add(element);
+        return emptyCompositeString();
+      }
       // Searchbox is a subclass of textbox, so it is handled the same way.
       if (role === 'textbox' || role === 'searchbox') {
         options.visitedElements.add(element);

@@ -4,8 +4,11 @@ import { refs } from '../refs'
 import { LABEL_UNITS, LANDMARK_UNITS, pageString } from '../text'
 import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
-import { mapNode, subtreeText, textItem, type Mapped } from './items'
+import { readFrames } from './frames'
+import { isFormNode, mapNode, subtreeText, textItem, type Mapped } from './items'
 import { coverage, hitAt, isLayerCandidate, layerKind, locate, positionReader, reaches, view, viewport, type Box, type Viewport } from './layout'
+import { readSignals } from './signals'
+import { classifyStage, readStageFacts } from './stage'
 
 type LayerParts = ObserveParts['blocking'][number]
 type Layer = { parts: LayerParts; root: AriaNodeJSON; element: Element }
@@ -14,6 +17,7 @@ type Scope = { box: Box; element: Element; layer: Layer | undefined }
 const MAX_LAYERS = 8
 const MAX_LAYER_ITEMS = 30
 const MAX_LANDMARKS = 5
+const MAX_FRAMES = 10
 
 export function observe(call: ObserveCall): ObserveParts {
   refs.setBase(call.ref_base)
@@ -21,13 +25,13 @@ export function observe(call: ObserveCall): ObserveParts {
   if (!body) return { stage: 'unknown', blocking: [], content: { unavailable: 'loading' }, signals: {} }
   refs.beginObserve()
   try {
-    return read(body)
+    return read(body, call.payment_hosts)
   } finally {
     refs.endObserve()
   }
 }
 
-function read(body: HTMLElement): ObserveParts {
+function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
   const vp = viewport()
   const tree = readAriaTree(body)
   const layers = findLayers(tree, vp)
@@ -94,13 +98,15 @@ function read(body: HTMLElement): ObserveParts {
     .reverse()
     .slice(0, MAX_LAYERS)
     .map((layer) => layer.parts)
+  const frames = readFrames(paymentHosts).slice(0, MAX_FRAMES)
   return {
-    stage: 'unknown',
+    stage: classifyStage(readStageFacts(paymentHosts)),
     view: view(vp),
     blocking,
     content: { items: content, truncated: 0 },
     offscreen: landmarks.length > 0 ? { above, below, landmarks_below: landmarks } : { above, below },
-    signals: {},
+    ...(frames.length > 0 ? { frames } : {}),
+    signals: readSignals(),
   }
 }
 
@@ -140,7 +146,7 @@ function layerLabel(node: AriaNodeJSON): string {
 
 function findNode(node: AriaNodeJSON, matches: (child: AriaNodeJSON) => boolean): AriaNodeJSON | undefined {
   for (const child of node.children ?? []) {
-    if (typeof child === 'string') continue
+    if (typeof child === 'string' || isFormNode(child)) continue
     if (matches(child)) return child
     const found = findNode(child, matches)
     if (found !== undefined) return found
@@ -151,6 +157,7 @@ function findNode(node: AriaNodeJSON, matches: (child: AriaNodeJSON) => boolean)
 function firstString(node: AriaNodeJSON): string | undefined {
   for (const child of node.children ?? []) {
     if (typeof child === 'string') return child
+    if (isFormNode(child)) continue
     const found = firstString(child)
     if (found !== undefined) return found
   }

@@ -1,6 +1,7 @@
 import type { ObservationAttributes, ObservationItem, ObservationOption, Role } from '../../agent-contracts'
 import { LABEL_UNITS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
 import { refOf, type AriaNodeJSON, type AriaTree } from './aria'
+import { fieldClassOf, maskValue } from './fields'
 
 export type ElementRole = Exclude<Role, 'option'>
 export type StaticItem = Exclude<ObservationItem, { kind: 'element' }>
@@ -52,6 +53,10 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree): Mapped | undefined 
   if (FORM_ROLES.has(node.role)) return undefined
   const text = node.text ?? inlineRun(node) ?? (node.children ? undefined : node.name)
   return text ? { kind: 'static', item: { kind: 'text', text: pageString(text, TEXT_UNITS) }, consumed: true } : undefined
+}
+
+export function isFormNode(node: AriaNodeJSON): boolean {
+  return FORM_ROLES.has(node.role)
 }
 
 export function textItem(text: string): Mapped {
@@ -125,16 +130,18 @@ function attributes(node: AriaNodeJSON, element: Element): ObservationAttributes
   if (element.matches(':required') || element.getAttribute('aria-required')?.toLowerCase() === 'true') attrs.required = true
   if (node.expanded) attrs.expanded = true
   else if (element.getAttribute('aria-expanded')?.toLowerCase() === 'false') attrs.collapsed = true
-  const value = valueOf(node, element)
-  if (value !== undefined) attrs.value = pageString(value, TEXT_UNITS)
+  if (FORM_ROLES.has(node.role)) {
+    const field = fieldClassOf(element)
+    const value = maskValue(element, field, rawValue(node, element))
+    if (value !== undefined) attrs.value = value
+    attrs.field = field
+  }
   if (element instanceof HTMLSelectElement && element.options.length > 0) attrs.options = element.options.length
   return attrs
 }
 
-function valueOf(node: AriaNodeJSON, element: Element): string | undefined {
-  if (!FORM_ROLES.has(node.role)) return undefined
-  if (element instanceof HTMLInputElement) return element.type === 'password' ? undefined : element.value
-  if (element instanceof HTMLTextAreaElement) return element.value
+function rawValue(node: AriaNodeJSON, element: Element): string {
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value
   if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
   return node.text ?? ''
 }
