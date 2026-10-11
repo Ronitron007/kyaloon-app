@@ -1,6 +1,6 @@
 import Foundation
 
-// Codable mirrors of the node 06 native types (agent-contracts@1, release 4a67737, section 12).
+// Codable mirrors of the node 06 native types (agent-contracts@1, release 4, e13c35c, section 12).
 // Swift names are camelCase. ContractCoding converts them to the snake_case JSON keys.
 // The decoder ignores keys that phase A does not read.
 
@@ -83,7 +83,7 @@ public struct Signals: Codable, Equatable {
 }
 
 public struct ObservationMeta: Codable, Equatable {
-  public var format: Int = 1
+  public var format: Int = 2
   public var truncated: Bool = false
   public var omittedItems: Int = 0
   public var fallback: String?

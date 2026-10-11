@@ -50,8 +50,8 @@ func mirrorFixtureChecks(_ c: Checker) {
       }
     }
   }
-  // Release 3 has 7 valid native request fixtures and 16 valid Action fixtures.
-  c.check("mirror: every valid request fixture was found", decoded >= 23, "decoded \(decoded)")
+  // Release 4 has 14 valid native request fixtures and 53 valid Action fixtures.
+  c.check("mirror: every valid request fixture was found", decoded >= 67, "decoded \(decoded)")
   c.equal("mirror: a request with no task_id is invalid_call",
           rejection { try ContractCoding.decode(ClearTaskRequest.self, from: "{}") }, .invalidCall)
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Page text rules of observation format v1 (node 06 `sanitizePageText` and `quote`).
+/// Page text rules of observation format 2 (node 06 `sanitizePageText` and `quote`).
 public enum PageString {
   /// The cap of a label, such as the page title, in UTF-16 code units (`LABEL_UNITS`).
   public static let labelUnits = 120
