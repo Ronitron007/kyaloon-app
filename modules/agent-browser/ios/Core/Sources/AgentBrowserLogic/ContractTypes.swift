@@ -34,6 +34,7 @@ public struct ActionPayload: Codable, Equatable {
   public var query: String?
   public var accept: Bool?
   public var expect: ExpectPayload?
+  public var settle: String?
 
   public init(type: String, targetId: String? = nil, url: String? = nil, index: Int? = nil, ref: Int? = nil) {
     self.type = type
@@ -77,8 +78,16 @@ public struct TabInfo: Codable, Equatable {
   public var count: Int
 }
 
-/// Phase A sends no signals. Node 13 fills this type later.
 public struct Signals: Codable, Equatable {
+  public var cartCount: Int?
+  public var priceInr: Double?
+  public var outOfStock: Bool?
+  public var challenge: Bool?
+  public var loginWall: Bool?
+  public var otpPrompt: Bool?
+  public var locationPrompt: Bool?
+  public var appWall: Bool?
+
   public init() {}
 }
 
@@ -119,6 +128,11 @@ public struct StepRequest: Codable, Equatable {
   public var toolUseId: String
   public var actions: [ActionPayload]
   public var deadlineMs: Int
+  public var rawActions: [String] = []
+
+  enum CodingKeys: String, CodingKey {
+    case taskId, toolUseId, actions, deadlineMs
+  }
 
   public init(taskId: String, toolUseId: String, actions: [ActionPayload], deadlineMs: Int) {
     self.taskId = taskId
@@ -273,6 +287,19 @@ public enum ContractCoding {
     } catch {
       throw BrowserError.invalidCall
     }
+  }
+
+  public static func decodeStep(_ json: String) throws -> StepRequest {
+    var request = try decode(StepRequest.self, from: json)
+    guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+          let actions = object["actions"] as? [[String: Any]], actions.count == request.actions.count else {
+      throw BrowserError.invalidCall
+    }
+    request.rawActions = try actions.map { action in
+      guard let data = try? JSONSerialization.data(withJSONObject: action, options: [.sortedKeys, .withoutEscapingSlashes]) else { throw BrowserError.invalidCall }
+      return String(decoding: data, as: UTF8.self)
+    }
+    return request
   }
 
   public static func encode<T: Encodable>(_ value: T) -> String {

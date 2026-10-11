@@ -22,7 +22,7 @@ public final class BrowserBridge {
   }
 
   public func step(_ json: String) -> String {
-    envelope { try runner.step(try ContractCoding.decode(StepRequest.self, from: json)) }
+    envelope { try runner.step(try ContractCoding.decodeStep(json)) }
   }
 
   public func cancel(_ json: String) -> String {
