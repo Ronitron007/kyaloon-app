@@ -114,7 +114,7 @@ public final class StepRunner {
         continue
       }
       let begun = clock.nowMs()
-      var result = Self.echo(run(action, index: index, remainingMs: max(remaining, 1), scope: scope), action)
+      var result = Self.echo(run(action, rawAction: request.rawActions[index], index: index, remainingMs: max(remaining, 1), scope: scope), action)
       result.ms = clock.nowMs() - begun
       actMs += result.ms ?? 0
       results.append(result)
@@ -133,7 +133,7 @@ public final class StepRunner {
 
   // MARK: Actions
 
-  private func run(_ action: ActionPayload, index: Int, remainingMs: Int, scope: TaskScope) -> ActionResult {
+  private func run(_ action: ActionPayload, rawAction: String, index: Int, remainingMs: Int, scope: TaskScope) -> ActionResult {
     switch action.type {
     case "navigate":
       let result: ActionResult
@@ -161,8 +161,19 @@ public final class StepRunner {
         ? ActionResult(index: index, type: action.type, status: .ok)
         : ActionResult(index: index, type: action.type, status: .notRun, reason: "tab_missing")
     default:
-      let outcome = runtime.act(action, index: index, deadlineMs: min(Self.pageActionDeadlineMs, remainingMs))
-      return ActionResult(index: index, type: action.type, status: outcome.status, reason: outcome.reason, detail: outcome.detail)
+      let call = ActCall(index: index, action: action, rawAction: rawAction, refBase: driver.documentCounter * 100_000)
+      switch runtime.act(call, deadlineMs: min(Self.pageActionDeadlineMs, remainingMs)) {
+      case .value(let outcome):
+        var result = ActionResult(index: index, type: action.type, status: outcome.status, reason: outcome.reason, detail: outcome.detail)
+        result.refHint = outcome.refHint
+        return result
+      case .timedOut:
+        return ActionResult(index: index, type: action.type, status: .outcomeUnknown, reason: "deadline")
+      case .invalid:
+        return ActionResult(index: index, type: action.type, status: .outcomeUnknown, reason: "invalid_result")
+      case .notSent(let detail):
+        return ActionResult(index: index, type: action.type, status: .notRun, reason: "not_sent", detail: detail)
+      }
     }
   }
 

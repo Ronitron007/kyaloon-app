@@ -52,6 +52,51 @@ public struct LocateCall: Equatable {
   }
 }
 
+public enum RuntimeCallError: Error, Equatable {
+  case actionNotJSON
+}
+
+extension ObserveCall {
+  public func bridgeObject() -> [String: Any] {
+    ["ref_base": refBase, "payment_hosts": paymentHosts]
+  }
+}
+
+extension ActCall {
+  public func bridgeObject() throws -> [String: Any] {
+    ["index": index, "action": try BridgeObject.action(rawAction), "ref_base": refBase]
+  }
+}
+
+extension SettleCall {
+  public func bridgeObject() throws -> [String: Any] {
+    var object: [String: Any] = ["action": try BridgeObject.action(rawAction), "poll_ms": pollMs, "quiet_ms": quietMs, "cap_ms": capMs]
+    if let before {
+      object["before"] = try BridgeObject.encoded(before)
+    }
+    return object
+  }
+}
+
+extension LocateCall {
+  public func bridgeObject() throws -> [String: Any] {
+    ["action": try BridgeObject.action(rawAction), "ref_base": refBase]
+  }
+}
+
+enum BridgeObject {
+  static func action(_ rawAction: String) throws -> [String: Any] {
+    guard let object = try? JSONSerialization.jsonObject(with: Data(rawAction.utf8)) as? [String: Any] else {
+      throw RuntimeCallError.actionNotJSON
+    }
+    return object
+  }
+
+  static func encoded<Value: Encodable>(_ value: Value) throws -> Any {
+    try JSONSerialization.jsonObject(with: Data(ContractCoding.encode(value).utf8))
+  }
+}
+
 public struct ObserveParts: Codable, Equatable {
   public var stage: String
   public var view: View?

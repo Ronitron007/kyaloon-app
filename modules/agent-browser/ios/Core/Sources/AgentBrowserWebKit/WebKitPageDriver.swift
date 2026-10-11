@@ -22,6 +22,9 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
   private var lastCommittedGet: [ObjectIdentifier: URL] = [:]
   /// Web views whose content process died. A commit clears the mark.
   private var terminated: Set<ObjectIdentifier> = []
+  private let documentLock = NSLock()
+  private var commits = 0
+  private var commitWatchers: [UUID: () -> Void] = [:]
 
   /// Called on the main thread when the active tab changes.
   public var onActiveTabChange: ((WKWebView) -> Void)?
@@ -64,6 +67,10 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     navigate(deadlineMs: deadlineMs) { webView in webView.load(URLRequest(url: url)) }
   }
 
+  public var documentCounter: Int {
+    documentLock.withLock { commits }
+  }
+
   public func backURL() -> URL? {
     onMain { self.tabs[self.active].backForwardList.backItem?.url }
   }
@@ -73,6 +80,19 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     return navigate(deadlineMs: deadlineMs, settlesAt: target) { webView in webView.goBack() }
   }
 
+  public func forwardURL() -> URL? {
+    onMain { self.tabs[self.active].backForwardList.forwardItem?.url }
+  }
+
+  public func goForward(deadlineMs: Int) -> LoadOutcome {
+    guard let target = forwardURL() else { return .noHistory }
+    return navigate(deadlineMs: deadlineMs, settlesAt: target) { webView in webView.goForward() }
+  }
+
+  public func reload(deadlineMs: Int) -> LoadOutcome {
+    navigate(deadlineMs: deadlineMs) { webView in webView.reload() }
+  }
+
   public func switchTab(to index: Int) -> Bool {
     onMain {
       guard self.tabs.indices.contains(index) else { return false }
@@ -80,6 +100,41 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
       self.onActiveTabChange?(self.tabs[index])
       return true
     }
+  }
+
+  public func rebuildActiveTab(at url: URL) -> Bool {
+    onMain {
+      let old = self.tabs[self.active]
+      let oldId = ObjectIdentifier(old)
+      old.navigationDelegate = nil
+      old.stopLoading()
+      old.removeFromSuperview()
+      for (key, entry) in self.pending where entry.webView == oldId {
+        self.pending.removeValue(forKey: key)
+        entry.finish(.failed)
+      }
+      self.mainFrameMethod[oldId] = nil
+      self.lastCommittedGet[oldId] = nil
+      self.terminated.remove(oldId)
+      let fresh = self.makeWebView()
+      self.tabs[self.active] = fresh
+      self.onActiveTabChange?(fresh)
+      return fresh.load(URLRequest(url: url)) != nil
+    }
+  }
+
+  func addUserScript(_ script: WKUserScript) {
+    configuration.userContentController.addUserScript(script)
+  }
+
+  func watchCommits(_ onCommit: @escaping () -> Void) -> UUID {
+    let token = UUID()
+    documentLock.withLock { commitWatchers[token] = onCommit }
+    return token
+  }
+
+  func unwatchCommits(_ token: UUID) {
+    documentLock.withLock { commitWatchers[token] = nil }
   }
 
   // MARK: WKNavigationDelegate
@@ -104,6 +159,11 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     } else {
       lastCommittedGet[id] = nil
     }
+    let watchers = documentLock.withLock { () -> [() -> Void] in
+      commits += 1
+      return Array(commitWatchers.values)
+    }
+    watchers.forEach { $0() }
   }
 
   /// Spec section 11 and owner decision of 2026-10-05: the web content process died.

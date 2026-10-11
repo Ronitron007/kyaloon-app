@@ -139,6 +139,16 @@ public struct StepRequest: Codable, Equatable {
     self.toolUseId = toolUseId
     self.actions = actions
     self.deadlineMs = deadlineMs
+    rawActions = actions.map(ContractCoding.encode)
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    taskId = try container.decode(String.self, forKey: .taskId)
+    toolUseId = try container.decode(String.self, forKey: .toolUseId)
+    actions = try container.decode([ActionPayload].self, forKey: .actions)
+    deadlineMs = try container.decode(Int.self, forKey: .deadlineMs)
+    rawActions = actions.map(ContractCoding.encode)
   }
 }
 

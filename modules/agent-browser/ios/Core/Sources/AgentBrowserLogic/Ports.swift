@@ -59,34 +59,47 @@ public enum LoadOutcome: Equatable {
 /// The runner calls it on its own queue, never on the main thread.
 public protocol PageDriver: AnyObject {
   func currentPage() -> PageFacts
+  var documentCounter: Int { get }
   func load(_ url: URL, deadlineMs: Int) -> LoadOutcome
   /// The URL of the back item of the active tab, or nil when there is no history.
   func backURL() -> URL?
   func goBack(deadlineMs: Int) -> LoadOutcome
+  func forwardURL() -> URL?
+  func goForward(deadlineMs: Int) -> LoadOutcome
+  func reload(deadlineMs: Int) -> LoadOutcome
   func switchTab(to index: Int) -> Bool
+  func rebuildActiveTab(at url: URL) -> Bool
 }
 
-public struct RuntimeActResult: Equatable {
-  public var status: ActionStatus
-  public var reason: String?
-  public var detail: String?
-
-  public init(status: ActionStatus, reason: String? = nil, detail: String? = nil) {
-    self.status = status
-    self.reason = reason
-    self.detail = detail
-  }
+public enum RuntimeReply<Value> {
+  case value(Value)
+  case timedOut
+  case invalid
+  case notSent(detail: String)
 }
 
-/// The page runtime (node 13). It runs page actions inside the page.
+extension RuntimeReply: Equatable where Value: Equatable {}
+
+/// The page runtime (node 13). It reads the page and runs page actions inside the page.
 public protocol PageRuntime: AnyObject {
-  func act(_ action: ActionPayload, index: Int, deadlineMs: Int) -> RuntimeActResult
+  func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts>
+  func act(_ call: ActCall, deadlineMs: Int) -> RuntimeReply<ActOutcome>
+  func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome>
+  func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome>
+  func signals(deadlineMs: Int) -> RuntimeReply<Signals>
 }
 
 /// Phase A has no page runtime. Every page action is `not_run` until node 13 lands.
 public final class UnavailableRuntime: PageRuntime {
   public init() {}
-  public func act(_ action: ActionPayload, index: Int, deadlineMs: Int) -> RuntimeActResult {
-    RuntimeActResult(status: .notRun, reason: "not_sent", detail: "runtime_unavailable")
+
+  public func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts> { unavailable() }
+  public func act(_ call: ActCall, deadlineMs: Int) -> RuntimeReply<ActOutcome> { unavailable() }
+  public func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome> { unavailable() }
+  public func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome> { unavailable() }
+  public func signals(deadlineMs: Int) -> RuntimeReply<Signals> { unavailable() }
+
+  private func unavailable<Value>() -> RuntimeReply<Value> {
+    .notSent(detail: "runtime_unavailable")
   }
 }

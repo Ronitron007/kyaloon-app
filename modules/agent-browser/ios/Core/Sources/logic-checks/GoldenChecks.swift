@@ -48,7 +48,7 @@ func goldenCases() -> [(file: String, json: String)] {
   }
   step("checkout-blocked", [ActionPayload(type: "navigate", targetId: "t2", url: "https://blinkit.com/checkout")])
   step("page-action-unavailable", [click, navigate]) { _, _, runtime in
-    runtime.outcome = RuntimeActResult(status: .notRun, reason: "not_sent", detail: "runtime_unavailable")
+    runtime.outcome = .notSent(detail: "runtime_unavailable")
   }
   step("user-mode", [click, navigate]) { runner, _, _ in runner.mode.set(.user) }
   step("takeover", [click, click, click, click]) { runner, _, runtime in

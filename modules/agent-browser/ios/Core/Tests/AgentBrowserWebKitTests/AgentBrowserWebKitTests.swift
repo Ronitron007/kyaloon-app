@@ -8,48 +8,6 @@ import AgentBrowserLogic
 /// calls it from a background queue and waits with an expectation. The wait keeps the
 /// main run loop free for WebKit.
 final class AgentBrowserWebKitTests: XCTestCase {
-  private func background<T>(_ body: @escaping () -> T) -> T {
-    let done = expectation(description: "background call")
-    var value: T?
-    DispatchQueue.global(qos: .userInitiated).async {
-      value = body()
-      done.fulfill()
-    }
-    wait(for: [done], timeout: 20)
-    return value!
-  }
-
-  /// Loads `html` as the response of a GET request for `base`. `loadHTMLString` adds no
-  /// back-forward item, so the helper uses `loadSimulatedRequest`, which acts as a real page load.
-  private func loadHTML(_ driver: WebKitPageDriver, _ html: String, base: String) {
-    let loaded = expectation(description: "html loaded")
-    let webView = driver.activeWebView
-    webView.loadSimulatedRequest(URLRequest(url: URL(string: base)!), responseHTML: html)
-    let started = Date()
-    func poll() {
-      if !webView.isLoading, webView.url?.absoluteString == base { loaded.fulfill(); return }
-      if Date().timeIntervalSince(started) > 10 { return }
-      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { poll() }
-    }
-    poll()
-    wait(for: [loaded], timeout: 15)
-  }
-
-  /// Moves the page to `path` with `history.pushState`, as a single-page site does, and waits for the URL.
-  private func pushState(_ driver: WebKitPageDriver, _ path: String) {
-    let moved = expectation(description: "pushState \(path)")
-    let webView = driver.activeWebView
-    webView.evaluateJavaScript("history.pushState({}, '', '\(path)'); location.pathname") { _, _ in }
-    let started = Date()
-    func poll() {
-      if webView.url?.path == path { moved.fulfill(); return }
-      if Date().timeIntervalSince(started) > 5 { return }
-      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { poll() }
-    }
-    poll()
-    wait(for: [moved], timeout: 8)
-  }
-
   func testPageFactsComeFromTheActiveTab() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     loadHTML(driver, "<title>Whey | Blinkit</title><p>hi</p>", base: "https://blinkit.com/prn/whey")

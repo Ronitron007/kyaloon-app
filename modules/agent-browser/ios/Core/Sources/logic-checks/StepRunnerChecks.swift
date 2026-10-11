@@ -19,7 +19,7 @@ func stepRunnerChecks(_ c: Checker) {
 
   do {
     let runtime = FakeRuntime()
-    runtime.outcome = RuntimeActResult(status: .noEffect, reason: "expect_failed")
+    runtime.outcome = .value(ActOutcome(status: .noEffect, reason: "expect_failed"))
     let driver = FakeDriver()
     let runner = Fixture.runner(driver: driver, runtime: runtime)
     let reply = try runner.step(Fixture.request([click, click, navigate]))
@@ -256,7 +256,7 @@ func echoChecks(_ c: Checker) {
 
   do {
     let runtime = FakeRuntime()
-    runtime.outcome = RuntimeActResult(status: .noEffect, reason: "expect_failed")
+    runtime.outcome = .value(ActOutcome(status: .noEffect, reason: "expect_failed"))
     let actions = [clicks[0], clicks[1], navigate]
     let reply = try Fixture.runner(runtime: runtime).step(Fixture.request(actions))
     c.check("echo: results after a failure keep ref and target_id", echoesCall(reply, actions), ContractCoding.encode(reply.results))
