@@ -1,0 +1,158 @@
+import type { ObservationItem } from '../../agent-contracts'
+import type { ObserveCall, ObserveParts } from '../bridge'
+import { refs } from '../refs'
+import { LABEL_UNITS, LANDMARK_UNITS, pageString } from '../text'
+import { isInsideScope } from '../vendor/playwright/injected/domUtils'
+import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
+import { mapNode, subtreeText, textItem, type Mapped } from './items'
+import { coverage, hitAt, isLayerCandidate, layerKind, locate, positionReader, reaches, view, viewport, type Box, type Viewport } from './layout'
+
+type LayerParts = ObserveParts['blocking'][number]
+type Layer = { parts: LayerParts; root: AriaNodeJSON; element: Element }
+type Scope = { box: Box; element: Element; layer: Layer | undefined }
+
+const MAX_LAYERS = 8
+const MAX_LAYER_ITEMS = 30
+const MAX_LANDMARKS = 5
+
+export function observe(call: ObserveCall): ObserveParts {
+  refs.setBase(call.ref_base)
+  const body = document.body
+  if (!body) return { stage: 'unknown', blocking: [], content: { unavailable: 'loading' }, signals: {} }
+  refs.beginObserve()
+  try {
+    return read(body)
+  } finally {
+    refs.endObserve()
+  }
+}
+
+function read(body: HTMLElement): ObserveParts {
+  const vp = viewport()
+  const tree = readAriaTree(body)
+  const layers = findLayers(tree, vp)
+  const layerOfRoot = new Map(layers.map((layer) => [layer.root, layer]))
+  const positionOf = positionReader(vp)
+  const content: ObservationItem[] = []
+  const landmarks: string[] = []
+  let above = 0
+  let below = 0
+
+  const uncovered = (part: Box): boolean => {
+    const hit = hitAt(part)
+    return hit !== null && !layers.some((layer) => isInsideScope(layer.element, hit))
+  }
+
+  const toItem = (mapped: Mapped, element: Element | undefined, layer: Layer | undefined): ObservationItem => {
+    if (mapped.kind === 'static') return mapped.item
+    const pos = layer === undefined && element !== undefined ? positionOf(element) : undefined
+    const attrs = pos === undefined ? mapped.attrs : { ...mapped.attrs, pos }
+    return { kind: 'element', fresh: refs.isFresh(mapped.ref), ref: mapped.ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }
+  }
+
+  const admit = (mapped: Mapped, box: Box, element: Element | undefined, layer: Layer | undefined): void => {
+    const location = locate(box, vp)
+    if (location.placement === 'inside') {
+      const visible = element === undefined ? uncovered(location.part) : reaches(element, location.part)
+      if (!visible) return
+      if (layer === undefined) content.push(toItem(mapped, element, layer))
+      else if (layer.parts.items.length < MAX_LAYER_ITEMS) layer.parts.items.push(toItem(mapped, element, layer))
+      return
+    }
+    if (layer !== undefined) return
+    if (location.placement === 'above') above += 1
+    if (location.placement === 'below') {
+      below += 1
+      if (mapped.kind === 'static' && mapped.item.kind === 'heading' && landmarks.length < MAX_LANDMARKS) landmarks.push(pageString(mapped.item.text, LANDMARK_UNITS))
+    }
+  }
+
+  const visit = (node: AriaNodeJSON | string, scope: Scope): void => {
+    if (typeof node === 'string') {
+      admit(textItem(node), scope.box, scope.element, scope.layer)
+      return
+    }
+    const element = tree.elementOf(node)
+    const box = node.box ?? scope.box
+    const inner: Scope = { box, element: element ?? scope.element, layer: layerOfRoot.get(node) ?? scope.layer }
+    if (!layerOfRoot.has(node)) {
+      const mapped = mapNode(node, tree)
+      if (mapped !== undefined) {
+        admit(mapped, box, element, scope.layer)
+        if (mapped.consumed) return
+      }
+    }
+    node.children?.forEach((child) => visit(child, inner))
+  }
+
+  const bodyRect = body.getBoundingClientRect()
+  const root: Scope = { box: { x: bodyRect.x, y: bodyRect.y, width: bodyRect.width, height: bodyRect.height }, element: body, layer: undefined }
+  tree.nodes.forEach((node) => visit(node, root))
+
+  const blocking = layers
+    .filter((layer) => layer.parts.items.length > 0 || layer.parts.label !== '')
+    .reverse()
+    .slice(0, MAX_LAYERS)
+    .map((layer) => layer.parts)
+  return {
+    stage: 'unknown',
+    view: view(vp),
+    blocking,
+    content: { items: content, truncated: 0 },
+    offscreen: landmarks.length > 0 ? { above, below, landmarks_below: landmarks } : { above, below },
+    signals: {},
+  }
+}
+
+type Candidate = { node: AriaNodeJSON; element: Element; box: Box }
+
+function findLayers(tree: AriaTree, vp: Viewport): Layer[] {
+  const candidates: Candidate[] = []
+  const scan = (node: AriaNodeJSON | string): void => {
+    if (typeof node === 'string') return
+    const element = tree.elementOf(node)
+    if (element !== undefined && node.box !== undefined && isLayerCandidate(node.role, element, node.box, vp)) candidates.push({ node, element, box: node.box })
+    node.children?.forEach(scan)
+  }
+  tree.nodes.forEach(scan)
+
+  const contains = (outer: Candidate, inner: Candidate): boolean => outer !== inner && outer.element.contains(inner.element)
+  const roots = candidates.filter((candidate) => !candidates.some((other) => contains(other, candidate)))
+  return roots.map((root) => {
+    const face = candidates.find((candidate) => (candidate === root || contains(root, candidate)) && !candidates.some((other) => contains(candidate, other))) ?? root
+    const parts: LayerParts = {
+      kind: layerKind(face.box, vp, root.element.textContent ?? ''),
+      label: pageString(layerLabel(face.node), LABEL_UNITS),
+      covers: coverage(face.box, vp),
+      items: [],
+    }
+    return { parts, root: root.node, element: root.element }
+  })
+}
+
+function layerLabel(node: AriaNodeJSON): string {
+  if (node.name) return node.name
+  const heading = findNode(node, (child) => child.role === 'heading')
+  if (heading !== undefined) return heading.name || subtreeText(heading)
+  const leaf = findNode(node, (child) => child.text !== undefined || (child.children === undefined && !!child.name))
+  return leaf?.text ?? leaf?.name ?? firstString(node) ?? ''
+}
+
+function findNode(node: AriaNodeJSON, matches: (child: AriaNodeJSON) => boolean): AriaNodeJSON | undefined {
+  for (const child of node.children ?? []) {
+    if (typeof child === 'string') continue
+    if (matches(child)) return child
+    const found = findNode(child, matches)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+function firstString(node: AriaNodeJSON): string | undefined {
+  for (const child of node.children ?? []) {
+    if (typeof child === 'string') return child
+    const found = firstString(child)
+    if (found !== undefined) return found
+  }
+  return undefined
+}

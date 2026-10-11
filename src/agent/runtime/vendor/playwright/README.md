@@ -20,11 +20,23 @@ These files come from Playwright (https://github.com/microsoft/playwright), tag 
 
 `yamlTypes.ts` is Kyaloon code. It is not a Playwright file.
 
-The imports of these files stay in this folder.
+The imports of these files stay in this folder, with one exception: `injected/ariaSnapshot.ts` imports the ref registry from `src/agent/runtime/refs.ts` (see "The ref registry" below).
 
 ## Changes
 
-The changes are in types, import paths and comments only. Each file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+The changes are in types, import paths and comments only, except the ref registry change in `injected/ariaSnapshot.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+
+### The ref registry
+
+Playwright gives each element a ref string such as `e12` and stores it on the element as the `_ariaRef` property. The page runtime needs integer refs of the form `ref_base + n` that stay the same between reads, and it must not store anything on page objects. `computeAriaRef` in `injected/ariaSnapshot.ts` now reads the ref from the `RefRegistry` in `src/agent/runtime/refs.ts`, which keeps a `WeakMap` from the element to its ref in the private world.
+
+| Lines in Playwright | Playwright | Here |
+|---|---|---|
+| 24 (new line after it) | – | `import { refs } from '../../../refs';` |
+| 33 to 39 | `type AriaRef = {...}` and `let lastRef = 0;` | Removed. Nothing uses them. |
+| 227 to 233 | `_ariaRef` read and write on the element, a new ref when the role or the name changed | `ariaNode.ref = String(refs.refFor(ariaNodeElement(ariaNode)));` |
+
+Two behaviors change with this edit. A ref is now per element only: a change of the role or the name of an element keeps its ref. The `refPrefix` option no longer has an effect, because the registry numbers the refs.
 
 ### The license line
 
@@ -57,7 +69,7 @@ The repo bans `any`, also in vendored files. Each `any` is now `unknown` or the 
 
 | File | Lines in Playwright | Playwright | Here |
 |---|---|---|---|
-| `injected/ariaSnapshot.ts` | 227, 230 | `element as any` | `element as Element & { _ariaRef?: AriaRef }` |
+| `injected/ariaSnapshot.ts` | 227, 230 | `element as any` | The lines are gone. See "The ref registry". |
 | `injected/ariaSnapshot.ts` | 338, 339, 349 | `template as any` | `template as aria.AriaTextValue & { [cachedRegexSymbol]: RegExp \| null }` |
 | `injected/ariaSnapshot.ts` | 539, 543 | `ariaNode as any` | `ariaNode as aria.AriaNode & { [elementSymbol]: Element }` |
 | `injected/roleUtils.ts` | 273 | `role as any` | `role as AriaRole` |

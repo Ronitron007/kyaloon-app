@@ -1,0 +1,145 @@
+import type { ObservationAttributes, ObservationItem, ObservationOption, Role } from '../../agent-contracts'
+import { LABEL_UNITS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
+import { refOf, type AriaNodeJSON, type AriaTree } from './aria'
+
+export type ElementRole = Exclude<Role, 'option'>
+export type StaticItem = Exclude<ObservationItem, { kind: 'element' }>
+
+export type Mapped =
+  | { kind: 'element'; ref: number; role: ElementRole; name: string; attrs: ObservationAttributes; options: ObservationOption[]; consumed: boolean }
+  | { kind: 'static'; item: StaticItem; consumed: boolean }
+
+const INTERACTIVE: Partial<Record<AriaNodeJSON['role'], ElementRole>> = {
+  button: 'button',
+  link: 'link',
+  textbox: 'textbox',
+  searchbox: 'textbox',
+  checkbox: 'checkbox',
+  radio: 'radio',
+  combobox: 'combobox',
+  switch: 'switch',
+  tab: 'tab',
+  menuitem: 'menuitem',
+  menuitemcheckbox: 'menuitem',
+  menuitemradio: 'menuitem',
+  spinbutton: 'spinbutton',
+  slider: 'slider',
+  option: 'generic',
+}
+
+const FORM_ROLES = new Set<string>(['textbox', 'searchbox', 'spinbutton', 'combobox'])
+const INLINE_ROLES = new Set<string>(['strong', 'emphasis', 'code', 'mark', 'superscript', 'subscript', 'time', 'term', 'insertion', 'deletion'])
+const MAX_OPTIONS = 20
+
+export function mapNode(node: AriaNodeJSON, tree: AriaTree): Mapped | undefined {
+  if (node.role === 'iframe') return undefined
+  const element = tree.elementOf(node)
+  const ref = refOf(node)
+  const role = elementRole(node, element)
+  if (role !== undefined && ref !== undefined && element !== undefined) {
+    const name = FORM_ROLES.has(node.role) ? node.name || node.placeholder || '' : node.name || subtreeText(node)
+    const consumed = FORM_ROLES.has(node.role) || consumesSubtree(node, tree)
+    return { kind: 'element', ref, role, name: pageString(name, LABEL_UNITS), attrs: attributes(node, element), options: optionsOf(element), consumed }
+  }
+  if (node.role === 'heading') {
+    const consumed = consumesSubtree(node, tree)
+    const text = node.name || (consumed ? subtreeText(node) : '')
+    return text ? { kind: 'static', item: { kind: 'heading', level: headingLevel(node), text: pageString(text, TEXT_UNITS) }, consumed } : undefined
+  }
+  if (node.role === 'img') {
+    return node.name ? { kind: 'static', item: { kind: 'img', text: pageString(node.name, TEXT_UNITS) }, consumed: true } : undefined
+  }
+  if (FORM_ROLES.has(node.role)) return undefined
+  const text = node.text ?? inlineRun(node) ?? (node.children ? undefined : node.name)
+  return text ? { kind: 'static', item: { kind: 'text', text: pageString(text, TEXT_UNITS) }, consumed: true } : undefined
+}
+
+export function textItem(text: string): Mapped {
+  return { kind: 'static', item: { kind: 'text', text: pageString(text, TEXT_UNITS) }, consumed: true }
+}
+
+export function subtreeText(node: AriaNodeJSON): string {
+  const parts: string[] = []
+  const collect = (child: AriaNodeJSON | string): void => {
+    if (typeof child === 'string') {
+      parts.push(child)
+      return
+    }
+    if (child.name) parts.push(child.name)
+    if (FORM_ROLES.has(child.role)) return
+    if (child.text !== undefined) parts.push(child.text)
+    child.children?.forEach(collect)
+  }
+  if (node.text !== undefined) parts.push(node.text)
+  node.children?.forEach(collect)
+  return joinRun(parts)
+}
+
+function elementRole(node: AriaNodeJSON, element: Element | undefined): ElementRole | undefined {
+  const interactive = INTERACTIVE[node.role]
+  if (interactive !== undefined) return interactive
+  if (node.cursor === 'pointer' || (element !== undefined && hasClickMarker(element))) return node.role === 'img' ? 'img' : 'generic'
+  return undefined
+}
+
+function hasClickMarker(element: Element): boolean {
+  if (element.hasAttribute('onclick')) return true
+  const tabindex = element.getAttribute('tabindex')
+  return tabindex !== null && Number(tabindex) >= 0
+}
+
+function consumesSubtree(node: AriaNodeJSON, tree: AriaTree): boolean {
+  if (hasActionableBelow(node, tree)) return false
+  return node.children === undefined || !node.name || subtreeText(node) === node.name
+}
+
+function hasActionableBelow(node: AriaNodeJSON, tree: AriaTree): boolean {
+  return (node.children ?? []).some((child) => typeof child !== 'string' && (elementRole(child, tree.elementOf(child)) !== undefined || hasActionableBelow(child, tree)))
+}
+
+function inlineRun(node: AriaNodeJSON): string | undefined {
+  const children = node.children
+  if (!children || !children.some((child) => typeof child === 'string')) return undefined
+  const parts: string[] = []
+  for (const child of children) {
+    if (typeof child === 'string') parts.push(child)
+    else if (INLINE_ROLES.has(child.role) && child.children === undefined) parts.push(child.text ?? child.name ?? '')
+    else return undefined
+  }
+  return joinRun(parts)
+}
+
+function joinRun(parts: string[]): string {
+  return normalizeWhiteSpace(parts.join(' ')).replace(/ ([,.;:!?)])/g, '$1')
+}
+
+function headingLevel(node: AriaNodeJSON): number {
+  return Math.min(6, Math.max(1, Math.round(node.level ?? 2)))
+}
+
+function attributes(node: AriaNodeJSON, element: Element): ObservationAttributes {
+  const attrs: ObservationAttributes = {}
+  if (node.checked === true) attrs.checked = true
+  if (node.selected) attrs.selected = true
+  if (node.disabled) attrs.disabled = true
+  if (element.matches(':required') || element.getAttribute('aria-required')?.toLowerCase() === 'true') attrs.required = true
+  if (node.expanded) attrs.expanded = true
+  else if (element.getAttribute('aria-expanded')?.toLowerCase() === 'false') attrs.collapsed = true
+  const value = valueOf(node, element)
+  if (value !== undefined) attrs.value = pageString(value, TEXT_UNITS)
+  if (element instanceof HTMLSelectElement && element.options.length > 0) attrs.options = element.options.length
+  return attrs
+}
+
+function valueOf(node: AriaNodeJSON, element: Element): string | undefined {
+  if (!FORM_ROLES.has(node.role)) return undefined
+  if (element instanceof HTMLInputElement) return element.type === 'password' ? undefined : element.value
+  if (element instanceof HTMLTextAreaElement) return element.value
+  if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
+  return node.text ?? ''
+}
+
+function optionsOf(element: Element): ObservationOption[] {
+  if (!(element instanceof HTMLSelectElement)) return []
+  return Array.from(element.options, (option) => ({ text: pageString(option.text, LABEL_UNITS), selected: option.selected })).slice(0, MAX_OPTIONS)
+}

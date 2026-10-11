@@ -22,6 +22,7 @@ import { normalizeWhiteSpace, truncateDataUrl } from '../isomorphic/stringUtils'
 import { distillAriaSnapshot } from './ariaSnapshotDistiller';
 import { computeBox, getElementComputedStyle, isElementVisible } from './domUtils';
 import * as roleUtils from './roleUtils';
+import { refs } from '../../../refs';
 
 export type AriaSnapshot = {
   root: aria.AriaNode;
@@ -29,14 +30,6 @@ export type AriaSnapshot = {
   refs: Map<Element, string>;
   iframeRefs: string[];
 };
-
-type AriaRef = {
-  role: string;
-  name: string;
-  ref: string;
-};
-
-let lastRef = 0;
 
 export type AriaTreeOptions = {
   mode: 'ai' | 'default' | 'codegen' | 'autoexpect';
@@ -224,13 +217,7 @@ function computeAriaRef(ariaNode: aria.AriaNode, options: InternalOptions) {
   if (options.refs === 'interactable' && (!ariaNode.box.visible || !ariaNode.receivesPointerEvents))
     return;
 
-  const element = ariaNodeElement(ariaNode);
-  let ariaRef = (element as Element & { _ariaRef?: AriaRef })._ariaRef as AriaRef | undefined;
-  if (!ariaRef || ariaRef.role !== ariaNode.role || ariaRef.name !== ariaNode.name) {
-    ariaRef = { role: ariaNode.role, name: ariaNode.name, ref: (options.refPrefix ?? '') + 'e' + (++lastRef) };
-    (element as Element & { _ariaRef?: AriaRef })._ariaRef = ariaRef;
-  }
-  ariaNode.ref = ariaRef.ref;
+  ariaNode.ref = String(refs.refFor(ariaNodeElement(ariaNode)));
 }
 
 function toAriaNode(element: Element, options: InternalOptions, nameSourceElements: Map<aria.AriaNode, Set<Element> | undefined>): aria.AriaNode | null {

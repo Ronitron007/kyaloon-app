@@ -1,0 +1,249 @@
+import { expect, test, type Page } from '@playwright/test'
+import { ObserveParts } from '../../src/agent/runtime/bridge'
+
+type Item = ObserveParts['blocking'][number]['items'][number]
+type ElementItem = Extract<Item, { kind: 'element' }>
+
+async function open(page: Page, file: string): Promise<void> {
+  await page.addInitScript({ path: 'src/agent/runtime/.build/runtime.js' })
+  await page.goto(`file://${test.info().config.rootDir}/pages/${file}`)
+}
+
+async function observe(page: Page, refBase = 300000): Promise<ObserveParts> {
+  const raw = await page.evaluate((call) => globalThis.__ky.observe(call), { ref_base: refBase, payment_hosts: [] as string[] })
+  return ObserveParts.parse(raw)
+}
+
+function contentItems(parts: ObserveParts): Item[] {
+  return 'items' in parts.content ? parts.content.items : []
+}
+
+function elements(items: Item[]): ElementItem[] {
+  return items.filter((item): item is ElementItem => item.kind === 'element')
+}
+
+function names(items: Item[]): string[] {
+  return elements(items).map((item) => item.name)
+}
+
+function line(item: Item): string {
+  switch (item.kind) {
+    case 'element': {
+      const attrs = Object.entries(item.attrs).map(([key, value]) => (value === true ? key : `${key}=${JSON.stringify(value)}`))
+      return [`${item.fresh ? '*' : ''}${item.role} ${JSON.stringify(item.name)}`, ...attrs].join(' ')
+    }
+    case 'heading':
+      return `heading ${item.level} ${JSON.stringify(item.text)}`
+    case 'list':
+      return `list ${JSON.stringify(item.text)} items=${item.items} loaded=${item.loaded}`
+    default:
+      return `${item.kind} ${JSON.stringify(item.text)}`
+  }
+}
+
+test.describe('app-wall.html', () => {
+  test('the app wall is a blocking layer, Continue on web has a ref, and nothing under the layer is content', async ({ page }) => {
+    await open(page, 'app-wall.html')
+    const parts = await observe(page)
+
+    expect(parts.blocking.map((layer) => [layer.kind, layer.label, layer.covers])).toEqual([['app_wall', 'Get the blinkit app', 38]])
+    const layer = parts.blocking[0]
+    expect(layer?.items.map(line)).toEqual([
+      'img "blinkit"',
+      'heading 2 "Get the blinkit app"',
+      'text "Rated 4.8 by 1 Cr+ users"',
+      'button "Open App"',
+      'generic "Continue on web"',
+    ])
+    expect(elements(layer?.items ?? []).find((item) => item.name === 'Continue on web')?.ref).toBeGreaterThan(300000)
+
+    const addIsUnderTheSheet = await page.evaluate(() => {
+      const sheet = document.querySelector('.sheet')?.getBoundingClientRect()
+      const add = document.querySelector('[data-add]')?.getBoundingClientRect()
+      return sheet !== undefined && add !== undefined && add.top >= sheet.top
+    })
+    expect(addIsUnderTheSheet).toBe(true)
+    const content = contentItems(parts)
+    expect(names(content)).toContain('Go back')
+    expect(names(content)).not.toContain('ADD')
+  })
+})
+
+test.describe('product.html', () => {
+  test('refs sit above the base, stay the same between reads, and only a new element is fresh; the first base wins', async ({ page }) => {
+    await open(page, 'product.html')
+    const first = await observe(page, 300000)
+    const second = await observe(page, 300000)
+
+    const firstRefs = elements(contentItems(first)).map((item) => item.ref)
+    expect(firstRefs.length).toBeGreaterThan(5)
+    for (const ref of firstRefs) {
+      expect(ref).toBeGreaterThan(300000)
+      expect(ref).toBeLessThan(400000)
+    }
+    expect(elements(contentItems(second)).map((item) => item.ref)).toEqual(firstRefs)
+    expect(elements(contentItems(first)).filter((item) => item.fresh)).toEqual([])
+    expect(elements(contentItems(second)).filter((item) => item.fresh)).toEqual([])
+
+    await page.evaluate(() => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = 'Notify me'
+      document.querySelector('.price')?.before(button)
+    })
+    const third = await observe(page, 300000)
+    expect(elements(contentItems(third)).filter((item) => item.fresh).map((item) => item.name)).toEqual(['Notify me'])
+
+    const fourth = await observe(page, 400000)
+    const fourthRefs = elements(contentItems(fourth)).map((item) => item.ref)
+    expect(fourthRefs).toEqual(elements(contentItems(third)).map((item) => item.ref))
+    for (const ref of fourthRefs) expect(ref).toBeLessThan(400000)
+    expect(elements(contentItems(fourth)).filter((item) => item.fresh)).toEqual([])
+  })
+
+  test('three observes cause no DOM mutation and leave nothing on the elements', async ({ page }) => {
+    await open(page, 'product.html')
+    await page.evaluate(() => {
+      const counter = window as Window & { __mutations?: number }
+      counter.__mutations = 0
+      const observer = new MutationObserver((records) => {
+        counter.__mutations = (counter.__mutations ?? 0) + records.length
+      })
+      observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true })
+    })
+    for (let call = 0; call < 3; call++) await observe(page)
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    expect(await page.evaluate(() => (window as Window & { __mutations?: number }).__mutations)).toBe(0)
+    const ownProperties = await page.evaluate(() => {
+      const add = document.querySelector('[data-add]')
+      const heading = document.querySelector('h1')
+      return [add, heading].map((element) => [Object.getOwnPropertyNames(element ?? {}), Object.getOwnPropertySymbols(element ?? {}).length])
+    })
+    expect(ownProperties).toEqual([
+      [[], 0],
+      [[], 0],
+    ])
+  })
+
+  test('offscreen counts, at most five landmarks in document order, and the screen index after one viewport of scroll', async ({ page }) => {
+    await open(page, 'product.html')
+    const top = await observe(page)
+    expect(top.view).toEqual({ screen: 1, screens: top.view?.screens, width: 390, height: 664, scrolled: 0 })
+    expect(top.view?.screens).toBeGreaterThan(2)
+    expect(top.offscreen?.above).toBe(0)
+    expect(top.offscreen?.below).toBeGreaterThan(0)
+    expect(top.offscreen?.landmarks_below).toEqual(['Product Details', 'Highlights', 'Info', 'Similar products', 'People also bought'])
+
+    await page.evaluate(() => window.scrollTo(0, window.innerHeight))
+    const scrolled = await observe(page)
+    expect(scrolled.view?.screen).toBe(2)
+    expect(scrolled.view?.scrolled).toBeGreaterThan(0)
+    expect(scrolled.offscreen?.above).toBeGreaterThan(0)
+    expect(scrolled.offscreen?.landmarks_below).not.toContain('Product Details')
+    expect(contentItems(scrolled).map(line)).toContain('text "Contains sodium, potassium and magnesium"')
+  })
+
+  test('a label of 200 characters is cut to at most 120 units with …, and a < in a label becomes ‹', async ({ page }) => {
+    await open(page, 'product.html')
+    await page.evaluate(() => {
+      const brand = document.querySelector('.brand')
+      if (brand) brand.textContent = 'T'.repeat(200)
+    })
+    const parts = await observe(page)
+    const link = elements(contentItems(parts)).find((item) => item.role === 'link')
+    expect(link?.name.length).toBeLessThanOrEqual(120)
+    expect(link?.name.endsWith('…')).toBe(true)
+    expect(link?.name.startsWith('TTTT')).toBe(true)
+    expect(names(contentItems(parts))).toContain('2 x 20 tablets ‹best value> ₹379')
+  })
+
+  test('the first screen reads like the product golden: sticky header, search value, radios, prices and the ADD control', async ({ page }) => {
+    await open(page, 'product.html')
+    const parts = await observe(page)
+    expect(contentItems(parts).map(line)).toEqual([
+      'button "Go back" pos="sticky_top"',
+      'textbox "Search \\"milk\\"" value="" pos="sticky_top"',
+      'button "Share" pos="sticky_top"',
+      'img "Fast&Up Reload Electrolyte Drink - Lemon Flavour"',
+      'link "Fast&Up"',
+      'heading 1 "Fast&Up Reload Electrolyte Drink - Lemon Flavour, 20 Effervescent Tablets"',
+      'text "Delivery in 10 minutes"',
+      'text "Select Unit"',
+      'radio "20 tablets ₹194" checked',
+      'radio "2 x 20 tablets ‹best value> ₹379"',
+      'text "₹194"',
+      'text "MRP ₹349"',
+      'text "44% OFF"',
+      'text "(Inclusive of all taxes)"',
+      'generic "ADD"',
+    ])
+    expect(parts.stage).toBe('unknown')
+    expect(parts.signals).toEqual({})
+    expect(parts.frames).toBeUndefined()
+    expect(parts.blocking).toEqual([])
+    expect('items' in parts.content && parts.content.truncated).toBe(0)
+  })
+
+  test('one observe on product.html takes under 500 ms', async ({ page }) => {
+    await open(page, 'product.html')
+    await observe(page)
+    const ms = await page.evaluate(() => {
+      const start = performance.now()
+      globalThis.__ky.observe({ ref_base: 300000, payment_hosts: [] })
+      return performance.now() - start
+    })
+    test.info().annotations.push({ type: 'observe_ms', description: ms.toFixed(1) })
+    console.log(`observe(product.html) took ${ms.toFixed(1)} ms`)
+    expect(ms).toBeLessThan(500)
+  })
+})
+
+test.describe('layers.html', () => {
+  test('a bottom sheet, a banner and a modal, top first; a button under the fixed header or the modal is not content; a feed with a ref is generic', async ({ page }) => {
+    await open(page, 'layers.html')
+    const parts = await observe(page)
+
+    expect(parts.blocking.map((layer) => [layer.kind, layer.label, layer.covers])).toEqual([
+      ['modal', 'Confirm', 16],
+      ['banner', 'Cookie notice', 10],
+      ['bottom_sheet', 'Bottom sheet', 40],
+    ])
+    expect(parts.blocking[0]?.items.map(line)).toEqual(['heading 2 "Confirm"', 'button "Yes"', 'button "No"'])
+    expect(parts.blocking[2]?.items.map(line)).toEqual(['heading 2 "Bottom sheet"', 'button "Sheet action"'])
+
+    const content = contentItems(parts)
+    expect(names(content)).toContain('Visible')
+    expect(names(content)).not.toContain('Under header')
+    expect(names(content)).not.toContain('Under modal')
+    expect(elements(content).find((item) => item.name === 'Offers feed')).toMatchObject({ role: 'generic', attrs: {} })
+    expect(content.map(line)).toContain('text "Offer one: 10% off on first order"')
+  })
+
+  test('nine dialogs give eight layers, and a layer with 40 buttons shows 30 items', async ({ page }) => {
+    await open(page, 'layers.html')
+    await page.evaluate(() => {
+      for (let index = 1; index <= 9; index++) {
+        const dialog = document.createElement('div')
+        dialog.setAttribute('role', 'dialog')
+        dialog.style.cssText = `position:fixed;top:${index * 5}%;left:5%;width:60%;height:4%;z-index:${10 + index};background:#fff`
+        dialog.innerHTML = `<h2>Dialog ${index}</h2>`
+        document.body.append(dialog)
+      }
+    })
+    const nine = await observe(page)
+    expect(nine.blocking).toHaveLength(8)
+
+    await page.evaluate(() => {
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'dialog')
+      dialog.style.cssText = 'position:fixed;inset:0;z-index:100;background:#fff;overflow:auto'
+      dialog.innerHTML = '<h2>Forty</h2>' + Array.from({ length: 40 }, (_, index) => `<button type="button">B${index + 1}</button>`).join('')
+      document.body.append(dialog)
+    })
+    const forty = await observe(page)
+    expect(forty.blocking[0]?.label).toBe('Forty')
+    expect(forty.blocking[0]?.items).toHaveLength(30)
+    expect(forty.blocking[0]?.items.map(line).slice(0, 2)).toEqual(['heading 2 "Forty"', '*button "B1"'])
+  })
+})

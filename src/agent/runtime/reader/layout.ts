@@ -1,0 +1,106 @@
+import type { ElementPosition, LayerKind } from '../../agent-contracts'
+import { isInsideScope, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
+
+export type Box = { x: number; y: number; width: number; height: number }
+export type Viewport = { width: number; height: number }
+export type View = { screen: number; screens: number; width: number; height: number; scrolled: number }
+export type Location = { placement: 'inside'; part: Box } | { placement: 'above' | 'below' | 'aside' }
+
+export function viewport(): Viewport {
+  return { width: Math.max(1, window.innerWidth), height: Math.max(1, window.innerHeight) }
+}
+
+export function view(vp: Viewport): View {
+  const scroller = document.scrollingElement ?? document.documentElement
+  const total = Math.max(scroller.scrollHeight, vp.height)
+  const top = Math.max(0, window.scrollY)
+  const screens = Math.max(1, Math.ceil(total / vp.height))
+  const screen = Math.min(screens, Math.floor((top + 0.5) / vp.height) + 1)
+  const range = total - vp.height
+  const scrolled = range <= 0 ? 0 : clampPercent((top / range) * 100)
+  return { screen, screens, width: vp.width, height: vp.height, scrolled }
+}
+
+export function locate(box: Box, vp: Viewport): Location {
+  if (box.width <= 0 || box.height <= 0) return { placement: 'aside' }
+  const part = visiblePart(box, vp)
+  if (part) return { placement: 'inside', part }
+  if (box.y + box.height <= 0) return { placement: 'above' }
+  if (box.y >= vp.height) return { placement: 'below' }
+  return { placement: 'aside' }
+}
+
+export function coverage(box: Box, vp: Viewport): number {
+  const part = visiblePart(box, vp)
+  return part ? clampPercent((part.width * part.height * 100) / (vp.width * vp.height)) : 0
+}
+
+export function hitAt(part: Box): Element | null {
+  return document.elementFromPoint(part.x + part.width / 2, part.y + part.height / 2)
+}
+
+export function reaches(element: Element, part: Box): boolean {
+  const hit = hitAt(part)
+  return hit !== null && isInsideScope(element, hit)
+}
+
+export function isLayerCandidate(role: string, element: Element, box: Box, vp: Viewport): boolean {
+  if (role === 'dialog' || role === 'alertdialog') return true
+  if (element.getAttribute('aria-modal')?.toLowerCase() === 'true') return true
+  return getComputedStyle(element).position === 'fixed' && coverage(box, vp) >= 30
+}
+
+const APP_WALL = /\b(get|download|open|install)\b[^.]{0,40}\bapp\b|\bcontinue (on|in) (the )?(web|browser|website)\b|ऐप डाउनलोड|ऐप में खोल|ऐप पाएं|ऐप प्राप्त|वेब पर जारी/i
+
+export function layerKind(box: Box, vp: Viewport, text: string): LayerKind {
+  if (APP_WALL.test(text)) return 'app_wall'
+  const covers = coverage(box, vp)
+  const atTop = box.y <= 1
+  const atBottom = box.y + box.height >= vp.height - 1
+  if (covers < 20 && (atTop || atBottom)) return 'banner'
+  if (atBottom && covers < 60) return 'bottom_sheet'
+  if (!atTop && !atBottom) return 'modal'
+  return 'overlay'
+}
+
+export function positionReader(vp: Viewport): (element: Element) => ElementPosition | undefined {
+  const cache = new Map<Element, ElementPosition | undefined>()
+  return (element) => {
+    const chain: Element[] = []
+    let found: ElementPosition | undefined
+    for (let node: Element | undefined = element; node && node !== document.body; node = parentElementOrShadowHost(node)) {
+      if (cache.has(node)) {
+        found = cache.get(node)
+        break
+      }
+      chain.push(node)
+      const position = getComputedStyle(node).position
+      if (position === 'fixed' || position === 'sticky') {
+        found = anchoredPosition(node.getBoundingClientRect(), vp)
+        break
+      }
+    }
+    for (const node of chain) cache.set(node, found)
+    return found
+  }
+}
+
+function visiblePart(box: Box, vp: Viewport): Box | undefined {
+  const left = Math.max(box.x, 0)
+  const top = Math.max(box.y, 0)
+  const right = Math.min(box.x + box.width, vp.width)
+  const bottom = Math.min(box.y + box.height, vp.height)
+  if (right <= left || bottom <= top) return undefined
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+function anchoredPosition(rect: DOMRect, vp: Viewport): ElementPosition {
+  const center = rect.top + rect.height / 2
+  if (center < vp.height * 0.3) return 'sticky_top'
+  if (center > vp.height * 0.7) return 'sticky_bottom'
+  return 'fixed'
+}
+
+function clampPercent(value: number): number {
+  return Math.min(100, Math.max(0, Math.round(value)))
+}

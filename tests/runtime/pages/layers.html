@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layers</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  .top { position: fixed; top: 0; left: 0; right: 0; z-index: 1; height: 8%; display: flex; align-items: center; padding: 0 12px; background: #0c831f; color: #fff; }
+  main { padding: 12px; }
+  .under-header { position: absolute; top: 10px; left: 12px; height: 32px; }
+  h1 { margin-top: 56px; font-size: 20px; }
+  p { padding: 8px 0; }
+  .feed { padding: 8px; border: 1px solid #ddd; }
+  .feed article { padding: 4px 0; }
+  .under-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); height: 32px; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; height: 40%; padding: 16px; background: #fff; border-top: 1px solid #ccc; }
+  .sheet button { height: 40px; margin-top: 8px; }
+  .strip { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; height: 10%; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; background: #333; color: #fff; }
+  .scrim { position: fixed; inset: 0; z-index: 4; background: rgba(0, 0, 0, 0.3); pointer-events: none; }
+  .box { position: absolute; top: 40%; left: 10%; width: 80%; height: 20%; padding: 12px; background: #fff; border-radius: 8px; pointer-events: auto; }
+  .box button { height: 36px; margin: 8px 8px 0 0; }
+  .filler { height: 1200px; }
+</style>
+</head>
+<body>
+<div class="top">Shop</div>
+
+<main>
+  <button type="button" class="under-header">Under header</button>
+  <h1>Layers</h1>
+  <p>Body text that stays visible.</p>
+  <button type="button">Visible</button>
+  <div class="feed" role="feed" tabindex="0" aria-label="Offers feed">
+    <article>Offer one: 10% off on first order</article>
+    <article>Offer two: free delivery above 199</article>
+  </div>
+  <button type="button" class="under-modal">Under modal</button>
+  <div class="filler"></div>
+</main>
+
+<div class="sheet">
+  <h2>Bottom sheet</h2>
+  <button type="button">Sheet action</button>
+</div>
+
+<div class="strip" role="dialog">
+  <span>Cookie notice</span>
+  <button type="button">Accept</button>
+</div>
+
+<div class="scrim">
+  <div class="box" role="dialog" aria-modal="true">
+    <h2>Confirm</h2>
+    <button type="button">Yes</button>
+    <button type="button">No</button>
+  </div>
+</div>
+</body>
+</html>
