@@ -16,6 +16,7 @@ public final class StepRunner {
   private let lock = NSLock()
   private var scope: TaskScope?
   private var runningToolUseId: String?
+  private var loadingUrl = false
   private var startedActions = 0
   private var cancelRequested = false
 
@@ -50,6 +51,8 @@ public final class StepRunner {
   public func loadUrl(_ request: LoadUrlRequest) throws -> LoadUrlReply {
     let scope = try requireTask(request.taskId)
     guard (1_000...30_000).contains(request.deadlineMs) else { throw BrowserError.invalidCall }
+    try beginLoad()
+    defer { endLoad() }
     if mode.mode == .user {
       return LoadUrlReply(ok: false, error: "user_control", page: page())
     }
@@ -95,7 +98,7 @@ public final class StepRunner {
         rest = (.refusedUserControl, "user_control")
         continue
       }
-      if takeCancel() {
+      if !beginAction() {
         results.append(Self.echo(ActionResult(index: index, type: action.type, status: .aborted, reason: "user_stop"), action))
         rest = (.aborted, "user_stop")
         continue
@@ -106,7 +109,6 @@ public final class StepRunner {
         rest = (.notRun, "after_failure")
         continue
       }
-      markStarted()
       let begun = clock.nowMs()
       var result = Self.echo(run(action, index: index, remainingMs: max(remaining, 1), scope: scope), action)
       result.ms = clock.nowMs() - begun
@@ -194,7 +196,7 @@ public final class StepRunner {
 
   private func begin(_ request: StepRequest) throws -> TaskScope {
     try locked {
-      guard runningToolUseId == nil else { throw BrowserError.busy }
+      guard !isBusy else { throw BrowserError.busy }
       guard let scope, scope.taskId == request.taskId else { throw BrowserError.noRunningTask }
       runningToolUseId = request.toolUseId
       startedActions = 0
@@ -210,9 +212,26 @@ public final class StepRunner {
     }
   }
 
-  private func markStarted() { locked { startedActions += 1 } }
+  private func beginLoad() throws {
+    try locked {
+      guard !isBusy else { throw BrowserError.busy }
+      loadingUrl = true
+    }
+  }
 
-  private func takeCancel() -> Bool { locked { cancelRequested } }
+  private func endLoad() {
+    locked { loadingUrl = false }
+  }
+
+  private func beginAction() -> Bool {
+    locked {
+      guard !cancelRequested else { return false }
+      startedActions += 1
+      return true
+    }
+  }
+
+  private var isBusy: Bool { runningToolUseId != nil || loadingUrl }
 
   private func locked<T>(_ body: () throws -> T) rethrows -> T {
     lock.lock()

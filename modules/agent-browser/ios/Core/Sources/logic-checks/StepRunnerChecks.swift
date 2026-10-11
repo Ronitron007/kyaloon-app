@@ -122,10 +122,51 @@ func stepRunnerChecks(_ c: Checker) {
       if index == 0 { cancelState = runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state }
     }
     let reply = try runner.step(Fixture.request([click, click, click]))
-    c.equal("cancel: during a step it stops after the current action", cancelState, "stopping_after_current")
-    c.equal("cancel: the rest is aborted user_stop", reply.results.map(\.status), [.ok, .aborted, .aborted])
+    c.equal("cancel after start says stopping_after_current", cancelState, "stopping_after_current")
+    c.equal("cancel after start: action 0 is ok, the rest is aborted user_stop",
+            reply.results.map { "\($0.status.rawValue)/\($0.reason ?? "")" },
+            ["ok/", "aborted/user_stop", "aborted/user_stop"])
     c.equal("cancel: with no step running", runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state, "not_running")
   } catch { c.check("cancel", false, "\(error)") }
+
+  do {
+    let clock = FakeClock()
+    let runtime = FakeRuntime()
+    let runner = Fixture.runner(runtime: runtime, clock: clock)
+    var cancelState = ""
+    clock.onRead = { read in
+      if read == 0 { cancelState = runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state }
+    }
+    let reply = try runner.step(Fixture.request([click, click]))
+    c.equal("cancel before start says cancelled_before_start and runs nothing", cancelState, "cancelled_before_start")
+    c.equal("cancel before start: the runtime is called 0 times", runtime.acted.count, 0)
+    c.equal("cancel before start: every action is aborted user_stop",
+            reply.results.map { "\($0.status.rawValue)/\($0.reason ?? "")" },
+            ["aborted/user_stop", "aborted/user_stop"])
+  } catch { c.check("cancel before start", false, "\(error)") }
+
+  let clockReadsInOneStep: Int = {
+    let clock = FakeClock()
+    _ = try? Fixture.runner(clock: clock).step(Fixture.request([click]))
+    return clock.reads
+  }()
+  c.check("cancel: a step of one action reads the clock at least 3 times", clockReadsInOneStep >= 3, "reads: \(clockReadsInOneStep)")
+
+  for read in 0..<clockReadsInOneStep {
+    do {
+      let clock = FakeClock()
+      let runtime = FakeRuntime()
+      let runner = Fixture.runner(runtime: runtime, clock: clock)
+      var cancelState = ""
+      clock.onRead = { if $0 == read { cancelState = runner.cancel(CancelRequest(taskId: Fixture.taskId, toolUseId: "tu_1")).state } }
+      let reply = try runner.step(Fixture.request([click]))
+      let status = reply.results.first?.status
+      let beforeStart = cancelState == "cancelled_before_start" && runtime.acted.isEmpty && status == .aborted
+      let afterStart = cancelState == "stopping_after_current" && runtime.acted.count == 1 && status == .ok
+      c.check("cancel at clock read \(read): the reply matches what ran", beforeStart || afterStart,
+              "reply \(cancelState), runtime called \(runtime.acted.count) time(s), result \(status.map(\.rawValue) ?? "none")")
+    } catch { c.check("cancel at clock read \(read)", false, "\(error)") }
+  }
 
   // 6. Busy, task and request checks.
   do {
@@ -138,6 +179,50 @@ func stepRunnerChecks(_ c: Checker) {
     _ = try runner.step(Fixture.request([click]))
     c.equal("step: a second step while one runs is busy", inner as? BrowserError, .busy)
   } catch { c.check("step: busy", false, "\(error)") }
+
+  let loadRequest = LoadUrlRequest(taskId: Fixture.taskId, requestId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", url: Fixture.targetURL, deadlineMs: 10_000)
+
+  do {
+    let driver = FakeDriver()
+    let runner = Fixture.runner(driver: driver)
+    var held: StepReply?
+    var rejected: BrowserError?
+    let completed = driver.whileFirstLoadIsBlocked(start: { held = try? runner.step(Fixture.request([navigate])) }) {
+      rejected = rejection { try runner.loadUrl(loadRequest) }
+    }
+    c.check("loadUrl: the probe ran while the step was in its load", completed)
+    c.equal("loadUrl during a step is busy", rejected, .busy)
+    c.equal("loadUrl: a busy loadUrl loads nothing", driver.loads.count, 1)
+    c.equal("loadUrl: the step that held the runner finishes ok", held?.results.map(\.status), [.ok])
+  }
+
+  do {
+    let driver = FakeDriver()
+    let runtime = FakeRuntime()
+    let runner = Fixture.runner(driver: driver, runtime: runtime)
+    var loaded: LoadUrlReply?
+    var rejected: BrowserError?
+    let completed = driver.whileFirstLoadIsBlocked(start: { loaded = try? runner.loadUrl(loadRequest) }) {
+      rejected = rejection { try runner.step(Fixture.request([click])) }
+    }
+    c.check("step: the probe ran while loadUrl was in its load", completed)
+    c.equal("step during a loadUrl is busy", rejected, .busy)
+    c.equal("step: a busy step runs no action", runtime.acted.count, 0)
+    c.equal("step: the loadUrl that held the runner finishes ok", loaded?.ok, true)
+    c.equal("step: the runner is free after the loadUrl", (try? runner.step(Fixture.request([click])))?.results.map(\.status), [.ok])
+  }
+
+  do {
+    let driver = FakeDriver()
+    let runner = Fixture.runner(driver: driver)
+    var rejected: BrowserError?
+    let completed = driver.whileFirstLoadIsBlocked(start: { _ = try? runner.loadUrl(loadRequest) }) {
+      rejected = rejection { try runner.loadUrl(loadRequest) }
+    }
+    c.check("loadUrl: the probe ran while another loadUrl was in its load", completed)
+    c.equal("loadUrl during a loadUrl is busy", rejected, .busy)
+    c.equal("loadUrl: a busy loadUrl loads only once", driver.loads.count, 1)
+  }
 
   let runner = Fixture.runner()
   c.equal("step: a wrong task_id is no_running_task",
