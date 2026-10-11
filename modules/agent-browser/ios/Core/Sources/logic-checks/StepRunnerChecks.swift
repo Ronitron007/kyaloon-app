@@ -448,6 +448,19 @@ func runtimeStepChecks(_ c: Checker) {
     c.check("bot check: settle_ms carries the whole wait", reply.timings.settleMs >= 60_000, "\(reply.timings.settleMs) ms")
   } catch { c.check("bot check: never clears", false, "\(error)") }
 
+  do {
+    let runtime = FakeRuntime()
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(SettleOutcome(result: .challenge, ms: 1_830, stage: "challenge"))
+    runtime.signalsReplies = [.value(challengeSignals(true))]
+    let runner = Fixture.runner(runtime: runtime)
+    runtime.onSignals = { count in if count == 2 { runner.activity.set(active: false) } }
+    let reply = try runner.step(Fixture.request([click, click]))
+    c.equal("bot check: the wait ends when the app leaves the foreground", runtime.signalsCalls, 2)
+    c.equal("bot check: a wait that the background ends follows the background rule",
+            reply.results.map(line), ["outcome_unknown/app_backgrounded/", "not_run/after_failure/app_background"])
+  } catch { c.check("bot check: background", false, "\(error)") }
+
   for reply in [RuntimeReply<ActOutcome>.invalid, .timedOut] {
     do {
       let driver = FakeDriver()

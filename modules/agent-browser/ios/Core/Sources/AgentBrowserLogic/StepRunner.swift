@@ -376,7 +376,7 @@ public final class StepRunner {
     let started = clock.nowMs()
     var now = started
     var done = false
-    while !done, now < pollEnd {
+    while !done, now < pollEnd, activity.isActive {
       let documents = driver.documentCounter
       let reply = call(deadlineMs: min(settings.readCallMs, pollEnd - now), { runtime.signals(deadlineMs: $0) })
       switch reply {

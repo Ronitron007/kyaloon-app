@@ -99,6 +99,7 @@ final class FakeRuntime: PageRuntime {
   var settleLatencyMs: Int?
   var onSettle: ((SettleCall) -> Void)?
   var signalsReplies: [RuntimeReply<Signals>] = []
+  var onSignals: ((Int) -> Void)?
   var locateReply: RuntimeReply<LocateOutcome> = .notSent(detail: "runtime_unavailable")
   var observeReply: RuntimeReply<ObserveParts> = .notSent(detail: "runtime_unavailable")
   var observeReplyAfterMs: Int?
@@ -156,6 +157,7 @@ final class FakeRuntime: PageRuntime {
   func signals(deadlineMs: Int) -> RuntimeReply<Signals> {
     events.append("signals")
     signalsCalls += 1
+    onSignals?(signalsCalls)
     guard let last = signalsReplies.last else { return .notSent(detail: "runtime_unavailable") }
     return signalsCalls <= signalsReplies.count ? signalsReplies[signalsCalls - 1] : last
   }
