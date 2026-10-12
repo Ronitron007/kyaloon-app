@@ -28,6 +28,11 @@ function readOf(outcome: ActOutcome): ActRead {
   return outcome.read
 }
 
+function rectOf(outcome: LocateOutcome): { x: number; y: number; width: number; height: number } {
+  if (!('rect' in outcome)) throw new Error(`${JSON.stringify(outcome)} carries no rect`)
+  return outcome.rect
+}
+
 function units(read: ActRead): number {
   return read.lines.reduce((sum, line) => sum + line.length, 0)
 }
@@ -552,19 +557,37 @@ test.describe('payment-frame.html', () => {
 })
 
 test.describe('locate', () => {
-  test('locate gives the rect of a target in the view, and the reason of a target it cannot find', async ({ page }) => {
+  test('locate gives the rect of a target in the view, the rect of a far target where it is without a scroll, and the reason of a target it cannot find', async ({ page }) => {
     await open(page, 'actions.html')
     const parts = await observe(page)
     const box = await page.locator('[data-add]').boundingBox()
     const located = await locate(page, { type: 'click', ref: refNamed(parts, 'ADD') })
-    expect('rect' in located && located.rect).toEqual({ x: box?.x, y: box?.y, width: box?.width, height: box?.height })
+    expect(rectOf(located)).toEqual({ x: box?.x, y: box?.y, width: box?.width, height: box?.height })
 
     const reviews = await locate(page, { type: 'click', selector: 'section:nth-of-type(3) h2' })
-    expect('rect' in reviews && reviews.rect.y >= 0 && reviews.rect.y + reviews.rect.height <= 664).toBe(true)
+    expect(rectOf(reviews).y).toBeGreaterThan(664)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
 
     expect(await locate(page, { type: 'click', ref: 12 })).toEqual({ reason: 'ref_unknown' })
     expect(await locate(page, { type: 'click', selector: '.missing' })).toEqual({ reason: 'selector_none' })
     expect(await locate(page, { type: 'click', x: 5000, y: 10 })).toEqual({ reason: 'point_outside' })
+  })
+
+  test('input_text into a far password field is field_not_allowed, and neither act nor locate scrolls the page', async ({ page }) => {
+    await open(page, 'login-otp.html')
+    await page.evaluate(() => {
+      const spacer = document.createElement('div')
+      spacer.style.height = '1500px'
+      document.querySelector('.password-login')?.before(spacer)
+    })
+    const action = { type: 'input_text', selector: '#password', text: 'hunter3' }
+    const scrollY = () => page.evaluate(() => window.scrollY)
+
+    expect(await act(page, action)).toEqual({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await scrollY()).toBe(0)
+    expect(rectOf(await locate(page, action)).y).toBeGreaterThan(664)
+    expect(await scrollY()).toBe(0)
+    await expect(page.locator('#password')).toHaveValue('hunter2')
   })
 })
 

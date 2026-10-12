@@ -199,7 +199,7 @@ After an action whose registry row has `settle: 'auto'`, unless the action has `
 - **Composer.** `ObservationComposer` renders format 2 from `PageFacts`, the runtime parts and the step's reads, and prunes to the budget in the release 4 order: content static text from the end, content elements from the end, landmarks, then read text. Target 8,000 units, maximum 16,000. The whole reply stays under 60 KiB, which leaves room for node 21's `[last]` within the 64 KiB result cap.
 - **Dead-tab watchdog.** A tab whose runtime has not answered for 120 s is rebuilt on its last committed GET page, when `TabRecovery.mayReload` allows it. Otherwise the action is `outcome_unknown`, reason `no_response`, detail `tab_unresponsive`, and the tab stays as it is.
 - **Scene observer.** On `willDeactivate` or `didEnterBackground`, the running action ends as `outcome_unknown`, reason `app_backgrounded`. No new action starts until `didBecomeActive`. Spec rule 1.4.3 becomes "a GCD timer on the steady clock (`DispatchTime`), never `Task.sleep`".
-- **Highlight box.** Before `click`, `input_text`, `select_option`, `hover` and a `press_key` with a target, Swift calls `locate` and draws a native box over the rect for 600 ms. Nothing goes into the page DOM.
+- **Highlight box.** After an ok `click`, `input_text`, `select_option`, `hover` or `press_key` with a target, Swift calls `locate`. It draws a native box over the rect for 600 ms. `locate` never scrolls, so the box lands where the action left the element. A refused action gets no box. The native overlay draws nothing for a rect outside the web view. Nothing goes into the page DOM.
 
 ## 7. Rules and their reasons
 
