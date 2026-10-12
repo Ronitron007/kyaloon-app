@@ -20,7 +20,7 @@ import { renderAriaSnapshotAsYaml } from '../isomorphic/ariaSnapshotRenderer';
 import { normalizeWhiteSpace, truncateDataUrl } from '../isomorphic/stringUtils';
 
 import { distillAriaSnapshot } from './ariaSnapshotDistiller';
-import { computeBox, getElementComputedStyle, isElementVisible } from './domUtils';
+import { computeBox, getElementComputedStyle, isElementVisible, parentElementOrShadowHost } from './domUtils';
 import * as roleUtils from './roleUtils';
 import { refs } from '../../../refs';
 
@@ -211,6 +211,12 @@ export function generateAriaTree(rootElement: Element, publicOptions: AriaTreeOp
   return snapshot;
 }
 
+// The pointer cursor is inherited. The element where it starts is the click target, so it keeps its node.
+function startsPointerCursor(element: Element, box: aria.AriaBox): boolean {
+  const parent = parentElementOrShadowHost(element);
+  return box.cursor === 'pointer' && (!parent || getElementComputedStyle(parent)?.cursor !== 'pointer');
+}
+
 function computeAriaRef(ariaNode: aria.AriaNode, options: InternalOptions) {
   if (options.refs === 'none')
     return;
@@ -246,7 +252,7 @@ function toAriaNode(element: Element, options: InternalOptions, nameSourceElemen
   const receivesPointerEvents = roleUtils.receivesPointerEvents(element);
 
   const box = computeBox(element);
-  if (role === 'generic' && box.inline && element.childNodes.length === 1 && element.childNodes[0].nodeType === Node.TEXT_NODE)
+  if (role === 'generic' && box.inline && element.childNodes.length === 1 && element.childNodes[0].nodeType === Node.TEXT_NODE && !startsPointerCursor(element, box))
     return null;
 
   const result: aria.AriaNode = {

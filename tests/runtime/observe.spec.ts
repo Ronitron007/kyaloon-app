@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { ObserveCall } from '../../src/agent/runtime/bridge'
-import { act, contentItems, elements, observe, open, REF_BASE, type Item } from './support'
+import { act, contentItems, elements, observe, open, REF_BASE, refNamed, type Item } from './support'
 
 function names(items: Item[]): string[] {
   return elements(items).map((item) => item.name)
@@ -251,6 +251,27 @@ test.describe('seo-heading.html', () => {
     expect(kept).toEqual(expect.arrayContaining(['text "₹"', 'text "4,407"', 'text "M"', 'text "1"', 'text "−"', 'text "2"', 'text "+"', 'text "20"', 'text "%"']))
     expect(kept).not.toContain('text "œ"')
     expect(kept).not.toContain('text "!"')
+  })
+})
+
+test.describe('plain-controls.html', () => {
+  test('a plain span or div where the pointer cursor starts is a generic element, its children get no ref, and plain text stays text', async ({ page }) => {
+    await open(page, 'plain-controls.html')
+    expect(contentItems(await observe(page)).map(line)).toEqual([
+      'text "Delivering to Sector 50, Gurugram"',
+      'generic "Change"',
+      'heading 2 "Bestsellers"',
+      'generic "See all"',
+      'generic "Avvatar Whey Protein, 1 kg ₹2,199 ₹2,999"',
+      'text "Prices include all taxes."',
+    ])
+  })
+
+  test('a click on the ref of a plain span or a plain div reaches the click listener of the page', async ({ page }) => {
+    await open(page, 'plain-controls.html')
+    const parts = await observe(page)
+    for (const name of ['Change', 'See all']) expect(await act(page, { type: 'click', ref: refNamed(parts, name) })).toMatchObject({ status: 'ok' })
+    expect(await page.evaluate(() => Reflect.get(window, 'clicks'))).toEqual(['change-address', 'see-all'])
   })
 })
 

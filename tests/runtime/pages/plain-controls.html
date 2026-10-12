@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plain controls | Example Store</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; line-height: 20px; }
+  .address { padding: 8px 12px; }
+  .change { color: #0c831f; font-weight: 600; cursor: pointer; }
+  .section-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; }
+  .section-head h2 { font-size: 16px; }
+  .see-all { color: #0c831f; font-weight: 600; cursor: pointer; }
+  .card { margin: 0 12px 8px; padding: 8px; border: 1px solid #ddd; border-radius: 8px; cursor: pointer; }
+  .card .mrp { text-decoration: line-through; color: #777; }
+  .note { padding: 8px 12px; color: #555; }
+</style>
+</head>
+<body>
+<div class="address"><span>Delivering to Sector 50, Gurugram</span> <span class="change" data-action="change-address">Change</span></div>
+<div class="section-head"><h2>Bestsellers</h2><div class="more"><div class="see-all" data-action="see-all">See all</div></div></div>
+<div class="card" data-action="open-product"><div>Avvatar Whey Protein, 1 kg</div><div><span>&#8377;2,199</span> <span class="mrp">&#8377;2,999</span></div></div>
+<p class="note">Prices include all taxes.</p>
+
+<script>
+  window.clicks = []
+  document.addEventListener('click', (event) => {
+    const control = event.target instanceof Element ? event.target.closest('[data-action]') : null
+    if (control !== null) window.clicks.push(control.dataset.action)
+  })
+</script>
+</body>
+</html>

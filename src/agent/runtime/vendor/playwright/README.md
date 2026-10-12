@@ -24,7 +24,7 @@ The imports of these files stay in this folder, with two exceptions. `injected/a
 
 ## Changes
 
-The changes are in types, import paths and comments only, except the ref registry change and the hidden name change in `injected/ariaSnapshot.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+The changes are in types, import paths and comments only, except the ref registry change, the hidden name change and the click target change in `injected/ariaSnapshot.ts`, the click target change in `injected/ariaSnapshotDistiller.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
 
 ### The ref registry
 
@@ -56,6 +56,24 @@ In `ai` mode, the tree keeps an element that is visible on the screen, also when
 | 137 | `toAriaNode(element, options, nameSourceElements)` | `toAriaNode(element, options, nameSourceElements, !isElementVisibleForAria)` |
 | 235 | `toAriaNode` has three parameters | A fourth parameter, `hiddenForAria: boolean` |
 | 257 | `roleUtils.getElementAccessibleName(element, false)` | `roleUtils.getElementAccessibleName(element, hiddenForAria)` |
+
+### Click targets where the pointer cursor starts
+
+In `ai` mode, the element where the pointer cursor starts is a click target, and the reader gives it a ref. The cursor is inherited, so the children of that element also have the pointer cursor. Two Playwright rules lost such a click target when it was a plain element with only text in it:
+
+- `toAriaNode` makes no node for an inline generic element with one text node, for example a `span`. A `span` with the pointer cursor, such as a "Change" control after an address, then had no node and no ref. `toAriaNode` now keeps the node when the pointer cursor starts at the element, that is, when its parent has another cursor.
+- `inlineTextIntoGeneric` in `injected/ariaSnapshotDistiller.ts` moves the text of a nameless leaf generic into its generic parent, and removes the leaf. When the leaf was the click target and the parent was only a wrapper, the ref was lost. The plugin now keeps a leaf that is the click target root (`isClickTargetRoot`), unless the parent is a click target itself.
+
+A child that only inherits the pointer cursor still has no node of its own, so it gets no ref.
+
+| File | Lines in Playwright | Playwright | Here |
+|---|---|---|---|
+| `injected/ariaSnapshot.ts` | 22 | `import { computeBox, getElementComputedStyle, isElementVisible } from './domUtils';` | `parentElementOrShadowHost` is also imported |
+| `injected/ariaSnapshot.ts` | 225 (6 new lines after it) | – | A comment and `function startsPointerCursor(element, box)`: the cursor is `pointer`, and the cursor of the parent is not `pointer` |
+| `injected/ariaSnapshot.ts` | 261 | `... element.childNodes[0].nodeType === Node.TEXT_NODE)` | `... element.childNodes[0].nodeType === Node.TEXT_NODE && !startsPointerCursor(element, box))` |
+| `injected/ariaSnapshotDistiller.ts` | 230 (1 new line after it) | – | A comment line about the click target root |
+| `injected/ariaSnapshotDistiller.ts` | 233 | `exit(node: aria.AriaNode)` | `exit(node: aria.AriaNode, ctx: DistillerContext)` |
+| `injected/ariaSnapshotDistiller.ts` | 240 (2 new lines after it) | – | `if (!(node.ref && hasPointerCursor(node)) && isClickTargetRoot(child, ctx))`, then `return;` |
 
 ### The license line
 
