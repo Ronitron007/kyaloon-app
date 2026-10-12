@@ -1,6 +1,6 @@
 import type { ObservationItem } from '../../agent-contracts'
 import type { ObserveCall, ObserveParts } from '../bridge'
-import { refs } from '../refs'
+import { refs, type RefRegistry } from '../refs'
 import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS, MAX_LAYERS, pageString } from '../text'
 import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
@@ -15,19 +15,23 @@ type Layer = { parts: LayerParts; root: AriaNodeJSON; element: Element }
 type Scope = { box: Box; element: Element; layer: Layer | undefined }
 
 export function observe(call: ObserveCall): ObserveParts {
-  refs.setBase(call.ref_base)
+  return observeWith(call, refs)
+}
+
+export function observeWith(call: ObserveCall, registry: RefRegistry): ObserveParts {
+  registry.setBase(call.ref_base)
   rememberPaymentHosts(call.payment_hosts)
   const body = document.body
   if (!body) return { stage: 'unknown', blocking: [], content: { unavailable: 'loading' }, signals: {} }
-  refs.beginObserve()
+  registry.beginObserve()
   try {
-    return read(body, call.payment_hosts)
+    return read(body, call.payment_hosts, registry)
   } finally {
-    refs.endObserve()
+    registry.endObserve()
   }
 }
 
-function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
+function read(body: HTMLElement, paymentHosts: string[], registry: RefRegistry): ObserveParts {
   const vp = viewport()
   const tree = readAriaTree(body)
   const layers = findLayers(tree, vp)
@@ -45,10 +49,10 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
 
   const toItem = (mapped: Mapped, element: Element | undefined, layer: Layer | undefined): ObservationItem => {
     if (mapped.kind === 'static') return mapped.item
-    if (element !== undefined) refs.see(mapped.ref, identityOf(element))
+    if (element !== undefined) registry.see(mapped.ref, identityOf(element))
     const pos = layer === undefined && element !== undefined ? anchorOf(element)?.position : undefined
     const attrs = pos === undefined ? mapped.attrs : { ...mapped.attrs, pos }
-    return { kind: 'element', fresh: refs.isFresh(mapped.ref), ref: mapped.ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }
+    return { kind: 'element', fresh: registry.isFresh(mapped.ref), ref: mapped.ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }
   }
 
   const admit = (mapped: Mapped, box: Box, element: Element | undefined, layer: Layer | undefined): void => {
