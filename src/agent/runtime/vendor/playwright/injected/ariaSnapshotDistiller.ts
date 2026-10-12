@@ -229,7 +229,6 @@ const removeNameRepeatingChild: DistillerPlugin = {
 // A generic whose only child is a nameless leaf generic inlines that child's text:
 // `generic: - generic: "text"` becomes `generic: "text"`. Runs post-order, so chains collapse
 // bottom-up, and after the other plugins already removed or unwrapped the children.
-// A child that is the click target root stays, because the inlined text has no ref.
 const inlineTextIntoGeneric: DistillerPlugin = {
   name: 'inlineTextIntoGeneric',
   exit(node: aria.AriaNode, ctx: DistillerContext) {
@@ -240,7 +239,7 @@ const inlineTextIntoGeneric: DistillerPlugin = {
       return;
     if (child.role !== 'generic' || child.name || child.active || Object.keys(child.props).length)
       return;
-    if (!(node.ref && hasPointerCursor(node)) && isClickTargetRoot(child, ctx))
+    if (isClickTargetRoot(child, { ...ctx, ancestors: [...ctx.ancestors, node] }))
       return;
     if (child.children.length === 1 && typeof child.children[0] === 'string')
       node.children = [child.children[0]];

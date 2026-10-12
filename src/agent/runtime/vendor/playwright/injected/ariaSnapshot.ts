@@ -211,7 +211,6 @@ export function generateAriaTree(rootElement: Element, publicOptions: AriaTreeOp
   return snapshot;
 }
 
-// The pointer cursor is inherited. The element where it starts is the click target, so it keeps its node.
 function startsPointerCursor(element: Element, box: aria.AriaBox): boolean {
   const parent = parentElementOrShadowHost(element);
   return box.cursor === 'pointer' && (!parent || getElementComputedStyle(parent)?.cursor !== 'pointer');

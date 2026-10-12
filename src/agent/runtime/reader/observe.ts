@@ -68,7 +68,6 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     }
   }
 
-  // A bar at the bottom of the screen with no control in it, such as a cart bar of plain div elements, reads like a blocking layer.
   const isBareBottomBar = (node: AriaNodeJSON, element: Element, parent: Element): boolean =>
     positionOf(element) === 'sticky_bottom' && positionOf(parent) === undefined && !holdsControl(node, tree)
 
