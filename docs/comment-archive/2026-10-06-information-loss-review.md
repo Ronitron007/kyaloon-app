@@ -59,3 +59,9 @@ Line numbers are approximate. They point at the code after the removal.
 - `AgentBrowserLogic` builds on macOS with the command line tools. `AgentBrowserWebKit` and its tests need Xcode and an iOS simulator.
 
 Fix: add these to the Commands section of `CLAUDE.md` or to `package.json` scripts.
+
+## From the merge of main, 2026-10-13
+
+The merge of `main` (PRs #17 and #22) removed 109 more comments. Their text is in `2026-10-13-removed-comments.md`. Nobody read all 109 for lost facts. This section lists the facts found so far.
+
+- `modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitRuntime.swift:62,83,101`: the runtime calls the Objective-C forms `__callAsyncJavaScript` and `__evaluateJavaScript` on purpose. In a build for iOS 17, the Swift forms link `libswiftWebKit.dylib`, and the iOS 18.5 simulator does not have that library. The `webkit` CI job failed for this reason at `cf7ada1`, and `9a493bd` changed the calls. Do not change them back to the Swift forms. Fix: rename `evaluate` to `evaluateWithoutSwiftWebKitOverlay`. The `webkit` CI job on the iOS 18.5 simulator also fails when the Swift forms come back.
