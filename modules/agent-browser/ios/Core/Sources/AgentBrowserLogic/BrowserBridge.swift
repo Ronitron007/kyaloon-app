@@ -22,7 +22,7 @@ public final class BrowserBridge {
   }
 
   public func step(_ json: String) -> String {
-    envelope { try runner.step(try ContractCoding.decode(StepRequest.self, from: json)) }
+    envelope { try runner.step(try ContractCoding.decodeStep(json)) }
   }
 
   public func cancel(_ json: String) -> String {
@@ -35,6 +35,10 @@ public final class BrowserBridge {
 
   public func getMode() -> String {
     envelope { runner.mode.mode.rawValue }
+  }
+
+  public func timeSignals(_ json: String) -> String {
+    envelope { try runner.timeSignals(try ContractCoding.decode(SignalsTimingRequest.self, from: json)) }
   }
 
   public static func error(_ code: BrowserError) -> String {

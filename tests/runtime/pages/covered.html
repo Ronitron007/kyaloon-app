@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apply a coupon</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; height: 100vh; overflow: hidden; }
+  h1 { font-size: 18px; padding: 12px; }
+  button { display: block; margin: 12px; padding: 10px 20px; }
+  #apply { position: absolute; top: 300px; left: 0; }
+  .promo { position: fixed; top: 220px; left: 0; right: 0; height: 240px; z-index: 10; padding: 24px; background: #fff3cd; }
+  .hidden { display: none; }
+  .moving { width: 120px; animation: slide 0.6s linear infinite alternate; }
+  @keyframes slide { from { transform: translateX(0); } to { transform: translateX(160px); } }
+</style>
+</head>
+<body>
+<h1>Apply a coupon</h1>
+<button id="pay" type="button" disabled>Pay now</button>
+<button id="hidden" class="hidden" type="button">Hidden offer</button>
+<button id="moving" class="moving" type="button">Moving offer</button>
+<button id="apply" type="button">Apply coupon</button>
+<div class="promo">
+  <p>Flat 20% off on your first order</p>
+</div>
+<script>
+  window.__state = { applies: 0 }
+  document.querySelector('#apply').addEventListener('click', () => { window.__state.applies += 1 })
+</script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fast&amp;Up Reload Electrolyte Drink - Lemon Flavour, 20 Effervescent Tablets</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  header { position: sticky; top: 0; z-index: 10; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #fff; border-bottom: 1px solid #ddd; }
+  header button { height: 36px; width: 36px; }
+  .cart-button { margin-left: auto; padding: 8px 12px; background: #0c831f; color: #fff; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  .hero { display: block; width: 100%; height: 200px; background: #eef; }
+  h1 { font-size: 18px; line-height: 24px; padding: 10px 12px; }
+  .price { padding: 8px 12px; display: flex; gap: 8px; align-items: baseline; }
+  .price .mrp { text-decoration: line-through; color: #777; }
+  .stepper { display: inline-flex; align-items: center; gap: 8px; margin: 8px 12px; }
+  .stepper button { width: 28px; height: 28px; }
+  section { padding: 12px; border-top: 8px solid #f3f3f3; }
+  .scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.5); }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 88%; z-index: 30; padding: 16px 12px; background: #f5f7fd; overflow: auto; }
+  .drawer h2 { font-size: 18px; margin-bottom: 4px; }
+  .drawer h3 { font-size: 15px; margin: 16px 0 8px; }
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #ddd; }
+  .line .name { flex-basis: 100%; }
+  .line .stepper { margin: 0 0 0 auto; }
+  .row { display: flex; justify-content: space-between; padding: 4px 0; }
+  .proceed { display: block; width: 100%; height: 48px; margin-top: 16px; background: #0c831f; color: #fff; border: 0; border-radius: 8px; font-size: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <button type="button" aria-label="Go back">&lsaquo;</button>
+  <div class="cart-button" role="button" tabindex="0">2 items &#8377;388</div>
+</header>
+
+<img class="hero" alt="Fast&amp;Up Reload Electrolyte Drink - Lemon Flavour">
+<h1>Fast&amp;Up Reload Electrolyte Drink - Lemon Flavour, 20 Effervescent Tablets</h1>
+<div class="price">
+  <span class="now">&#8377;194</span>
+  <span class="mrp">MRP &#8377;349</span>
+</div>
+<div class="stepper"><button type="button" aria-label="Remove one">&minus;</button><span>1</span><button type="button" aria-label="Add one">+</button></div>
+
+<section>
+  <h2>Product Details</h2>
+  <p>Five essential electrolytes in one effervescent tablet.</p>
+</section>
+
+<div class="scrim"></div>
+<aside class="drawer" role="dialog" aria-label="My Cart">
+  <h2>My Cart</h2>
+  <p>Delivery in 8 minutes</p>
+  <div class="line">
+    <span class="name">Fast&amp;Up Reload Electrolyte Drink - Lemon Flavour, 20 tablets</span>
+    <span>&#8377;194</span>
+    <div class="stepper"><button type="button" aria-label="Remove one">&minus;</button><span>1</span><button type="button" aria-label="Add one">+</button></div>
+  </div>
+  <div class="line">
+    <span class="name">Fast&amp;Up Reload Electrolyte Drink - Orange Flavour, 20 tablets</span>
+    <span>&#8377;194</span>
+    <div class="stepper"><button type="button" aria-label="Remove one">&minus;</button><span>1</span><button type="button" aria-label="Add one">+</button></div>
+  </div>
+  <h3>Bill details</h3>
+  <div class="row"><span>Items total</span><span>&#8377;388</span></div>
+  <div class="row"><span>Delivery charge</span><span>FREE</span></div>
+  <button type="button" class="proceed">Proceed</button>
+</aside>
+</body>
+</html>

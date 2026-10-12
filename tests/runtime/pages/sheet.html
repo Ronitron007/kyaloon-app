@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose a delivery slot</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  /* The shop locks the page while the sheet is open. Only the sheet scrolls. */
+  body { overflow: hidden; font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  h1 { font-size: 18px; padding: 12px; }
+  .product { padding: 10px 12px; border-bottom: 1px solid #eee; }
+  .scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.5); }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 60%; z-index: 30; padding: 12px; background: #fff; border-radius: 12px 12px 0 0; overflow-y: auto; }
+  .sheet h2 { font-size: 16px; padding-bottom: 8px; }
+  .slot { padding: 10px 0; border-bottom: 1px solid #eee; }
+</style>
+</head>
+<body>
+<h1>Example Store</h1>
+<main id="page"></main>
+
+<div class="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="Choose a delivery slot">
+  <h2>Choose a delivery slot</h2>
+  <div id="slots"></div>
+</div>
+<script>
+  const page = document.getElementById('page')
+  const slots = document.getElementById('slots')
+  for (let index = 1; index <= 80; index += 1) {
+    const product = document.createElement('p')
+    product.className = 'product'
+    product.textContent = `Product ${index}`
+    page.append(product)
+    const slot = document.createElement('p')
+    slot.className = 'slot'
+    slot.textContent = `Slot ${index}: ${6 + (index % 12)}:00 to ${7 + (index % 12)}:00`
+    slots.append(slot)
+  }
+</script>
+</body>
+</html>

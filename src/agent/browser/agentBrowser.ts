@@ -108,6 +108,12 @@ function withBackstop<T>(reply: Promise<T>, backstopMs: number): Promise<T> {
 
 /** Reads one native envelope. Anything that is not a valid envelope is `invalid_reply`. */
 export function unwrap<R extends SchemaName>(schema: R, text: string): ContractType<R> {
+  const parsed = parseContract(schema, readEnvelope(text))
+  if (!parsed.ok) throw new AgentBrowserError('invalid_reply')
+  return parsed.value
+}
+
+export function readEnvelope(text: string): unknown {
   let envelope: unknown
   try {
     envelope = JSON.parse(text)
@@ -121,7 +127,5 @@ export function unwrap<R extends SchemaName>(schema: R, text: string): ContractT
     throw new AgentBrowserError(code ?? 'invalid_reply')
   }
   if (envelope.ok !== true || !('value' in envelope)) throw new AgentBrowserError('invalid_reply')
-  const parsed = parseContract(schema, envelope.value)
-  if (!parsed.ok) throw new AgentBrowserError('invalid_reply')
-  return parsed.value
+  return envelope.value
 }
