@@ -6,7 +6,7 @@ import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
 import { readFrames } from './frames'
 import { identityOf, isControl, isFormNode, mapNode, subtreeText, textItem, type Mapped, type Region } from './items'
-import { anchorReader, coverage, hitAt, isLayerCandidate, layerKind, locate, reaches, textRuns, textsBox, view, viewport, type Box, type Viewport } from './layout'
+import { anchorReader, coverage, flatText, hitAt, isLayerCandidate, layerKind, locate, reaches, textRuns, textsBox, view, viewport, type Box, type Viewport } from './layout'
 import { readSignals } from './signals'
 import { readStage, rememberPaymentHosts } from './stage'
 
@@ -158,7 +158,7 @@ function findLayers(tree: AriaTree, vp: Viewport): Layer[] {
   return roots.map((root) => {
     const face = candidates.find((candidate) => (candidate === root || contains(root, candidate)) && !candidates.some((other) => contains(candidate, other))) ?? root
     const parts: LayerParts = {
-      kind: layerKind(face.box, vp, root.element.textContent ?? ''),
+      kind: layerKind(face.box, vp, flatText(root.element)),
       label: pageString(layerLabel(face.node), LABEL_UNITS),
       covers: coverage(face.box, vp),
       items: [],
