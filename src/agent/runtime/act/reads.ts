@@ -2,7 +2,7 @@ import type { NativeAction, ReadKind } from '../../agent-contracts'
 import type { ActRead } from '../bridge'
 import { controlValue, fieldClassOf, maskValue } from '../reader/fields'
 import { identityOf } from '../reader/items'
-import { scroller } from '../reader/layout'
+import { flatChildren, scroller } from '../reader/layout'
 import { refs } from '../refs'
 import { cutUnits, isIconGlyph, LABEL_UNITS, normalizeWhiteSpace, pageString, sanitizePageText, wrapUnits } from '../text'
 import { elementSafeTagName, isElementVisible } from '../vendor/playwright/injected/domUtils'
@@ -107,7 +107,7 @@ export function textBlocks(root: Element, skip: (element: Element) => boolean = 
       flush()
       owner = node
     }
-    for (const child of childrenOf(node)) visit(child, style.visibility === 'visible')
+    for (const child of flatChildren(node)) visit(child, style.visibility === 'visible')
     if (block) {
       flush()
       owner = outer
@@ -223,13 +223,4 @@ function clean(raw: string): string {
 
 function isHeading(element: Element): boolean {
   return /^H[1-6]$/.test(elementSafeTagName(element)) || element.getAttribute('role') === 'heading'
-}
-
-function childrenOf(element: Element): Iterable<Node> {
-  if (element.shadowRoot) return element.shadowRoot.childNodes
-  if (element instanceof HTMLSlotElement) {
-    const assigned = element.assignedNodes({ flatten: true })
-    return assigned.length > 0 ? assigned : element.childNodes
-  }
-  return element.childNodes
 }
