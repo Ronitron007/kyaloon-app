@@ -4,6 +4,7 @@ import type { AgentBrowserNative } from '../../src/agent/browser/agentBrowser'
 
 export interface AgentBrowserNativeModule extends AgentBrowserNative {
   resume(): Promise<string>
+  timeSignals(json: string): Promise<string>
   addListener(event: 'onModeChange', listener: (event: { mode: string }) => void): { remove(): void }
   addListener(event: 'onProcessTerminated', listener: (event: { reloaded: boolean }) => void): { remove(): void }
 }

@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "prepare": "husky",
     "lint:comments:ts": "node scripts/comment-lint/cli.mts ts",
-    "lint:comments:swift": "node scripts/comment-lint/cli.mts swift"
+    "lint:comments:swift": "node scripts/comment-lint/cli.mts swift",
+    "build:runtime": "node scripts/build-agent-runtime.mjs",
+    "test:runtime": "npm run build:runtime && playwright test"
   },
   "dependencies": {
     "@gorhom/bottom-sheet": "^5.2.14",
@@ -58,8 +60,10 @@
     "node": ">=22.18"
   },
   "devDependencies": {
+    "@playwright/test": "1.64.0",
     "@repomix/tree-sitter-wasms": "0.1.17",
     "@types/react": "~19.3.0",
+    "esbuild": "0.28.2",
     "husky": "9.1.7",
     "typescript": "~6.0.3",
     "vitest": "^5.0.2",

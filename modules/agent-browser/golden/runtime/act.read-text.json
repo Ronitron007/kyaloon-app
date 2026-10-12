@@ -1,0 +1,26 @@
+{
+  "status": "ok",
+  "read": {
+    "kind": "text",
+    "lines": [
+      "Product Details",
+      "Key Features",
+      "Replaces the sodium, potassium, magnesium and chloride that you lose in sweat",
+      "Vitamin C for immunity support",
+      "Low sugar: ‹1 g per tablet",
+      "Dissolve 1 tablet in 250 ml of water",
+      "Unit",
+      "20 tablets",
+      "Shelf Life",
+      "24 months",
+      "Country Of Origin",
+      "India"
+    ],
+    "truncated": 0
+  },
+  "before": {
+    "href": "https://blinkit.com/prn/fastup-reload-electrolyte-drink-lemon-flavour-20-effervescent-tablets/prid/391455",
+    "cart_count": 0,
+    "stage": "product"
+  }
+}

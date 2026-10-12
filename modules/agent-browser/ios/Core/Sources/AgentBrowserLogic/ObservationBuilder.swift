@@ -16,31 +16,28 @@ public struct PageFacts: Equatable {
   }
 }
 
+struct PageLine {
+  let text: String
+  let url: String
+  let stage: String
+  let tab: TabInfo
+
+  init(_ facts: PageFacts, stage: String) {
+    let location = ObservationBuilder.snapshotLocation(facts.url)
+    let host = location?.host ?? "invalid.local"
+    let path = location?.path ?? "/unavailable"
+    self.stage = location == nil ? "unknown" : stage
+    url = "https://\(host)\(path)"
+    tab = TabInfo(index: facts.tabIndex, count: facts.tabCount)
+    text = "[page] host=\(PageString.quote(host)) path=\(PageString.quote(path)) stage=\(self.stage) tab=\(facts.tabIndex) tabs=\(facts.tabCount) title=\(PageString.render(facts.title))"
+  }
+}
+
 public enum ObservationBuilder {
   public static let unavailableURL = "https://invalid.local/unavailable"
 
   public static func snapshot(_ facts: PageFacts) -> PageSnapshot {
-    let location = snapshotLocation(facts.url) ?? (host: "invalid.local", path: "/unavailable")
-    let url = "https://\(location.host)\(location.path)"
-    let reason = facts.terminated ? "process_terminated" : "loading"
-    let lines = [
-      "<<PAGE>>",
-      "[page] host=\(PageString.quote(location.host)) path=\(PageString.quote(location.path)) stage=unknown tab=\(facts.tabIndex) tabs=\(facts.tabCount) title=\(PageString.render(facts.title))",
-      "[content] unavailable reason=\(reason)",
-      "[signals]",
-      "<</PAGE>>",
-    ]
-    var meta = ObservationMeta()
-    meta.fallback = reason
-    return PageSnapshot(
-      observation: lines.joined(separator: "\n"),
-      stage: "unknown",
-      url: url,
-      tab: TabInfo(index: facts.tabIndex, count: facts.tabCount),
-      signals: Signals(),
-      observationMeta: meta,
-      withheld: nil
-    )
+    ObservationComposer.compose(facts: facts, parts: ObserveParts(stage: "unknown", content: .unavailable(facts.terminated ? "process_terminated" : "loading")), reads: [])
   }
 
   public static func withheld(_ facts: PageFacts) -> PageSnapshot {

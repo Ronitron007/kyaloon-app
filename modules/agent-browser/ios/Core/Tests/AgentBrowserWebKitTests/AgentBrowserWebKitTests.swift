@@ -5,49 +5,10 @@ import AgentBrowserLogic
 @testable import AgentBrowserWebKit
 
 final class AgentBrowserWebKitTests: XCTestCase {
-  private func background<T>(_ body: @escaping () -> T) -> T {
-    let done = expectation(description: "background call")
-    var value: T?
-    DispatchQueue.global(qos: .userInitiated).async {
-      value = body()
-      done.fulfill()
-    }
-    wait(for: [done], timeout: 20)
-    return value!
-  }
-
-  private func loadHTML(_ driver: WebKitPageDriver, _ html: String, base: String) {
-    let loaded = expectation(description: "html loaded")
-    let webView = driver.activeWebView
-    webView.loadSimulatedRequest(URLRequest(url: URL(string: base)!), responseHTML: html)
-    let started = Date()
-    func poll() {
-      if !webView.isLoading, webView.url?.absoluteString == base { loaded.fulfill(); return }
-      if Date().timeIntervalSince(started) > 10 { return }
-      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { poll() }
-    }
-    poll()
-    wait(for: [loaded], timeout: 15)
-  }
-
-  private func pushState(_ driver: WebKitPageDriver, _ path: String) {
-    let moved = expectation(description: "pushState \(path)")
-    let webView = driver.activeWebView
-    webView.evaluateJavaScript("history.pushState({}, '', '\(path)'); location.pathname") { _, _ in }
-    let started = Date()
-    func poll() {
-      if webView.url?.path == path { moved.fulfill(); return }
-      if Date().timeIntervalSince(started) > 5 { return }
-      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { poll() }
-    }
-    poll()
-    wait(for: [moved], timeout: 8)
-  }
-
   func testPageFactsComeFromTheActiveTab() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    loadHTML(driver, "<title>Whey | Blinkit</title><p>hi</p>", base: "https://blinkit.com/prn/whey")
-    let facts = background { driver.currentPage() }
+    loadHTMLWithHistory(driver, "<title>Whey | Blinkit</title><p>hi</p>", base: "https://blinkit.com/prn/whey")
+    let facts = offMainThread { driver.currentPage() }
     XCTAssertEqual(facts.url?.host, "blinkit.com")
     XCTAssertEqual(facts.title, "Whey | Blinkit")
     XCTAssertEqual(facts.tabIndex, 0)
@@ -56,17 +17,17 @@ final class AgentBrowserWebKitTests: XCTestCase {
 
   func testGoBackWithNoHistoryIsNoHistory() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    XCTAssertNil(background { driver.backURL() })
-    XCTAssertEqual(background { driver.goBack(deadlineMs: 2_000) }, .noHistory)
+    XCTAssertNil(offMainThread { driver.backURL() })
+    XCTAssertEqual(offMainThread { driver.goBack(deadlineMs: 2_000) }, .noHistory)
   }
 
   func testGoBackAfterTwoPagesFinishes() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    loadHTML(driver, "<title>one</title>", base: "https://blinkit.com/one")
-    loadHTML(driver, "<title>two</title>", base: "https://blinkit.com/two")
-    XCTAssertEqual(background { driver.backURL() }?.path, "/one")
-    XCTAssertEqual(background { driver.goBack(deadlineMs: 10_000) }, .finished)
-    XCTAssertEqual(background { driver.currentPage() }.title, "one")
+    loadHTMLWithHistory(driver, "<title>one</title>", base: "https://blinkit.com/one")
+    loadHTMLWithHistory(driver, "<title>two</title>", base: "https://blinkit.com/two")
+    XCTAssertEqual(offMainThread { driver.backURL() }?.path, "/one")
+    XCTAssertEqual(offMainThread { driver.goBack(deadlineMs: 10_000) }, .finished)
+    XCTAssertEqual(offMainThread { driver.currentPage() }.title, "one")
   }
 
   func testACallOnTheMainThreadFailsAtOnce() {
@@ -79,15 +40,15 @@ final class AgentBrowserWebKitTests: XCTestCase {
   func testALoadThatCannotFinishReturnsByTheDeadline() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     let started = Date()
-    let outcome = background { driver.load(URL(string: "https://10.255.255.1/")!, deadlineMs: 1_500) }
+    let outcome = offMainThread { driver.load(URL(string: "https://10.255.255.1/")!, deadlineMs: 1_500) }
     XCTAssertTrue([LoadOutcome.timedOut, .failed].contains(outcome))
     XCTAssertLessThan(Date().timeIntervalSince(started), 5)
   }
 
   func testSwitchToAMissingTabIsRefused() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    XCTAssertFalse(background { driver.switchTab(to: 1) })
-    XCTAssertTrue(background { driver.switchTab(to: 0) })
+    XCTAssertFalse(offMainThread { driver.switchTab(to: 1) })
+    XCTAssertTrue(offMainThread { driver.switchTab(to: 0) })
   }
 
   func testTheFirstTouchSwitchesToUserModeAndNeverBlocks() {
@@ -124,13 +85,13 @@ final class AgentBrowserWebKitTests: XCTestCase {
 
   func testTheBridgeAnswersThroughTheRealDriver() {
     let controller = AgentBrowserController.controller(for: UUID())
-    let reply = background { controller.bridge.getMode() }
+    let reply = offMainThread { controller.bridge.getMode() }
     XCTAssertEqual(reply, #"{"ok":true,"value":"agent"}"#)
   }
 
   func testATerminatedProductPageIsReloaded() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    loadHTML(driver, "<title>Whey</title>", base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, "<title>Whey</title>", base: "https://shop.example/p/whey")
     var reloaded: Bool?
     driver.onProcessTerminated = { reloaded = $0 }
     driver.webViewWebContentProcessDidTerminate(driver.activeWebView)
@@ -139,12 +100,12 @@ final class AgentBrowserWebKitTests: XCTestCase {
 
   func testATerminatedCheckoutPageIsNotReloaded() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    loadHTML(driver, "<title>Checkout</title>", base: "https://shop.example/checkout")
+    loadHTMLWithHistory(driver, "<title>Checkout</title>", base: "https://shop.example/checkout")
     var reloaded: Bool?
     driver.onProcessTerminated = { reloaded = $0 }
     driver.webViewWebContentProcessDidTerminate(driver.activeWebView)
     XCTAssertEqual(reloaded, false)
-    XCTAssertTrue(background { driver.currentPage() }.terminated)
+    XCTAssertTrue(offMainThread { driver.currentPage() }.terminated)
   }
 
   func testATerminationEndsAPendingNavigation() {
@@ -158,14 +119,14 @@ final class AgentBrowserWebKitTests: XCTestCase {
     }
     DispatchQueue.main.async { terminateWhenPending() }
     let started = Date()
-    let outcome = background { driver.load(URL(string: "https://10.255.255.1/")!, deadlineMs: 8_000) }
+    let outcome = offMainThread { driver.load(URL(string: "https://10.255.255.1/")!, deadlineMs: 8_000) }
     XCTAssertEqual(outcome, .processTerminated)
     XCTAssertLessThan(Date().timeIntervalSince(started), 5)
   }
 
   func testATerminatedTabThatMovedToCheckoutIsNotReloaded() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    loadHTML(driver, "<title>Whey</title>", base: "https://shop.example/p/whey")
+    loadHTMLWithHistory(driver, "<title>Whey</title>", base: "https://shop.example/p/whey")
     pushState(driver, "/checkout")
     var reloaded: Bool?
     driver.onProcessTerminated = { reloaded = $0 }
@@ -175,12 +136,12 @@ final class AgentBrowserWebKitTests: XCTestCase {
 
   func testGoBackToAPushStateEntryFinishes() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    loadHTML(driver, "<title>one</title>", base: "https://blinkit.com/one")
+    loadHTMLWithHistory(driver, "<title>one</title>", base: "https://blinkit.com/one")
     pushState(driver, "/two")
-    XCTAssertEqual(background { driver.backURL() }?.path, "/one")
+    XCTAssertEqual(offMainThread { driver.backURL() }?.path, "/one")
     let started = Date()
-    XCTAssertEqual(background { driver.goBack(deadlineMs: 5_000) }, .finished)
+    XCTAssertEqual(offMainThread { driver.goBack(deadlineMs: 5_000) }, .finished)
     XCTAssertLessThan(Date().timeIntervalSince(started), 2.5)
-    XCTAssertEqual(background { driver.currentPage() }.url?.path, "/one")
+    XCTAssertEqual(offMainThread { driver.currentPage() }.url?.path, "/one")
   }
 }

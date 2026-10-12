@@ -51,7 +51,7 @@ public enum GateDecision: Equatable {
 
 public enum PolicyGate {
   public static func checkNavigate(targetId: String?, url: String?, scope: TaskScope) -> GateDecision {
-    guard let targetId, let url, let parsed = URL(string: url) else {
+    guard let url, let parsed = URL(string: url) else {
       return .block(status: .notRun, reason: "invalid_action", detail: "navigate_fields")
     }
     guard parsed.scheme?.lowercased() == "https" else {
@@ -60,7 +60,7 @@ public enum PolicyGate {
     guard let host = parsed.host, scope.allows(host: host) else {
       return .block(status: .scopeBlocked, reason: "host_outside_scope", detail: "host")
     }
-    guard scope.targets.contains(where: { $0.targetId == targetId && $0.url == url }) else {
+    if let targetId, !scope.targets.contains(where: { $0.targetId == targetId && $0.url == url }) {
       return .block(status: .notRun, reason: "target_unknown", detail: "target_url_pair")
     }
     if SitePolicy.isCheckoutRoute(parsed) {

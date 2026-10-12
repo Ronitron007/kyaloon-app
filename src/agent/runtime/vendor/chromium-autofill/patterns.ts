@@ -1,0 +1,20 @@
+/*! Copyright 2025 The Chromium Authors. Use of this source code is governed by a BSD-style license that can be found in the LICENSE file. Modified by Kyaloon. */
+export const CHROMIUM_AUTOFILL_PATTERNS = {
+  ONE_TIME_CODE: ['otp|verification.code|2fa|six.digit'],
+  CREDIT_CARD_NUMBER: ['(?:card|cc|acct).?(?:number|#|no|num|field(?!s)|pan)|0000 ?0000 ?0000 ?0000|1234 ?1234 ?1234 ?1234|^xxxx ?xxxx ?xxxx ?xxxx$'],
+  CREDIT_CARD_VERIFICATION_CODE: ['verification|card.?identification|security.?code|card.?code|security.?value|security.?number|card.?pin|c-v-v|(?:cvn|cvv|cvc|csc|cvd|ccv)|\\bcid\\b|cccid'],
+  ZIP_CODE: ['(?<!\\.)zip|postal|post.*code|pcode|pin.?code', 'पिन.?कोड'],
+  PHONE: ['phone|mobile|contact.?number', 'मोबाइल'],
+  EMAIL_ADDRESS: ['e.?mail', 'ईमेल|इलॅक्ट्रॉनिक.?मेल'],
+  ADDRESS_LINE_1: ['^address$|address[_-]?line(one)?|address1|addr1|street|(?:shipping|billing)address$|house.?name', '(^\\W*address)|(address\\W*$)|(?:shipping|billing|mailing|pick.?up|drop.?off|delivery|sender|postal|recipient|home|work|office|school|business|mail)[\\s\\-]+address|address\\s+(of|for|to|from)|street.*(house|building|apartment|floor)|(house|building|apartment|floor).*street'],
+  IN_STREET_LOCATION: ['house.?no|building|flat|apartment'],
+  IN_DEPENDENT_LOCALITY: ['area|locality|street|colony|sector|town|village'],
+  LANDMARK: ['landmark'],
+  CITY: ['(?<!(?:pa|ri|li|di|ni|lo))city|town|suburb', 'शहर|ग्राम|गाँव'],
+  STATE: ['(?<!(united|hist|history).?)state|region|province|county|principality', 'राज्य'],
+  FULL_NAME: ['^name|full.?name|your.?name|customer.?name|bill.?name|ship.?name|name.*first.*last|firstandlastname|contact.?(name|person)|receiver'],
+  FIRST_NAME: ['first.*name|initials|fname|first$|given.*name', 'नाम'],
+  LAST_NAME: ['last.*name|lname|surname|last$|secondname|family.*name', 'उपनाम'],
+  MERCHANT_PROMO_CODE: ['(promo(tion|tional)?|gift|discount|coupon)[-_. ]*code'],
+  SEARCH_TERM: ['^q$|search|query|qry'],
+} as const

@@ -26,6 +26,23 @@ func policyChecks(_ c: Checker) {
           PolicyGate.checkNavigate(targetId: "t1", url: nil, scope: scope),
           .block(status: .notRun, reason: "invalid_action", detail: "navigate_fields"))
 
+  c.equal("gate: a URL with no target_id is allowed when it is https and in scope",
+          PolicyGate.checkNavigate(targetId: nil, url: "https://blinkit.com/s/?q=whey", scope: scope), .allow)
+  c.equal("gate: a URL with no target_id is allowed for a subdomain of a scope host",
+          PolicyGate.checkNavigate(targetId: nil, url: "https://www.blinkit.com/", scope: scope), .allow)
+  c.equal("gate: a URL with no target_id outside the scope is blocked",
+          PolicyGate.checkNavigate(targetId: nil, url: "https://zeptonow.com/", scope: scope),
+          .block(status: .scopeBlocked, reason: "host_outside_scope", detail: "host"))
+  c.equal("gate: a URL with no target_id and http is an external scheme",
+          PolicyGate.checkNavigate(targetId: nil, url: "http://blinkit.com/", scope: scope),
+          .block(status: .scopeBlocked, reason: "external_scheme", detail: "scheme"))
+  c.equal("gate: a checkout URL with no target_id is commit_blocked",
+          PolicyGate.checkNavigate(targetId: nil, url: "https://blinkit.com/checkout", scope: scope),
+          .block(status: .commitBlocked, reason: "cart_cta", detail: "checkout_route"))
+  c.equal("gate: no target_id and no url is an invalid action",
+          PolicyGate.checkNavigate(targetId: nil, url: nil, scope: scope),
+          .block(status: .notRun, reason: "invalid_action", detail: "navigate_fields"))
+
   for path in ["/checkout", "/Checkout/step", "/payment", "/payments/upi", "/pay"] {
     c.check("site policy: \(path) is a checkout route", SitePolicy.isCheckoutRoute(URL(string: "https://x.example\(path)")!))
   }

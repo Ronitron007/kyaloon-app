@@ -15,7 +15,7 @@ func mirrorFixtureChecks(_ c: Checker) {
     "NativeTaskContext": { json in _ = try ContractCoding.decode(NativeTaskContext.self, from: json) },
     "LoadUrlRequest": { json in _ = try ContractCoding.decode(LoadUrlRequest.self, from: json) },
     "ObserveRequest": { json in _ = try ContractCoding.decode(ObserveRequest.self, from: json) },
-    "StepRequest": { json in _ = try ContractCoding.decode(StepRequest.self, from: json) },
+    "StepRequest": { json in _ = try ContractCoding.decodeStep(json) },
     "CancelRequest": { json in _ = try ContractCoding.decode(CancelRequest.self, from: json) },
     "ClearTaskRequest": { json in _ = try ContractCoding.decode(ClearTaskRequest.self, from: json) },
     "NativeAction": { json in _ = try ContractCoding.decode(ActionPayload.self, from: json) },
@@ -45,7 +45,7 @@ func mirrorFixtureChecks(_ c: Checker) {
       }
     }
   }
-  c.check("mirror: every valid request fixture was found", decoded >= 23, "decoded \(decoded)")
+  c.check("mirror: every valid request fixture was found", decoded >= 67, "decoded \(decoded)")
   c.equal("mirror: a request with no task_id is invalid_call",
           rejection { try ContractCoding.decode(ClearTaskRequest.self, from: "{}") }, .invalidCall)
 }

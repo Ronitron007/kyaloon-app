@@ -16,6 +16,7 @@ public final class AgentBrowserController {
   public let mode = ModeState()
   public let driver: WebKitPageDriver
   public let bridge: BrowserBridge
+  private let sceneObserver = SceneObserver(activity: AppActivity())
   private let recognizer = TouchPauseRecognizer()
   private weak var container: UIView?
 
@@ -28,8 +29,22 @@ public final class AgentBrowserController {
 
   private init(dataStoreId: UUID) {
     self.dataStoreId = dataStoreId
-    driver = WebKitPageDriver(dataStoreId: dataStoreId)
-    let runner = StepRunner(driver: driver, runtime: UnavailableRuntime(), mode: mode, clock: SystemClock())
+    let driver = WebKitPageDriver(dataStoreId: dataStoreId)
+    let settings = RuntimeSettings.standard
+    self.driver = driver
+    let runner = StepRunner(
+      driver: driver,
+      runtime: WebKitRuntime(driver: driver),
+      mode: mode,
+      clock: SystemClock(),
+      settings: settings,
+      activity: sceneObserver.activity,
+      onHighlight: { rect in
+        DispatchQueue.main.async {
+          HighlightOverlay.show(rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), in: driver.activeWebView, durationMs: settings.highlightMs)
+        }
+      }
+    )
     bridge = BrowserBridge(runner: runner)
     recognizer.onTouch = { [weak self] in
       guard let self, self.mode.mode == .agent else { return }
@@ -46,6 +61,7 @@ public final class AgentBrowserController {
     if let old = self.container, old !== container { old.removeGestureRecognizer(recognizer) }
     self.container = container
     container.addGestureRecognizer(recognizer)
+    sceneObserver.watch(container)
     show(driver.activeWebView)
     AgentBrowserController.current = self
   }

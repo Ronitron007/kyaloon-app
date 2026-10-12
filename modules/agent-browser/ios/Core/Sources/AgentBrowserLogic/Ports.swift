@@ -37,11 +37,15 @@ public final class ModeState {
 
 public protocol MonotonicClock: AnyObject {
   func nowMs() -> Int
+  func pause(ms: Int)
 }
 
 public final class SystemClock: MonotonicClock {
   public init() {}
   public func nowMs() -> Int { Int(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
+  public func pause(ms: Int) {
+    let _: DeadlineOutcome<Void> = Deadline.wait(milliseconds: ms) { _ in }
+  }
 }
 
 public enum LoadOutcome: Equatable {
@@ -54,31 +58,31 @@ public enum LoadOutcome: Equatable {
 
 public protocol PageDriver: AnyObject {
   func currentPage() -> PageFacts
+  var documentCounter: Int { get }
   func load(_ url: URL, deadlineMs: Int) -> LoadOutcome
   func backURL() -> URL?
   func goBack(deadlineMs: Int) -> LoadOutcome
+  func forwardURL() -> URL?
+  func goForward(deadlineMs: Int) -> LoadOutcome
+  func reload(deadlineMs: Int) -> LoadOutcome
   func switchTab(to index: Int) -> Bool
+  func lastCommittedGetURL() -> URL?
+  func rebuildActiveTab(at url: URL) -> Bool
 }
 
-public struct RuntimeActResult: Equatable {
-  public var status: ActionStatus
-  public var reason: String?
-  public var detail: String?
-
-  public init(status: ActionStatus, reason: String? = nil, detail: String? = nil) {
-    self.status = status
-    self.reason = reason
-    self.detail = detail
-  }
+public enum RuntimeReply<Value> {
+  case value(Value)
+  case timedOut
+  case invalid
+  case notSent(detail: String)
 }
+
+extension RuntimeReply: Equatable where Value: Equatable {}
 
 public protocol PageRuntime: AnyObject {
-  func act(_ action: ActionPayload, index: Int, deadlineMs: Int) -> RuntimeActResult
-}
-
-public final class UnavailableRuntime: PageRuntime {
-  public init() {}
-  public func act(_ action: ActionPayload, index: Int, deadlineMs: Int) -> RuntimeActResult {
-    RuntimeActResult(status: .notRun, reason: "not_sent", detail: "runtime_unavailable")
-  }
+  func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts>
+  func act(_ call: ActCall, deadlineMs: Int) -> RuntimeReply<ActOutcome>
+  func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome>
+  func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome>
+  func signals(deadlineMs: Int) -> RuntimeReply<Signals>
 }
