@@ -20,11 +20,11 @@ These files come from Playwright (https://github.com/microsoft/playwright), tag 
 
 `yamlTypes.ts` is Kyaloon code. It is not a Playwright file.
 
-The imports of these files stay in this folder, with one exception. `injected/roleUtils.ts` imports `isSecretField` from `src/agent/runtime/reader/fields.ts` (see "Secret fields in accessible names" below).
+The imports of these files stay in this folder.
 
 ## Changes
 
-The changes are in types, import paths and comments only, except the node key change, the hidden name change, the click target change and the field value change in `injected/ariaSnapshot.ts`, the click target change in `injected/ariaSnapshotDistiller.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+The changes are in types, import paths and comments only, except the node key change, the hidden name change, the click target change and the field value change in `injected/ariaSnapshot.ts`, the click target change in `injected/ariaSnapshotDistiller.ts`, and the field value change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
 
 ### The node key
 
@@ -38,14 +38,21 @@ Playwright gives each element a ref string such as `e12` and stores it on the el
 
 Two behaviors change with this edit. The key of an element is new on each read, so nothing outside one read uses it. The `refPrefix` option no longer has an effect.
 
-### Secret fields in accessible names
+### Field values in accessible names
 
-The accessible name of an element can contain the value of a text field in it. An example is a `label` around four boxes of a one-time code: the name of the first box contains the digits of the other three boxes. The page runtime must never show the value of a secret field (contract `SECRET_FIELD_CLASSES`, and every `input[type=password]`). Thus `getTextAlternativeInternal` in `injected/roleUtils.ts` now gives an empty text for an embedded `input` or `textarea` when `isSecretField` in `src/agent/runtime/reader/fields.ts` returns true.
+The accessible name rule for an embedded control (step 2E) puts the value of a field that sits in a label, a button, a link, a heading or an `aria-labelledby` target into the name of that element. An example is a `label` around four boxes of a one-time code: the name of the first box contains the digits of the other three boxes. The page runtime must never show the value of a secret field (contract `SECRET_FIELD_CLASSES`, and every `input[type=password]`), and a field of another class can hold a number that the model must not read as a label. Thus `getTextAlternativeInternal` in `injected/roleUtils.ts` now gives an empty text for the value of every embedded field, whatever its class. The field keeps its own name, and the page reader shows its value through the field path, masked when it is a secret. Four places in the rule for an embedded control change:
+
+- the textbox branch returns an empty text for every textbox and searchbox (an `input`, a `textarea`, or an element with `contenteditable`), in place of the value or the text content;
+- the combobox branch returns an empty text for a `select` (in place of the text of the chosen option) and for an `input` (in place of the chosen option of its listbox, or its value);
+- the range branch (progressbar, scrollbar, slider, spinbutton, meter) returns an empty text for an `input`, such as `type="number"`, in place of its `value` attribute.
+
+A field made of other elements (an ARIA combobox on a `div`, a `div` with `aria-valuenow`) is unchanged.
 
 | Lines in Playwright | Playwright | Here |
 |---|---|---|
-| 21 (new line after it) | – | `import { isSecretField } from '../../../reader/fields';` |
-| 748 (4 new lines after it) | – | `if ((tagName === 'INPUT' \|\| tagName === 'TEXTAREA') && isSecretField(element)) {`, then `options.visitedElements.add(element);` and `return emptyCompositeString();` |
+| 750 to 754 | the textbox branch: the value of an `input` or a `textarea`, else `element.textContent` | `return emptyCompositeString();` |
+| 758 to 772 | `let selectedOptions`, the `select` branch, the listbox branch and the `input` value fallback | `if (tagName === 'SELECT' \|\| tagName === 'INPUT') return emptyCompositeString();`, then the listbox lookup with `const` |
+| 776 (2 new lines after it) | – | `if (tagName === 'INPUT') return emptyCompositeString();` |
 
 ### Field values in the tree
 
