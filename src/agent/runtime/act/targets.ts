@@ -2,6 +2,7 @@ import type { NativeAction } from '../../agent-contracts'
 import { findText } from '../blocks'
 import type { ActOutcome } from '../bridge'
 import { identityOf } from '../reader/items'
+import { elementAt } from '../reader/layout'
 import { refs } from '../refs'
 import { normalizeWhiteSpace } from '../text'
 import { isElementVisible, isInsideScope, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
@@ -104,16 +105,6 @@ function centerOf(element: Element): Point {
 
 function inViewport(point: Point): boolean {
   return point.x >= 0 && point.y >= 0 && point.x < window.innerWidth && point.y < window.innerHeight
-}
-
-function elementAt(point: Point): Element | undefined {
-  let element = document.elementFromPoint(point.x, point.y) ?? undefined
-  while (element?.shadowRoot) {
-    const inner = element.shadowRoot.elementFromPoint(point.x, point.y)
-    if (inner === null || inner === element) break
-    element = inner
-  }
-  return element
 }
 
 async function isStable(element: Element): Promise<boolean> {

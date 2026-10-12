@@ -44,7 +44,7 @@ function read(body: HTMLElement, paymentHosts: string[], registry: RefRegistry):
 
   const uncovered = (part: Box): boolean => {
     const hit = hitAt(part)
-    return hit !== null && !layers.some((layer) => isInsideScope(layer.element, hit))
+    return hit !== undefined && !layers.some((layer) => isInsideScope(layer.element, hit))
   }
 
   const toItem = (mapped: Mapped, layer: Layer | undefined): ObservationItem | undefined => {
