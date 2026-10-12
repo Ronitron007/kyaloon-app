@@ -135,6 +135,22 @@ describe('comment-lint CLI, staged files', () => {
     expect(run(cwd, 'ts').status).toBe(0)
   })
 
+  it('skips third-party code with license headers and the generated runtime source', () => {
+    const cwd = makeRepo()
+    stage(cwd, {
+      'src/agent/runtime/vendor/playwright/injected/domUtils.ts': '/*! Copyright (c) Microsoft Corporation. */\nexport const a = 1\n',
+      'tests/runtime/pages/vendor/react18/react.production.min.js': '/** @license React */\nvar a=1\n',
+      'modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/RuntimeSource.generated.swift':
+        '// made by scripts/build-agent-runtime.mjs\npublic enum RuntimeSource {}\n',
+      'src/agent/runtime/reader/layout.ts': '// not third-party\n',
+    })
+    const ts = run(cwd, 'ts')
+    expect(ts.status).toBe(1)
+    expect(ts.stderr).toContain('src/agent/runtime/reader/layout.ts:1')
+    expect(ts.stderr).not.toContain('vendor')
+    expect(run(cwd, 'swift').status).toBe(0)
+  })
+
   it('allows the TypeScript reference directive and the Swift tools version line', () => {
     const cwd = makeRepo()
     stage(cwd, {

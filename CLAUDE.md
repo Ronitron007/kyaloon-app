@@ -50,7 +50,7 @@
 - The pre-commit hook (`.husky/pre-commit`) runs the two comment linters in `scripts/comment-lint`. A staged file with a comment stops the commit.
 - Never skip the hook with `git commit --no-verify`.
 - If the hook stops a commit, run the `--fix` command that it shows. Then stage the files again.
-- The linters skip `src/agent/contracts/` (the mirror) and `src/uniwind-types.d.ts` (Metro makes it again). They allow `/// <reference ... />` and `// swift-tools-version:`, because tools read these lines.
+- The linters skip `src/agent/contracts/` (the mirror) and `src/uniwind-types.d.ts` (Metro makes it again). They also skip third-party code, because its license header must stay: `src/agent/runtime/vendor/` (Playwright, Apache-2.0) and `tests/runtime/pages/vendor/` (React, MIT). They skip `RuntimeSource.generated.swift`, because the build script makes it again. They allow `/// <reference ... />` and `// swift-tools-version:`, because tools read these lines.
 - `npm install` runs `husky` (the `prepare` script), which installs the hook. Each new worktree needs `npm install` before the hook runs.
 - The removed comments are in `docs/comment-archive/2026-10-06-removed-comments.md`.
 

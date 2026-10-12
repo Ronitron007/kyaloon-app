@@ -7,7 +7,13 @@ const extensions: Record<Language, string[]> = {
   swift: ['.swift'],
 }
 
-const excludedPaths = ['src/agent/contracts/', 'src/uniwind-types.d.ts']
+const excludedPaths = [
+  'src/agent/contracts/',
+  'src/uniwind-types.d.ts',
+  'src/agent/runtime/vendor/',
+  'tests/runtime/pages/vendor/',
+  'modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/RuntimeSource.generated.swift',
+]
 
 const allowedComments: Record<Language, RegExp[]> = {
   ts: [/^\/\/\/\s*<reference\s/],
