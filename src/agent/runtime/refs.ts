@@ -1,27 +1,45 @@
-class RefRegistry {
+export const DOCUMENT_REF_SPAN = 100_000
+
+export class RefRegistry<T extends object = Element> {
   private base = 0
-  private count = 0
-  private settled: number | undefined
-  private freshAbove: number | undefined
-  private readonly refs = new WeakMap<Element, number>()
-  private readonly elements = new Map<number, WeakRef<Element>>()
+  private used = 0
+  private observes = 0
+  private finished = 0
+  private readonly refs = new WeakMap<T, number>()
+  private readonly elements = new Map<number, WeakRef<T>>()
   private readonly identities = new Map<number, string>()
+  private readonly firstNoticed = new WeakMap<T, number>()
+
+  constructor(private readonly reserved = 0) {}
 
   setBase(base: number): void {
-    if (this.count === 0) this.base = base
+    if (this.used === 0) this.base = base
   }
 
-  refFor(el: Element): number {
+  nextRef(): number | undefined {
+    const offset = this.reserved + this.used + 1
+    return offset < DOCUMENT_REF_SPAN ? this.base + offset : undefined
+  }
+
+  refFor(el: T): number | undefined {
     const known = this.refs.get(el)
     if (known !== undefined) return known
-    const ref = this.base + ++this.count
+    const ref = this.nextRef()
+    if (ref === undefined) return undefined
+    this.notice(el)
+    this.used += 1
     this.refs.set(el, ref)
     this.elements.set(ref, new WeakRef(el))
     return ref
   }
 
-  element(ref: number): Element | undefined {
+  element(ref: number): T | undefined {
     return this.elements.get(ref)?.deref()
+  }
+
+  /** True when this document gave the ref, even when its element is gone. */
+  knows(ref: number): boolean {
+    return this.elements.has(ref)
   }
 
   see(ref: number, identity: string): void {
@@ -32,20 +50,24 @@ class RefRegistry {
     return this.identities.get(ref)
   }
 
-  knownRef(el: Element): number | undefined {
+  knownRef(el: T): number | undefined {
     return this.refs.get(el)
   }
 
+  notice(el: T): void {
+    if (!this.firstNoticed.has(el)) this.firstNoticed.set(el, this.finished)
+  }
+
   beginObserve(): void {
-    this.freshAbove = this.settled
+    this.observes += 1
   }
 
   endObserve(): void {
-    this.settled = this.count
+    this.finished = this.observes
   }
 
-  isFresh(ref: number): boolean {
-    return this.freshAbove !== undefined && ref - this.base > this.freshAbove
+  isFresh(el: T): boolean {
+    return this.observes > 1 && this.firstNoticed.get(el) === this.finished
   }
 }
 

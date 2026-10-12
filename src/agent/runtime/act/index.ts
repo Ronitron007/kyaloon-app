@@ -8,7 +8,7 @@ import { prepareKey } from './keys'
 import { click, hover } from './pointer'
 import { extract, pageInfo, prepareFind, prepareGetText, readable } from './reads'
 import { prepareCollect, prepareScroll, prepareScrollToText } from './scroll'
-import { actionable, bringIntoView, resolveTarget, targetOf, type Done, type Prepared, type Ready } from './targets'
+import { actionable, resolveTarget, type Done, type Prepared, type Ready } from './targets'
 import { prepareInput, prepareSelect } from './typing'
 import { prepareWait } from './wait'
 
@@ -43,13 +43,13 @@ export async function act(call: ActCall): Promise<ActOutcome> {
   return { ...(await prepared.run()), before }
 }
 
+/** The rect of the target where it is now. It never scrolls: Swift draws the box after an ok act, where act left the element. */
 export function locate(call: LocateCall): LocateOutcome {
   refs.setBase(call.ref_base)
   const resolved = resolveTarget(call.action)
   if ('status' in resolved) return { reason: resolved.reason }
   const { element } = resolved
   if (!isElementVisible(element)) return { reason: 'hidden' }
-  if (targetOf(call.action)?.kind !== 'point') bringIntoView(element)
   const rect = element.getBoundingClientRect()
   return { rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } }
 }

@@ -643,7 +643,7 @@ func runtimeStepChecks(_ c: Checker) {
     let runner = Fixture.runner(runtime: runtime, onHighlight: { highlights.append($0) })
     _ = try runner.step(Fixture.request([click]))
     c.equal("highlight: a click highlights the locate rect", highlights, [PageRect(x: 270, y: 471.5, width: 96, height: 36)])
-    c.equal("highlight: locate runs before act", Array(runtime.events.prefix(2)), ["locate", "act"])
+    c.equal("highlight: locate runs after an ok act, before the settle", Array(runtime.events.prefix(3)), ["act", "locate", "settle"])
     c.equal("highlight: the locate call carries the raw action and the ref base",
             [runtime.locateCalls.first?.rawAction, runtime.locateCalls.first.map { String($0.refBase) }], [Fixture.request([click]).rawActions[0], "300000"])
     _ = try runner.step(Fixture.request([scroll]))
@@ -657,6 +657,11 @@ func runtimeStepChecks(_ c: Checker) {
     runtime.locateReply = .value(.reason("hidden"))
     _ = try runner.step(Fixture.request([click]))
     c.equal("highlight: a locate reason draws nothing and the click still runs", [highlights.count, runtime.calls.count], [6, 9])
+    runtime.locateReply = .value(.rect(PageRect(x: 270, y: 471.5, width: 96, height: 36)))
+    runtime.outcome = .value(ActOutcome(status: .notRun, reason: "field_not_allowed"))
+    let locates = runtime.locateCalls.count
+    _ = try runner.step(Fixture.request([ActionPayload(type: "input_text", ref: 3)]))
+    c.equal("highlight: a refused input_text makes no locate call and draws no box", [runtime.locateCalls.count - locates, highlights.count], [0, 6])
     let silent = FakeRuntime()
     silent.outcome = .value(okClick)
     silent.locateReply = .value(.rect(PageRect(x: 1, y: 2, width: 3, height: 4)))

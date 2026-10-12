@@ -1,4 +1,5 @@
 import type { NativeAction } from '../../agent-contracts'
+import { findText } from '../blocks'
 import type { ActOutcome } from '../bridge'
 import { identityOf } from '../reader/items'
 import { elementAt } from '../reader/layout'
@@ -70,11 +71,7 @@ export function queryAll(selector: string): Element[] | undefined {
 export function hasText(element: Element, match: string): boolean {
   if (!isElementVisible(element)) return false
   const needle = normalizeWhiteSpace(match).toLowerCase()
-  return [visibleText(element), getElementAccessibleNameText(element, false)].some((text) => normalizeWhiteSpace(text).toLowerCase().includes(needle))
-}
-
-export function visibleText(element: Element): string {
-  return normalizeWhiteSpace(element instanceof HTMLElement ? element.innerText : (element.textContent ?? ''))
+  return findText(element, needle) !== undefined || normalizeWhiteSpace(getElementAccessibleNameText(element, false)).toLowerCase().includes(needle)
 }
 
 export async function actionable(element: Element, action: TargetFields): Promise<Ready | NotRun> {
