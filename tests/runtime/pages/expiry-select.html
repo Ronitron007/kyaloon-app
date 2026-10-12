@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card expiry</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; padding: 12px; }
+  label { display: block; margin: 8px 0; }
+  select, input { height: 36px; padding: 0 8px; }
+  .spacer { height: 2000px; }
+</style>
+</head>
+<body>
+<h1>Card expiry</h1>
+<label>Expiry
+  <select name="exp-month" autocomplete="cc-exp-month">
+    <option value="">Month</option>
+    <option value="01">01</option>
+    <option value="07" selected>07</option>
+    <option value="12">12</option>
+  </select>
+  <select name="exp-year" autocomplete="cc-exp-year">
+    <option value="">Year</option>
+    <option value="2028">2028</option>
+    <option value="2029" selected>2029</option>
+  </select>
+</label>
+<label>Valid thru <input id="exp-text" placeholder="MM/YY" value="07/29"></label>
+<label>Delivery slot
+  <select name="slot">
+    <option value="a">Morning</option>
+    <option value="b" selected>Evening</option>
+  </select>
+</label>
+<div class="spacer"></div>
+<label>Card expiry
+  <select id="exp-below-fold" autocomplete="cc-exp">
+    <option value="">MM/YY</option>
+    <option value="0729" selected>07/29</option>
+    <option value="0830">08/30</option>
+  </select>
+</label>
+</body>
+</html>

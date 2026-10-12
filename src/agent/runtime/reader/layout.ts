@@ -1,7 +1,10 @@
 import type { ElementPosition, LayerKind } from '../../agent-contracts'
-import { elementSafeTagName, isInsideScope, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
+import { normalizeWhiteSpace } from '../text'
+import { elementSafeTagName, isElementVisible, isInsideScope, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
+import { isElementHiddenForAria } from '../vendor/playwright/injected/roleUtils'
 
 export type Box = { x: number; y: number; width: number; height: number }
+export type TextRun = { text: string; nodes: Text[] }
 export type Viewport = { width: number; height: number }
 export type View = { screen: number; screens: number; width: number; height: number; scrolled: number }
 export type Location = { placement: 'inside'; part: Box } | { placement: 'above' | 'below' | 'aside' }
@@ -33,6 +36,51 @@ export function locate(box: Box, vp: Viewport): Location {
   if (box.y + box.height <= 0) return { placement: 'above' }
   if (box.y >= vp.height) return { placement: 'below' }
   return { placement: 'aside' }
+}
+
+export function textRuns(element: Element, cuts: ReadonlySet<Element>): TextRun[] {
+  let current: Text[] = []
+  const runs = [current]
+  const walk = (parent: Node, shown: boolean): void => {
+    for (let child = parent.firstChild; child !== null; child = child.nextSibling) {
+      if (child instanceof Text) {
+        if (shown) current.push(child)
+      } else if (child instanceof Element) {
+        if (cuts.has(child)) runs.push((current = []))
+        else walkElement(child)
+      }
+    }
+  }
+  const walkElement = (el: Element): void => {
+    const shown = !isElementHiddenForAria(el) || isElementVisible(el)
+    walk(el, shown)
+    if (el.shadowRoot !== null) walk(el.shadowRoot, shown)
+  }
+  walkElement(element)
+  return runs.map((nodes) => ({ text: normalizeWhiteSpace(nodes.map((node) => node.data).join('')), nodes })).filter((run) => run.text !== '')
+}
+
+let textRange: Range | undefined
+
+export function textsBox(nodes: readonly Text[]): Box | undefined {
+  return nodes.reduce<Box | undefined>((union, node) => join(union, textBox(node)), undefined)
+}
+
+function textBox(node: Text): Box | undefined {
+  const range = (textRange ??= document.createRange())
+  range.selectNodeContents(node)
+  const rect = range.getBoundingClientRect()
+  range.setStart(document, 0)
+  range.collapse(true)
+  return rect.width > 0 && rect.height > 0 ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : undefined
+}
+
+function join(a: Box | undefined, b: Box | undefined): Box | undefined {
+  if (a === undefined) return b
+  if (b === undefined) return a
+  const x = Math.min(a.x, b.x)
+  const y = Math.min(a.y, b.y)
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y }
 }
 
 export function coverage(box: Box, vp: Viewport): number {

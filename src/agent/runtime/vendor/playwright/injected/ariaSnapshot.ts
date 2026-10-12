@@ -22,7 +22,6 @@ import { normalizeWhiteSpace, truncateDataUrl } from '../isomorphic/stringUtils'
 import { distillAriaSnapshot, kClickTargetRoles } from './ariaSnapshotDistiller';
 import { computeBox, getElementComputedStyle, isElementVisible, parentElementOrShadowHost } from './domUtils';
 import * as roleUtils from './roleUtils';
-import { refs } from '../../../refs';
 
 export type AriaSnapshot = {
   root: aria.AriaNode;
@@ -30,6 +29,8 @@ export type AriaSnapshot = {
   refs: Map<Element, string>;
   iframeRefs: string[];
 };
+
+let lastRef = 0;
 
 export type AriaTreeOptions = {
   mode: 'ai' | 'default' | 'codegen' | 'autoexpect';
@@ -142,7 +143,9 @@ export function generateAriaTree(rootElement: Element, publicOptions: AriaTreeOp
       }
       ariaNode.children.push(childAriaNode);
     }
-    processElement(childAriaNode || ariaNode, element, ariaChildren, visible);
+    // Kyaloon: the tree does not enter an editing host. See "Field values in the tree" in the README.
+    if (!roleUtils.isEditingHost(element))
+      processElement(childAriaNode || ariaNode, element, ariaChildren, visible);
 
     // Now that the subtree is processed, every descendant that contributed to this node's
     // accessible name has its ref assigned, so we can resolve those refs as the name's origins.
@@ -234,7 +237,7 @@ function computeAriaRef(ariaNode: aria.AriaNode, options: InternalOptions) {
   if (options.refs === 'interactable' && (!ariaNode.box.visible || !ariaNode.receivesPointerEvents))
     return;
 
-  ariaNode.ref = String(refs.refFor(ariaNodeElement(ariaNode)));
+  ariaNode.ref = String(++lastRef);
 }
 
 function toAriaNode(element: Element, options: InternalOptions, nameSourceElements: Map<aria.AriaNode, Set<Element> | undefined>, hiddenForAria: boolean): aria.AriaNode | null {
@@ -302,10 +305,7 @@ function toAriaNode(element: Element, options: InternalOptions, nameSourceElemen
   if (roleUtils.kAriaSelectedRoles.includes(role))
     result.selected = roleUtils.getAriaSelected(element);
 
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-    if (element.type !== 'checkbox' && element.type !== 'radio' && element.type !== 'file')
-      result.children = [element.value];
-  }
+  // Kyaloon: no value child for an input or a text area. See "Field values in the tree" in the README.
 
   return result;
 }

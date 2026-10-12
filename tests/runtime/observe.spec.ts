@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { ObserveCall } from '../../src/agent/runtime/bridge'
-import { act, contentItems, elements, observe, open, REF_BASE, refNamed, type Item } from './support'
+import { ObserveCall, ObserveParts } from '../../src/agent/runtime/bridge'
+import { DOCUMENT_REF_SPAN } from '../../src/agent/runtime/refs'
+import { act, contentItems, elements, loadEntry, observe, open, REF_BASE, refNamed, type Item } from './support'
 
 function names(items: Item[]): string[] {
   return elements(items).map((item) => item.name)
@@ -178,6 +179,22 @@ test.describe('product.html', () => {
     expect(scrolled.offscreen?.above).toBeGreaterThan(0)
     expect(scrolled.offscreen?.landmarks_below).not.toContain('Product Details')
     expect(contentItems(scrolled).map(line)).toContain('text "Contains sodium, potassium and magnesium"')
+    expect(elements(contentItems(scrolled)).length).toBeGreaterThan(0)
+    expect(elements(contentItems(scrolled)).filter((item) => item.fresh)).toEqual([])
+  })
+
+  test('a registry near the end of its window shows new elements as text items and does not throw', async ({ page }) => {
+    await loadEntry(page, 'entries/near-full.ts')
+    await open(page, 'product.html')
+    const call = ObserveCall.parse({ ref_base: REF_BASE, payment_hosts: [] })
+    const parts = ObserveParts.parse(await page.evaluate((input) => globalThis.__kyNearFull?.observe(input), call))
+    const content = contentItems(parts)
+    expect(elements(content).map((item) => [item.name, item.ref])).toEqual([
+      ['Go back', REF_BASE + DOCUMENT_REF_SPAN - 2],
+      ['Search "milk"', REF_BASE + DOCUMENT_REF_SPAN - 1],
+    ])
+    expect(content).toContainEqual({ kind: 'text', text: 'Share' })
+    expect(content).toContainEqual({ kind: 'text', text: 'ADD' })
   })
 
   test('a label of 200 characters is cut to at most 120 units with …, and a < in a label becomes ‹', async ({ page }) => {
@@ -231,6 +248,65 @@ test.describe('product.html', () => {
     }, ObserveCall.parse({ ref_base: REF_BASE, payment_hosts: [] }))
     test.info().annotations.push({ type: 'observe_ms', description: ms.toFixed(1) })
     expect(ms).toBeLessThan(500)
+  })
+})
+
+test.describe('many.html', () => {
+  test('a page with 3,000 buttons and about 40 in view numbers only the elements it shows, in reply order with no gap', async ({ page }) => {
+    await open(page, 'many.html')
+    expect(await page.evaluate(() => document.querySelectorAll('button').length)).toBe(3000)
+    const shown = elements(contentItems(await observe(page))).map((item) => item.ref)
+    expect(shown.length).toBeGreaterThanOrEqual(30)
+    expect(shown.length).toBeLessThanOrEqual(50)
+    expect(shown).toEqual(shown.map((_, index) => REF_BASE + index + 1))
+
+    await page.evaluate(() => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = 'Added at the top'
+      document.body.prepend(button)
+    })
+    expect(refNamed(await observe(page), 'Added at the top')).toBe(REF_BASE + shown.length + 1)
+  })
+
+  test('101 views of 1,000 new buttons each never give a ref at or past the next base', async ({ page }) => {
+    await open(page, 'many.html')
+    const peaks = await page.evaluate((call) => {
+      const fill: unknown = Reflect.get(window, 'fillGrid')
+      if (typeof fill !== 'function') throw new Error('the page has no fillGrid')
+      const peaks: number[] = []
+      for (let view = 1; view <= 101; view += 1) {
+        fill(1000, `View ${view} item`)
+        const parts = globalThis.__ky.observe(call)
+        const refs = 'items' in parts.content ? parts.content.items.flatMap((item) => (item.kind === 'element' ? [item.ref] : [])) : []
+        peaks.push(Math.max(...refs))
+      }
+      return peaks
+    }, ObserveCall.parse({ ref_base: REF_BASE, payment_hosts: [] }))
+    expect(peaks).toHaveLength(101)
+    expect(peaks[0]).toBeGreaterThan(REF_BASE)
+    for (const peak of peaks) expect(peak).toBeLessThan(REF_BASE + DOCUMENT_REF_SPAN)
+  })
+})
+
+test.describe('long-text.html', () => {
+  test('text far below the fold in a long box counts as offscreen, not as content', async ({ page }) => {
+    await open(page, 'long-text.html')
+    const box = await page.evaluate(() => {
+      const rect = document.querySelector('.long')?.getBoundingClientRect()
+      return { top: rect?.top ?? Number.POSITIVE_INFINITY, bottom: rect?.bottom ?? 0, viewport: window.innerHeight }
+    })
+    expect(box.top).toBeLessThan(box.viewport)
+    expect(box.bottom).toBeGreaterThan(box.viewport + 2000)
+
+    const top = await observe(page)
+    expect(contentItems(top).map(line)).toEqual(['text "Text at the top of the long box"', 'text "A tall paragraph that starts in view."'])
+    expect(top.offscreen).toEqual({ above: 0, below: 1 })
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const end = await observe(page)
+    expect(contentItems(end).map(line)).toEqual(['text "A tall paragraph that starts in view."', 'text "Text far below the fold"'])
+    expect(end.offscreen).toEqual({ above: 1, below: 0 })
   })
 })
 

@@ -1,5 +1,6 @@
 import type { NativeAction } from '../../agent-contracts'
 import { domQuiet, expectation, type Condition } from '../expectations'
+import { refs } from '../refs'
 import type { Done, Prepared } from './targets'
 
 type WaitAction = Extract<NativeAction, { type: 'wait_for' }>
@@ -40,7 +41,9 @@ export function quietFor(quietMs: number, capMs: number): Promise<boolean> {
   return until(domQuiet(quietMs), capMs)
 }
 
+/** A `ref_gone` with a ref that this document never gave (another document, or no such number) does not run (spec 5.1). */
 export function prepareWait(action: WaitAction): Prepared {
+  if ('ref_gone' in action && !refs.knows(action.ref_gone)) return { status: 'not_run', reason: 'ref_unknown' }
   return { run: () => waitFor(action) }
 }
 

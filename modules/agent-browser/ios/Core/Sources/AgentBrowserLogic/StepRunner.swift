@@ -311,12 +311,14 @@ public final class StepRunner {
     let documents = driver.documentCounter
     let refBase = RefBase.of(document: documents)
     let targeted = action.ref != nil || action.selector != nil
-    if let onHighlight, Self.highlighted.contains(action.type) || (action.type == "press_key" && targeted) {
+    let deadline = min(row.defaultDeadlineMs, endMs - clock.nowMs())
+    let reply = call(deadlineMs: deadline, { runtime.act(ActCall(index: index, rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
+    // The box follows an ok action, so it lands where act left the element. A refused action gets no box.
+    if let onHighlight, case .value(let outcome) = reply, outcome.status == .ok, driver.documentCounter == documents,
+       Self.highlighted.contains(action.type) || (action.type == "press_key" && targeted) {
       let located = call(deadlineMs: min(settings.readCallMs, endMs - clock.nowMs()), { runtime.locate(LocateCall(rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
       if case .value(.rect(let rect)) = located { onHighlight(rect) }
     }
-    let deadline = min(row.defaultDeadlineMs, endMs - clock.nowMs())
-    let reply = call(deadlineMs: deadline, { runtime.act(ActCall(index: index, rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
     let navigated = driver.documentCounter > documents
     func result(_ status: ActionStatus, _ reason: String? = nil, _ detail: String? = nil) -> ActionResult {
       ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail)

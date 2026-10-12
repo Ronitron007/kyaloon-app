@@ -28,6 +28,11 @@ function readOf(outcome: ActOutcome): ActRead {
   return outcome.read
 }
 
+function rectOf(outcome: LocateOutcome): { x: number; y: number; width: number; height: number } {
+  if (!('rect' in outcome)) throw new Error(`${JSON.stringify(outcome)} carries no rect`)
+  return outcome.rect
+}
+
 function units(read: ActRead): number {
   return read.lines.reduce((sum, line) => sum + line.length, 0)
 }
@@ -291,6 +296,26 @@ test.describe('actions.html: scroll and wait', () => {
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - height * 0.9)).toBeLessThanOrEqual(1)
   })
 
+  test('End, PageUp and Home move the window, and a key or a scroll at the edge of the page is no_effect, no_change', async ({ page }) => {
+    await open(page, 'actions.html')
+    const scrollY = () => page.evaluate(() => window.scrollY)
+    const atEnd = () => page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1)
+    const height = await page.evaluate(() => window.innerHeight)
+
+    expect(split(await act(page, { type: 'press_key', key: 'End' })).result).toEqual({ status: 'ok' })
+    expect(await atEnd()).toBe(true)
+    expect(split(await act(page, { type: 'press_key', key: 'End' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+    expect(split(await act(page, { type: 'scroll', direction: 'down' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+
+    const end = await scrollY()
+    expect(split(await act(page, { type: 'press_key', key: 'PageUp' })).result).toEqual({ status: 'ok' })
+    expect(Math.abs(end - (await scrollY()) - height * 0.9)).toBeLessThanOrEqual(1)
+
+    expect(split(await act(page, { type: 'press_key', key: 'Home' })).result).toEqual({ status: 'ok' })
+    expect(await scrollY()).toBe(0)
+    expect(split(await act(page, { type: 'press_key', key: 'Home' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+  })
+
   test('scroll_to_text brings the Reviews heading into the view, and a missing text is text_not_found', async ({ page }) => {
     await open(page, 'actions.html')
     const reviews = 'section:nth-of-type(3) h2'
@@ -335,6 +360,52 @@ test.describe('actions.html: scroll and wait', () => {
     const [offers] = await refsOf(page, '#offers')
     await page.evaluate(() => setTimeout(() => document.querySelector('#offers')?.remove(), 200))
     expect(split(await act(page, { type: 'wait_for', ref_gone: offers, timeout_ms: 2000 })).result).toEqual({ status: 'ok' })
+  })
+
+  test('wait_for ref_gone with a ref that this document never gave is not_run, ref_unknown, and a known element that the page hides is gone', async ({ page }) => {
+    await open(page, 'actions.html')
+    // Ref 12 has no document base, 200001 belongs to document 2, and 300001 is the first ref of this document before any read gives it.
+    for (const ref of [12, 200_001, REF_BASE + 1]) {
+      expect(await act(page, { type: 'wait_for', ref_gone: ref, timeout_ms: 300 }), String(ref)).toEqual({ status: 'not_run', reason: 'ref_unknown' })
+    }
+    const [offers] = await refsOf(page, '#offers')
+    expect(offers).toBe(REF_BASE + 1)
+    expect(split(await act(page, { type: 'wait_for', ref_gone: offers, timeout_ms: 300 })).result).toEqual({ status: 'timeout', reason: 'wait_expired' })
+    await page.evaluate(() => setTimeout(() => document.querySelector<HTMLElement>('#offers')?.style.setProperty('display', 'none'), 200))
+    expect(split(await act(page, { type: 'wait_for', ref_gone: offers, timeout_ms: 2000 })).result).toEqual({ status: 'ok' })
+  })
+})
+
+test.describe('sheet.html: a locked page under an open sheet', () => {
+  test('scroll, PageDown, End, PageUp and Home move the sheet and leave the locked page where it is, and a scroll past the end is no_effect', async ({ page }) => {
+    await open(page, 'sheet.html')
+    const sheetTop = () => page.evaluate(() => document.getElementById('sheet')?.scrollTop ?? -1)
+    const sheetAtEnd = () =>
+      page.evaluate(() => {
+        const sheet = document.getElementById('sheet')
+        return sheet !== null && sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 1
+      })
+    const pageTop = () => page.evaluate(() => window.scrollY)
+
+    expect(split(await act(page, { type: 'scroll', direction: 'down' })).result).toEqual({ status: 'ok' })
+    const afterScroll = await sheetTop()
+    expect(afterScroll).toBeGreaterThan(100)
+    expect(await pageTop()).toBe(0)
+
+    expect(split(await act(page, { type: 'press_key', key: 'PageDown' })).result).toEqual({ status: 'ok' })
+    expect(await sheetTop()).toBeGreaterThan(afterScroll)
+
+    expect(split(await act(page, { type: 'press_key', key: 'End' })).result).toEqual({ status: 'ok' })
+    expect(await sheetAtEnd()).toBe(true)
+    expect(split(await act(page, { type: 'scroll', direction: 'down' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+    expect(split(await act(page, { type: 'press_key', key: 'End' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+
+    expect(split(await act(page, { type: 'press_key', key: 'PageUp' })).result).toEqual({ status: 'ok' })
+    expect(await sheetAtEnd()).toBe(false)
+
+    expect(split(await act(page, { type: 'press_key', key: 'Home' })).result).toEqual({ status: 'ok' })
+    expect(await sheetTop()).toBe(0)
+    expect(await pageTop()).toBe(0)
   })
 })
 
@@ -486,19 +557,37 @@ test.describe('payment-frame.html', () => {
 })
 
 test.describe('locate', () => {
-  test('locate gives the rect of a target in the view, and the reason of a target it cannot find', async ({ page }) => {
+  test('locate gives the rect of a target in the view, the rect of a far target where it is without a scroll, and the reason of a target it cannot find', async ({ page }) => {
     await open(page, 'actions.html')
     const parts = await observe(page)
     const box = await page.locator('[data-add]').boundingBox()
     const located = await locate(page, { type: 'click', ref: refNamed(parts, 'ADD') })
-    expect('rect' in located && located.rect).toEqual({ x: box?.x, y: box?.y, width: box?.width, height: box?.height })
+    expect(rectOf(located)).toEqual({ x: box?.x, y: box?.y, width: box?.width, height: box?.height })
 
     const reviews = await locate(page, { type: 'click', selector: 'section:nth-of-type(3) h2' })
-    expect('rect' in reviews && reviews.rect.y >= 0 && reviews.rect.y + reviews.rect.height <= 664).toBe(true)
+    expect(rectOf(reviews).y).toBeGreaterThan(664)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
 
     expect(await locate(page, { type: 'click', ref: 12 })).toEqual({ reason: 'ref_unknown' })
     expect(await locate(page, { type: 'click', selector: '.missing' })).toEqual({ reason: 'selector_none' })
     expect(await locate(page, { type: 'click', x: 5000, y: 10 })).toEqual({ reason: 'point_outside' })
+  })
+
+  test('input_text into a far password field is field_not_allowed, and neither act nor locate scrolls the page', async ({ page }) => {
+    await open(page, 'login-otp.html')
+    await page.evaluate(() => {
+      const spacer = document.createElement('div')
+      spacer.style.height = '1500px'
+      document.querySelector('.password-login')?.before(spacer)
+    })
+    const action = { type: 'input_text', selector: '#password', text: 'hunter3' }
+    const scrollY = () => page.evaluate(() => window.scrollY)
+
+    expect(await act(page, action)).toEqual({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await scrollY()).toBe(0)
+    expect(rectOf(await locate(page, action)).y).toBeGreaterThan(664)
+    expect(await scrollY()).toBe(0)
+    await expect(page.locator('#password')).toHaveValue('hunter2')
   })
 })
 

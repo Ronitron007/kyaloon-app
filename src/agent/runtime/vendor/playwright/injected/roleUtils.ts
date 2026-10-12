@@ -20,7 +20,6 @@ import * as css from '../isomorphic/cssTokenizer';
 import { beginDOMCaches, closestCrossShadow, elementSafeTagName, enclosingShadowRootOrDocument, endDOMCaches, getElementComputedStyle, isElementStyleVisibilityVisible, isListBoxSelect, isVisibleTextNode, parentElementOrShadowHost } from './domUtils';
 
 import type { AriaRole } from '../isomorphic/ariaSnapshot';
-import { isSecretField } from '../../../reader/fields';
 
 function hasExplicitAccessibleName(e: Element) {
   return e.hasAttribute('aria-label') || e.hasAttribute('aria-labelledby');
@@ -292,7 +291,7 @@ export function getAriaRole(element: Element): AriaRole | null {
 function computeAriaRole(element: Element): AriaRole | null {
   const explicitRole = getExplicitAriaRole(element);
   if (!explicitRole)
-    return getImplicitAriaRole(element);
+    return isEditingHost(element) ? 'textbox' : getImplicitAriaRole(element);
   if (explicitRole === 'none' || explicitRole === 'presentation') {
     const implicitRole = getImplicitAriaRole(element);
     if (hasPresentationConflictResolution(element, implicitRole))
@@ -748,38 +747,24 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
     const isOwnLabel = [...(element as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)).labels || []].includes(element as HTMLLabelElement);
     const isOwnLabelledBy = (labelledBy || []).includes(element);
     if (!isOwnLabel && !isOwnLabelledBy) {
-      if ((tagName === 'INPUT' || tagName === 'TEXTAREA') && isSecretField(element)) {
-        options.visitedElements.add(element);
-        return emptyCompositeString();
-      }
+      // Kyaloon: the value of a field never goes into the name of another element. See "Field values in accessible names" in the README.
       // Searchbox is a subclass of textbox, so it is handled the same way.
       if (role === 'textbox' || role === 'searchbox') {
         options.visitedElements.add(element);
-        if (tagName === 'INPUT' || tagName === 'TEXTAREA')
-          return compositeString((element as HTMLInputElement | HTMLTextAreaElement).value, element, options.collectElements);
-        return compositeString(element.textContent, element, options.collectElements);
+        return emptyCompositeString();
       }
       if (['combobox', 'listbox'].includes(role)) {
         options.visitedElements.add(element);
-        let selectedOptions: Element[];
-        if (tagName === 'SELECT') {
-          selectedOptions = [...(element as HTMLSelectElement).selectedOptions];
-          if (!selectedOptions.length && (element as HTMLSelectElement).options.length)
-            selectedOptions.push((element as HTMLSelectElement).options[0]);
-        } else {
-          const listbox = role === 'combobox' ? queryInAriaOwned(element, '*').find(e => getAriaRole(e) === 'listbox') : element;
-          selectedOptions = listbox ? queryInAriaOwned(listbox, '[aria-selected="true"]').filter(e => getAriaRole(e) === 'option') : [];
-        }
-        if (!selectedOptions.length && tagName === 'INPUT') {
-          // SPEC DIFFERENCE:
-          // This fallback is not explicitly mentioned in the spec, but all browsers and
-          // wpt test name_heading-combobox-focusable-alternative-manual.html do this.
-          return compositeString((element as HTMLInputElement).value, element, options.collectElements);
-        }
+        if (tagName === 'SELECT' || tagName === 'INPUT')
+          return emptyCompositeString();
+        const listbox = role === 'combobox' ? queryInAriaOwned(element, '*').find(e => getAriaRole(e) === 'listbox') : element;
+        const selectedOptions = listbox ? queryInAriaOwned(listbox, '[aria-selected="true"]').filter(e => getAriaRole(e) === 'option') : [];
         return joinCompositeString(selectedOptions.map(option => getTextAlternativeInternal(option, childOptions)), ' ', options.collectElements);
       }
       if (['progressbar', 'scrollbar', 'slider', 'spinbutton', 'meter'].includes(role)) {
         options.visitedElements.add(element);
+        if (tagName === 'INPUT')
+          return emptyCompositeString();
         if (element.hasAttribute('aria-valuetext'))
           return compositeString(element.getAttribute('aria-valuetext'), element, options.collectElements);
         if (element.hasAttribute('aria-valuenow'))
@@ -990,10 +975,11 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
   const shouldNameFromContentForSummary = tagName === 'SUMMARY' && !['presentation', 'none'].includes(role);
 
   // step 2f + step 2h.
-  if (allowsNameFromContent(role, options.embeddedInTargetElement === 'descendant') ||
+  // Kyaloon: an editing host gets no name from its content, because that content is its value.
+  if (!isEditingHost(element) && (allowsNameFromContent(role, options.embeddedInTargetElement === 'descendant') ||
       shouldNameFromContentForSummary ||
       !!options.embeddedInLabelledBy || !!options.embeddedInDescribedBy ||
-      !!options.embeddedInLabel || !!options.embeddedInNativeTextAlternative) {
+      !!options.embeddedInLabel || !!options.embeddedInNativeTextAlternative)) {
     options.visitedElements.add(element);
     const accessibleName = innerAccumulatedElementText(element, childOptions);
     // Spec says "Return the accumulated text if it is not the empty string". However, that is not really
@@ -1131,6 +1117,11 @@ export function getReadonly(element: Element): boolean | 'error' {
   if ((element as HTMLElement).isContentEditable)
     return false;
   return 'error';
+}
+
+// Kyaloon: an element with its own contenteditable attribute is a field, never the body. See "Editing hosts" in the README.
+export function isEditingHost(element: Element): boolean {
+  return (element as HTMLElement).isContentEditable === true && element.hasAttribute('contenteditable') && element !== element.ownerDocument.body;
 }
 
 export const kAriaPressedRoles = ['button'];

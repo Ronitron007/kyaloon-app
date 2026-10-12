@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Number boxes</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; padding: 12px; }
+  label, div, a { display: block; margin: 8px 0; }
+  input { width: 44px; height: 36px; padding: 0 8px; }
+  h2 { font-size: 16px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<h1>Number boxes</h1>
+<label>Guests <input type="number" value="7"> <input type="text" value="3"> <textarea>9</textarea></label>
+<button type="button">Pack <input type="number" value="2"></button>
+<a href="/next">Floor <input type="number" value="4"></a>
+<h2>Rating <input type="number" value="6"></h2>
+<div id="slot">Slot <input type="number" value="8"></div>
+<button type="button" aria-labelledby="slot">Use</button>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import { test, type Page } from '@playwright/test'
+import { build } from 'esbuild'
 import { ActCall, ActOutcome, ObserveCall, ObserveParts } from '../../src/agent/runtime/bridge'
 
 export const REF_BASE = 300000
@@ -10,6 +11,20 @@ export type ElementItem = Extract<Item, { kind: 'element' }>
 export async function open(page: Page, file: string): Promise<void> {
   await page.addInitScript({ path: RUNTIME })
   await page.goto(`file://${test.info().config.rootDir}/pages/${file}`)
+}
+
+export async function loadEntry(page: Page, entry: string): Promise<void> {
+  const result = await build({
+    entryPoints: [`${test.info().config.rootDir}/${entry}`],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    target: 'safari17',
+    logLevel: 'silent',
+  })
+  const script = result.outputFiles[0]?.text
+  if (script === undefined) throw new Error(`esbuild wrote no bundle for ${entry}`)
+  await page.addInitScript({ content: script })
 }
 
 export async function stubFrames(page: Page): Promise<string[]> {

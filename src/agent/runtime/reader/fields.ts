@@ -2,6 +2,7 @@ import type { FieldClass } from '../../agent-contracts'
 import { normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
 import { CHROMIUM_AUTOFILL_PATTERNS as CHROMIUM } from '../vendor/chromium-autofill/patterns'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
+import { isEditingHost } from '../vendor/playwright/injected/roleUtils'
 
 export type FieldFacts = {
   tag: string
@@ -39,6 +40,10 @@ const CODE_AFTER_PHONE = new RegExp(`${CODE_WORD}|verification|\\bpin\\b`, 'i')
 const RECEIVE_VERB = /\b(?:sen(?:t|d|ds|ding)|receive[ds]?|get|texted)\b|भेज|प्राप्त/i
 const PHONE_LENGTH = 10
 const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms|whats.?app|भेज|${PHONE_DIGITS}|${[...PHONE_LABELS, ...CHROMIUM.EMAIL_ADDRESS].join('|')})`
+const CARD_EXPIRY = 'expir|\\bexp\\.?\\s?(?:date|month|year|mm|yy)\\b|valid\\s?(?:thru|through|till|until)\\b|\\bmm\\s?/\\s?yy\\b|एक्सपायरी|समाप्ति.?(?:तिथि|माह|महीना|वर्ष|साल)'
+const PIN_WORD = '(?:\\bpin\\b|पिन)'
+const PLACE_WORD = '(?:deliver\\w*|area|location|डिलीवरी|क्षेत्र)'
+const PINCODE_PIN = `(?:6|six|छह)\\s?(?:digit|अंक)\\S*(?:\\s\\S+){0,2}\\s?${PIN_WORD}|${PLACE_WORD}\\W{0,3}${PIN_WORD}|${PIN_WORD}\\W{0,3}(?:of|for|to)?\\W{0,3}${PLACE_WORD}`
 
 const SECRET_LABELS = labelRules(
   ['otp', [`${CODE_WORD}[\\s\\S]*${SENT_OR_CONTACT}|${SENT_OR_CONTACT}[\\s\\S]*${CODE_WORD}`]],
@@ -47,14 +52,14 @@ const SECRET_LABELS = labelRules(
   ['upi_pin', ['upi.?pin|यूपीआई.?पिन']],
   ['pan', ['\\bpan\\b|pan.?(?:card|number|no)\\b|permanent.?account|पैन']],
   ['aadhaar', ['aadh?aa?r|adhaar|आधार']],
-  ['card', [...CHROMIUM.CREDIT_CARD_NUMBER, 'कार्ड.?(?:नंबर|संख्या)']],
+  ['card', [...CHROMIUM.CREDIT_CARD_NUMBER, 'कार्ड.?(?:नंबर|संख्या)', CARD_EXPIRY]],
   ['otp', ['verification']],
   ['cvv', CHROMIUM.CREDIT_CARD_VERIFICATION_CODE],
   ['password', ['password|passwd|\\bpwd\\b|पासवर्ड']],
 )
 
 const OTHER_LABELS = labelRules(
-  ['pincode', CHROMIUM.ZIP_CODE],
+  ['pincode', [...CHROMIUM.ZIP_CODE, PINCODE_PIN]],
   ['phone', PHONE_LABELS],
   ['email', CHROMIUM.EMAIL_ADDRESS],
   ['address_line2', ['line.?(?:2|two)\\b|address.?2|addr.?2']],
@@ -73,6 +78,9 @@ const AUTOCOMPLETE = new Map<string, FieldClass>([
   ['current-password', 'password'],
   ['new-password', 'password'],
   ['cc-number', 'card'],
+  ['cc-exp', 'card'],
+  ['cc-exp-month', 'card'],
+  ['cc-exp-year', 'card'],
   ['cc-csc', 'cvv'],
   ['tel', 'phone'],
   ['tel-national', 'phone'],
@@ -146,8 +154,12 @@ export function isSecretField(element: Element): boolean {
 
 export function maskValue(element: Element, field: FieldClass, raw: string): string | undefined {
   if (field === 'password' || isPasswordInput(element)) return undefined
-  if (SECRET_FIELD_CLASSES.has(field)) return raw === '' ? '' : SECRET_MARKER
+  if (SECRET_FIELD_CLASSES.has(field)) return raw === '' || isPlaceholderChoice(element) ? '' : SECRET_MARKER
   return pageString(raw, TEXT_UNITS)
+}
+
+function isPlaceholderChoice(element: Element): boolean {
+  return element instanceof HTMLSelectElement && !Array.from(element.selectedOptions).some((option) => option.value !== '' && !option.disabled)
 }
 
 export function pageFields(): PageField[] {
@@ -184,9 +196,14 @@ function isPasswordInput(element: Element): boolean {
   return element instanceof HTMLInputElement && element.type === 'password'
 }
 
+export function isField(element: Element): boolean {
+  return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || isEditingHost(element)
+}
+
 export function controlValue(element: Element): string | undefined {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value
   if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
+  if (element instanceof HTMLElement && isEditingHost(element)) return element.innerText
   return undefined
 }
 
