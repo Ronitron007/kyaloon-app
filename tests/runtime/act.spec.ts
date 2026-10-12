@@ -356,6 +356,19 @@ test.describe('actions.html: scroll and wait', () => {
     await page.evaluate(() => setTimeout(() => document.querySelector('#offers')?.remove(), 200))
     expect(split(await act(page, { type: 'wait_for', ref_gone: offers, timeout_ms: 2000 })).result).toEqual({ status: 'ok' })
   })
+
+  test('wait_for ref_gone with a ref that this document never gave is not_run, ref_unknown, and a known element that the page hides is gone', async ({ page }) => {
+    await open(page, 'actions.html')
+    // Ref 12 has no document base, 200001 belongs to document 2, and 300001 is the first ref of this document before any read gives it.
+    for (const ref of [12, 200_001, REF_BASE + 1]) {
+      expect(await act(page, { type: 'wait_for', ref_gone: ref, timeout_ms: 300 }), String(ref)).toEqual({ status: 'not_run', reason: 'ref_unknown' })
+    }
+    const [offers] = await refsOf(page, '#offers')
+    expect(offers).toBe(REF_BASE + 1)
+    expect(split(await act(page, { type: 'wait_for', ref_gone: offers, timeout_ms: 300 })).result).toEqual({ status: 'timeout', reason: 'wait_expired' })
+    await page.evaluate(() => setTimeout(() => document.querySelector<HTMLElement>('#offers')?.style.setProperty('display', 'none'), 200))
+    expect(split(await act(page, { type: 'wait_for', ref_gone: offers, timeout_ms: 2000 })).result).toEqual({ status: 'ok' })
+  })
 })
 
 test.describe('sheet.html: a locked page under an open sheet', () => {
