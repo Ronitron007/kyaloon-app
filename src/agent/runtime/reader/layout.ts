@@ -38,13 +38,22 @@ export function coverage(box: Box, vp: Viewport): number {
   return part ? clampPercent((part.width * part.height * 100) / (vp.width * vp.height)) : 0
 }
 
-export function hitAt(part: Box): Element | null {
-  return document.elementFromPoint(part.x + part.width / 2, part.y + part.height / 2)
+export function elementAt(point: { x: number; y: number }): Element | undefined {
+  let element = document.elementFromPoint(point.x, point.y) ?? undefined
+  while (element?.shadowRoot) {
+    const inner = element.shadowRoot.elementFromPoint(point.x, point.y)
+    if (inner === null || inner === element) break
+    element = inner
+  }
+  return element
+}
+
+export function hitAt(part: Box): Element | undefined {
+  return elementAt({ x: part.x + part.width / 2, y: part.y + part.height / 2 })
 }
 
 export function reaches(element: Element, part: Box): boolean {
-  const hit = hitAt(part)
-  return hit !== null && isInsideScope(element, hit)
+  return isInsideScope(element, hitAt(part))
 }
 
 export function isLayerCandidate(role: string, element: Element, box: Box, vp: Viewport): boolean {
