@@ -143,7 +143,10 @@ export function generateAriaTree(rootElement: Element, publicOptions: AriaTreeOp
       }
       ariaNode.children.push(childAriaNode);
     }
-    processElement(childAriaNode || ariaNode, element, ariaChildren, visible);
+    // Kyaloon: the tree does not enter an editing host. Its content is its value, which the page reader reads
+    // through the field path only (see "Field values in the tree" in the README).
+    if (!roleUtils.isEditingHost(element))
+      processElement(childAriaNode || ariaNode, element, ariaChildren, visible);
 
     // Now that the subtree is processed, every descendant that contributed to this node's
     // accessible name has its ref assigned, so we can resolve those refs as the name's origins.

@@ -2,6 +2,7 @@ import type { FieldClass } from '../../agent-contracts'
 import { normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
 import { CHROMIUM_AUTOFILL_PATTERNS as CHROMIUM } from '../vendor/chromium-autofill/patterns'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
+import { isEditingHost } from '../vendor/playwright/injected/roleUtils'
 
 export type FieldFacts = {
   tag: string
@@ -193,9 +194,16 @@ function isPasswordInput(element: Element): boolean {
   return element instanceof HTMLInputElement && element.type === 'password'
 }
 
+// An element whose content is a value: an input, a text area, a select, or an editing host (an element with its own
+// contenteditable attribute). The text walker never reads it, and a name never takes its text.
+export function isField(element: Element): boolean {
+  return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || isEditingHost(element)
+}
+
 export function controlValue(element: Element): string | undefined {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value
   if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
+  if (element instanceof HTMLElement && isEditingHost(element)) return element.innerText
   return undefined
 }
 

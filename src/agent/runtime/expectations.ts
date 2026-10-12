@@ -1,9 +1,9 @@
 import type { Expect } from '../agent-contracts'
+import { findText, pageRoot } from './blocks'
 import type { ActBefore } from './bridge'
 import { controlValue, isSecretField } from './reader/fields'
 import { readSignals } from './reader/signals'
 import { refs } from './refs'
-import { normalizeWhiteSpace } from './text'
 import { isElementVisible } from './vendor/playwright/injected/domUtils'
 
 export type Condition = { holds(): boolean; stop(): void }
@@ -34,7 +34,7 @@ function holds(expect: Expect, before: ActBefore | undefined): boolean {
       return element === undefined || !element.isConnected || !isElementVisible(element)
     }
     case 'appears':
-      return pageText().includes(normalizeWhiteSpace(expect.text).toLowerCase())
+      return findText(pageRoot(), expect.text) !== undefined
     case 'cart_count_delta': {
       const count = readSignals().cart_count
       return before?.cart_count !== undefined && count !== undefined && count - before.cart_count === expect.delta
@@ -44,8 +44,4 @@ function holds(expect: Expect, before: ActBefore | undefined): boolean {
 
 function valueOf(element: Element | undefined): string | undefined {
   return element === undefined || isSecretField(element) ? undefined : controlValue(element)
-}
-
-function pageText(): string {
-  return normalizeWhiteSpace(document.body?.innerText ?? '').toLowerCase()
 }

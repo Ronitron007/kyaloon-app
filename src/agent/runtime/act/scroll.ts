@@ -1,8 +1,9 @@
 import type { NativeAction } from '../../agent-contracts'
+import { findText, pageRoot, textBlocks, type Block } from '../blocks'
 import { coverage, scroller, viewport } from '../reader/layout'
 import { normalizeWhiteSpace } from '../text'
 import { isElementVisible, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
-import { pageRoot, ReadLines, READ_KINDS, READ_UNITS, textBlocks, type Block } from './reads'
+import { ReadLines, READ_KINDS, READ_UNITS } from './reads'
 import { bringIntoView, resolveTarget, type Done, type Prepared } from './targets'
 import { nextFrame, quietFor } from './wait'
 
@@ -36,7 +37,7 @@ export function prepareScroll(action: ScrollAction): Prepared {
 
 export function prepareScrollToText(action: ScrollToTextAction): Prepared {
   const needle = normalizeWhiteSpace(action.text).toLowerCase()
-  const block = textBlocks(pageRoot()).find((candidate) => candidate.text.toLowerCase().includes(needle))
+  const block = findText(pageRoot(), needle)
   if (block === undefined) return { status: 'not_run', reason: 'text_not_found' }
   const anchor = block.nodes.find((node) => normalizeWhiteSpace(node.data).toLowerCase().includes(needle))?.parentElement ?? block.element
   return {

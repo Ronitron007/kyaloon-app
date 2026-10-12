@@ -54,12 +54,25 @@ A field made of other elements (an ARIA combobox on a `div`, a `div` with `aria-
 | 758 to 772 | `let selectedOptions`, the `select` branch, the listbox branch and the `input` value fallback | `if (tagName === 'SELECT' \|\| tagName === 'INPUT') return emptyCompositeString();`, then the listbox lookup with `const` |
 | 776 (2 new lines after it) | – | `if (tagName === 'INPUT') return emptyCompositeString();` |
 
+### Editing hosts
+
+An element with its own `contenteditable` attribute is an editing host: the user types in it, and its content is its value. WebKit gives such an element a text field role. Playwright gives it the implicit role of its tag (`generic` for a `div`) and a name from its content when the role allows one. The page runtime treats an editing host as a field, so that its value reaches the model only through the field path, masked when it is a secret. `isEditingHost` is a new export of `injected/roleUtils.ts`. The body is never a host.
+
+| Lines in Playwright | Playwright | Here |
+|---|---|---|
+| 293 | `return getImplicitAriaRole(element);` | `return isEditingHost(element) ? 'textbox' : getImplicitAriaRole(element);` |
+| 986 (1 new line after it), 987 | `if (allowsNameFromContent(role, options.embeddedInTargetElement === 'descendant') \|\|` | A comment, then the whole condition of step 2F under `!isEditingHost(element) && (...)`. |
+| 1128 (8 new lines after it) | – | A comment and `export function isEditingHost(element: Element): boolean { ... }`. |
+
 ### Field values in the tree
 
 Playwright gives the node of an `input` or a `textarea` its value as a string child. The distiller can lift that string into a text node, and the page reader can then show it as a text item or as the name of an element. A page sets the role of its own fields, so an `input` with `role="generic"` or `role="button"` showed its password or one-time code. `toAriaNode` in `injected/ariaSnapshot.ts` now leaves the children of an `input` or a `textarea` empty. The page reader reads a value through the field path only (`controlValue` and `maskValue` in `src/agent/runtime/reader/fields.ts`), which masks a secret.
 
+An element with its own `contenteditable` attribute (an editing host) holds its value as DOM text. A page can build a one-time-code box from such an element and give it any role. `generateAriaTree` now does not enter an editing host, so its text never becomes a child of any node. The page reader shows the host as a field with its masked value (`isEditingHost` in `injected/roleUtils.ts`, see "Editing hosts" below).
+
 | Lines in Playwright | Playwright | Here |
 |---|---|---|
+| 151 | `processElement(childAriaNode \|\| ariaNode, element, ariaChildren, visible);` | The same call under `if (!roleUtils.isEditingHost(element))`, after a two-line comment. |
 | 301 to 304 | `if (element instanceof HTMLInputElement \|\| element instanceof HTMLTextAreaElement) { ... result.children = [element.value]; }` | Removed. A comment names this section. |
 
 ### Names of elements that aria hides

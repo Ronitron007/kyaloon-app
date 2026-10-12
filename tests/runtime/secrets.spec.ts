@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-import type { ActOutcome } from '../../src/agent/runtime/bridge'
+import { expect, test, type Page } from '@playwright/test'
+import { SettleCall, SettleOutcome, type ActOutcome } from '../../src/agent/runtime/bridge'
 import type { AriaRead } from './entries/aria-tree'
-import { act, contentItems, elements, fillCode, loadEntry, observe, open } from './support'
+import { act, contentItems, elements, fillCode, loadEntry, observe, open, refNamed } from './support'
 
 // Every string in a reply, at any depth.
 function strings(value: unknown): string[] {
@@ -14,6 +14,11 @@ function strings(value: unknown): string[] {
 function readLines(outcome: ActOutcome): string[] {
   if (outcome.status !== 'ok' || outcome.read === undefined) throw new Error(`${JSON.stringify(outcome)} carries no read`)
   return outcome.read.lines
+}
+
+async function settle(page: Page, action: Record<string, unknown>): Promise<SettleOutcome> {
+  const call = SettleCall.parse({ action, poll_ms: 50, quiet_ms: 100, cap_ms: 300 })
+  return SettleOutcome.parse(await page.evaluate((input) => globalThis.__ky.settle(input), call))
 }
 
 test.describe('secret-inputs.html', () => {
@@ -135,5 +140,73 @@ test.describe('login-otp.html: keys on secret fields', () => {
     expect(await act(page, { type: 'input_text', selector: '#asker', text: 'Asha' })).toMatchObject({ status: 'ok' })
     expect(await act(page, { type: 'press_key', key: 'Backspace', selector: '#asker' })).toMatchObject({ status: 'ok' })
     expect(await page.inputValue('#asker')).toBe('Ash')
+  })
+})
+
+test.describe('secret-editable.html', () => {
+  const codes = ['4821', '5590', '7355', '9064']
+  const withCode = (texts: string[]): string[] => texts.filter((text) => codes.some((code) => text.includes(code)))
+
+  test('observe masks each secret editable element as {{secret}} whatever role the page gives it, and a plain editable element and a text area show their text as their value', async ({ page }) => {
+    await open(page, 'secret-editable.html')
+    const parts = await observe(page)
+    const fields = elements(contentItems(parts)).filter((item) => item.attrs.field !== undefined)
+    expect(fields.map((item) => [item.role, item.name, item.attrs.field, item.attrs.value])).toEqual([
+      ['textbox', 'Enter OTP', 'otp', '{{secret}}'],
+      ['textbox', '', 'otp', '{{secret}}'],
+      ['button', '', 'otp', '{{secret}}'],
+      ['textbox', 'Delivery note', 'other', 'Leave at the door 7731'],
+      ['textbox', 'Gift message', 'other', 'Happy birthday'],
+    ])
+    expect(withCode(strings(parts))).toEqual([])
+  })
+
+  test('get_text by selector and by ref, get_readable, extract, find_elements and scroll_and_collect show no digit of a code, and a field line shows its role, name and masked value', async ({ page }) => {
+    await open(page, 'secret-editable.html')
+    const ref = refNamed(await observe(page), 'Enter OTP')
+    const found = await act(page, { type: 'find_elements', selector: '[contenteditable], textarea, span, p' })
+    const reads = [
+      await act(page, { type: 'get_text' }),
+      await act(page, { type: 'get_text', ref }),
+      await act(page, { type: 'get_text', selector: '#code-box' }),
+      await act(page, { type: 'get_text', selector: '#code-digits' }),
+      await act(page, { type: 'get_text', selector: '#pay' }),
+      await act(page, { type: 'get_readable' }),
+      await act(page, { type: 'extract', query: 'code' }),
+      await act(page, { type: 'extract', query: 'verify your number' }),
+      await act(page, { type: 'scroll_and_collect', direction: 'down', max_scrolls: 1 }),
+      found,
+    ]
+    expect(withCode(strings(reads))).toEqual([])
+    expect(readLines(reads[0] ?? found)).toEqual(['Verify your number', 'Enter OTP', 'Delivery note', 'Hint'])
+    expect(readLines(found).map((line) => line.replace(/^\d+ /, ''))).toEqual([
+      'paragraph "Enter OTP"',
+      'textbox "Enter OTP" value="{{secret}}"',
+      'textbox "" value="{{secret}}"',
+      'generic ""',
+      'button "" value="{{secret}}"',
+      'textbox "Delivery note" value="Leave at the door 7731"',
+      'textbox "Gift message" value="Happy birthday"',
+      'paragraph "Hint"',
+      'none "" value="{{secret}}"',
+    ])
+  })
+
+  test('a right guess and a wrong guess of a code give the same reply from a selector match, wait_for text_visible, expect appears and scroll_to_text', async ({ page }) => {
+    await open(page, 'secret-editable.html')
+    for (const guess of [...codes, '0000']) {
+      expect(await act(page, { type: 'find_elements', selector: '[contenteditable], span', match: guess }), guess).toMatchObject({ status: 'ok', read: { kind: 'elements', lines: [], truncated: 0 } })
+      expect(await act(page, { type: 'click', selector: '[contenteditable], span', match: guess }), guess).toMatchObject({ status: 'not_run', reason: 'selector_none' })
+      expect(await act(page, { type: 'wait_for', text_visible: guess, timeout_ms: 100 }), guess).toMatchObject({ status: 'timeout', reason: 'wait_expired' })
+      expect((await settle(page, { type: 'press_key', key: 'Escape', expect: { kind: 'appears', text: guess } })).result, guess).toBe('expect_failed')
+      expect(await act(page, { type: 'scroll_to_text', text: guess }), guess).toMatchObject({ status: 'not_run', reason: 'text_not_found' })
+    }
+    expect(await act(page, { type: 'wait_for', text_visible: 'Enter OTP', timeout_ms: 100 })).toMatchObject({ status: 'ok' })
+    expect((await settle(page, { type: 'press_key', key: 'Escape', expect: { kind: 'appears', text: 'Enter OTP' } })).result).toBe('ok')
+    expect(await act(page, { type: 'scroll_to_text', text: 'Enter OTP' })).toMatchObject({ status: 'ok' })
+    expect(readLines(await act(page, { type: 'find_elements', selector: 'p, [contenteditable]', match: 'Enter OTP' })).map((line) => line.replace(/^\d+ /, ''))).toEqual([
+      'paragraph "Enter OTP"',
+      'textbox "Enter OTP" value="{{secret}}"',
+    ])
   })
 })

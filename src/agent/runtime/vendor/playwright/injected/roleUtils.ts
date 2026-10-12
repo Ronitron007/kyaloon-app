@@ -291,7 +291,7 @@ export function getAriaRole(element: Element): AriaRole | null {
 function computeAriaRole(element: Element): AriaRole | null {
   const explicitRole = getExplicitAriaRole(element);
   if (!explicitRole)
-    return getImplicitAriaRole(element);
+    return isEditingHost(element) ? 'textbox' : getImplicitAriaRole(element);
   if (explicitRole === 'none' || explicitRole === 'presentation') {
     const implicitRole = getImplicitAriaRole(element);
     if (hasPresentationConflictResolution(element, implicitRole))
@@ -977,10 +977,11 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
   const shouldNameFromContentForSummary = tagName === 'SUMMARY' && !['presentation', 'none'].includes(role);
 
   // step 2f + step 2h.
-  if (allowsNameFromContent(role, options.embeddedInTargetElement === 'descendant') ||
+  // Kyaloon: an editing host gets no name from its content, because that content is its value.
+  if (!isEditingHost(element) && (allowsNameFromContent(role, options.embeddedInTargetElement === 'descendant') ||
       shouldNameFromContentForSummary ||
       !!options.embeddedInLabelledBy || !!options.embeddedInDescribedBy ||
-      !!options.embeddedInLabel || !!options.embeddedInNativeTextAlternative) {
+      !!options.embeddedInLabel || !!options.embeddedInNativeTextAlternative)) {
     options.visitedElements.add(element);
     const accessibleName = innerAccumulatedElementText(element, childOptions);
     // Spec says "Return the accumulated text if it is not the empty string". However, that is not really
@@ -1118,6 +1119,13 @@ export function getReadonly(element: Element): boolean | 'error' {
   if ((element as HTMLElement).isContentEditable)
     return false;
   return 'error';
+}
+
+// Kyaloon: an element with its own contenteditable attribute, where the user types. WebKit gives such an element a
+// text field role. The page runtime treats it as a field: it has the textbox role when the page sets none, it gets no
+// name from its content, and the aria tree does not enter it. The body is never such a host.
+export function isEditingHost(element: Element): boolean {
+  return (element as HTMLElement).isContentEditable === true && element.hasAttribute('contenteditable') && element !== element.ownerDocument.body;
 }
 
 export const kAriaPressedRoles = ['button'];

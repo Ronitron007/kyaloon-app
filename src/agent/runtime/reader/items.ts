@@ -1,6 +1,6 @@
 import type { FieldClass, ObservationAttributes, ObservationItem, ObservationOption, Role } from '../../agent-contracts'
 import { isIconGlyph, LABEL_UNITS, MAX_OPTIONS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
-import { getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
+import { getAriaRole, getElementAccessibleNameText, isEditingHost } from '../vendor/playwright/injected/roleUtils'
 import type { AriaNodeJSON, AriaTree } from './aria'
 import { controlValue, fieldClassOf, maskValue, SECRET_FIELD_CLASSES } from './fields'
 
@@ -39,9 +39,11 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, region: Region): Map
   const element = tree.elementOf(node)
   const role = elementRole(node, element)
   if (role !== undefined && element !== undefined) {
-    const name = FORM_ROLES.has(node.role) ? node.name || node.placeholder || '' : node.name || subtreeText(node)
-    const consumed = FORM_ROLES.has(node.role) || consumesSubtree(node, tree)
-    const field = FORM_ROLES.has(node.role) ? fieldClassOf(element) : undefined
+    // A field node shows its own name and its masked value, never its subtree. An editing host is a field whatever role the page gives it.
+    const isFieldNode = FORM_ROLES.has(node.role) || isEditingHost(element)
+    const name = isFieldNode ? node.name || node.placeholder || '' : node.name || subtreeText(node)
+    const consumed = isFieldNode || consumesSubtree(node, tree)
+    const field = isFieldNode ? fieldClassOf(element) : undefined
     return { kind: 'element', element, role, name: pageString(name, LABEL_UNITS), attrs: attributes(node, element, field), options: optionsOf(element, field), consumed }
   }
   if (node.role === 'heading') {
