@@ -24,7 +24,7 @@ The imports of these files stay in this folder, with two exceptions. `injected/a
 
 ## Changes
 
-The changes are in types, import paths and comments only, except the ref registry change, the hidden name change and the click target change in `injected/ariaSnapshot.ts`, the click target change in `injected/ariaSnapshotDistiller.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+The changes are in types, import paths and comments only, except the ref registry change, the hidden name change and the click target change in `injected/ariaSnapshot.ts`, the click target change and the fixed layer change in `injected/ariaSnapshotDistiller.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
 
 ### The ref registry
 
@@ -75,6 +75,15 @@ A child that only inherits the pointer cursor still has no node of its own, so i
 | `injected/ariaSnapshotDistiller.ts` | 105 (3 new lines after it) | – | A comment and `export const kClickTargetRoles = new Set<string>(['link', 'button']);` |
 | `injected/ariaSnapshotDistiller.ts` | 233 | `exit(node: aria.AriaNode)` | `exit(node: aria.AriaNode, ctx: DistillerContext)` |
 | `injected/ariaSnapshotDistiller.ts` | 240 (3 new lines after it) | – | `const chain = { ...ctx, ancestors: [...ctx.ancestors, node] };`, then `if (isClickTargetRoot(child, chain) && !chain.ancestors.some(ancestor => kClickTargetRoles.has(ancestor.role)))` and `return;` |
+
+### Fixed layers
+
+`unwrapSingleChildGenerics` in `injected/ariaSnapshotDistiller.ts` replaces a nameless generic with its one child node. When the generic was a fixed sheet and the child was a wrapper, the tree lost the fixed element. The reader finds a blocking layer by its element, so the page showed no layer. The plugin now keeps a generic whose element has `position: fixed`.
+
+| Lines in Playwright | Playwright | Here |
+|---|---|---|
+| 18 (new line after it) | – | `import { getElementComputedStyle } from './domUtils';` |
+| 154 (3 new lines after it) | – | `const element = node.ref ? ctx.snapshot.info.get(node.ref)?.element : undefined;`, then `if (element && getElementComputedStyle(element)?.position === 'fixed')` and `return;` |
 
 ### The license line
 

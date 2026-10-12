@@ -17,6 +17,7 @@
 
 import { hasPointerCursor } from '../isomorphic/ariaSnapshot';
 import { normalizeWhiteSpace } from '../isomorphic/stringUtils';
+import { getElementComputedStyle } from './domUtils';
 
 import type * as aria from '../isomorphic/ariaSnapshot';
 import type { AriaSnapshot, AriaTreeOptions } from './ariaSnapshot';
@@ -155,6 +156,9 @@ const unwrapSingleChildGenerics: DistillerPlugin = {
     if (node.role !== 'generic' || node.name || node.children.length > 1 || !node.children.every(child => typeof child !== 'string' && !!child.ref))
       return;
     if (!node.children.length && isClickTargetRoot(node, ctx))
+      return;
+    const element = node.ref ? ctx.snapshot.info.get(node.ref)?.element : undefined;
+    if (element && getElementComputedStyle(element)?.position === 'fixed')
       return;
     return 'unwrap';
   },
