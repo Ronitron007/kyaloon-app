@@ -1,18 +1,17 @@
 import type { NativeAction, ReadKind } from '../../agent-contracts'
+import { pageRoot, textBlocks, textOf, type Block } from '../blocks'
 import type { ActRead } from '../bridge'
 import { controlValue, fieldClassOf, maskValue } from '../reader/fields'
 import { identityOf } from '../reader/items'
-import { flatChildren, scroller } from '../reader/layout'
+import { scroller } from '../reader/layout'
 import { refs } from '../refs'
 import { cutUnits, isIconGlyph, LABEL_UNITS, normalizeWhiteSpace, pageString, sanitizePageText, wrapUnits } from '../text'
-import { elementSafeTagName, isElementVisible } from '../vendor/playwright/injected/domUtils'
+import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { getAriaChecked, getAriaDisabled, getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
-import { hasText, queryAll, resolveTarget, targetOf, TEXT_INPUT_TYPES, visibleText, type Done, type Prepared } from './targets'
+import { hasText, queryAll, resolveTarget, targetOf, TEXT_INPUT_TYPES, type Done, type Prepared } from './targets'
 
 type GetTextAction = Extract<NativeAction, { type: 'get_text' }>
 type FindAction = Extract<NativeAction, { type: 'find_elements' }>
-
-export type Block = { element: Element; text: string; heading: boolean; nodes: Text[] }
 
 const LINE_UNITS = 300
 export const READ_UNITS = 6000
@@ -27,7 +26,6 @@ export const READ_KINDS = {
 
 const FIND_LIMIT = 20
 const FIND_COUNTED = 200
-const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'IFRAME', 'FRAME', 'OBJECT', 'EMBED', 'CANVAS', 'SVG', 'VIDEO', 'AUDIO', 'SELECT', 'TEXTAREA', 'INPUT'])
 const READABLE_ROOTS = 'main, [role="main"], article'
 const READABLE_SKIP = 'nav, aside, footer, button, body > header, [role="navigation"], [role="banner"], [role="contentinfo"], [role="complementary"], [role="search"], [role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="button"]'
 const STOP_WORDS = new Set(['an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'how', 'in', 'is', 'it', 'of', 'on', 'or', 'the', 'to', 'what', 'when', 'where', 'which', 'with'])
@@ -71,51 +69,6 @@ export class ReadLines {
   read(kind: ReadKind): ActRead {
     return { kind, lines: this.lines, truncated: this.cut }
   }
-}
-
-export function textBlocks(root: Element, skip: (element: Element) => boolean = () => false): Block[] {
-  const blocks: Block[] = []
-  let owner = root
-  let parts: string[] = []
-  let nodes: Text[] = []
-  const flush = (): void => {
-    const text = normalizeWhiteSpace(parts.join(''))
-    if (text) blocks.push({ element: owner, text, heading: isHeading(owner), nodes })
-    parts = []
-    nodes = []
-  }
-  const visit = (node: Node, visible: boolean): void => {
-    if (node instanceof Text) {
-      if (visible && node.data) {
-        parts.push(node.data)
-        nodes.push(node)
-      }
-      return
-    }
-    if (!(node instanceof Element)) return
-    const tag = elementSafeTagName(node)
-    if (SKIPPED_TAGS.has(tag) || skip(node)) return
-    if (tag === 'BR') {
-      flush()
-      return
-    }
-    const style = getComputedStyle(node)
-    if (style.display === 'none') return
-    const block = !style.display.startsWith('inline') && style.display !== 'contents'
-    const outer = owner
-    if (block) {
-      flush()
-      owner = node
-    }
-    for (const child of flatChildren(node)) visit(child, style.visibility === 'visible')
-    if (block) {
-      flush()
-      owner = outer
-    }
-  }
-  visit(root, true)
-  flush()
-  return blocks
 }
 
 export function prepareGetText(action: GetTextAction): Prepared {
@@ -173,10 +126,6 @@ export function extract(query: string): ActRead {
   return out.read(READ_KINDS.extract)
 }
 
-export function pageRoot(): Element {
-  return document.body ?? document.documentElement
-}
-
 function textRead(root: Element, cap: number, kind: ReadKind, skip?: (element: Element) => boolean): ActRead {
   const out = new ReadLines(cap)
   for (const block of textBlocks(root, skip)) out.text(block.text)
@@ -187,15 +136,18 @@ function findElements(found: Element[], match: string | undefined, limit: number
   const listed = found.filter((element) => isElementVisible(element) && (match === undefined || hasText(element, match)))
   const out = new ReadLines(READ_UNITS)
   for (const element of listed.slice(0, limit)) {
-    if (out.line(elementLine(element))) refs.see(refs.refFor(element), identityOf(element))
+    if (!out.line(elementLine(element, refs.knownRef(element) ?? refs.nextRef()))) continue
+    const ref = refs.refFor(element)
+    if (ref !== undefined) refs.see(ref, identityOf(element))
   }
-  for (const element of listed.slice(limit, limit + FIND_COUNTED)) out.skip(elementLine(element).length)
+  for (const element of listed.slice(limit, limit + FIND_COUNTED)) out.skip(elementLine(element, refs.knownRef(element) ?? refs.nextRef()).length)
   return out.read(READ_KINDS.find_elements)
 }
 
-function elementLine(element: Element): string {
-  const name = pageString(getElementAccessibleNameText(element, false) || visibleText(element), LABEL_UNITS)
-  const parts = [`${refs.refFor(element)} ${getAriaRole(element) ?? 'generic'} ${JSON.stringify(name)}`]
+function elementLine(element: Element, ref: number | undefined): string {
+  const name = pageString(getElementAccessibleNameText(element, false) || textOf(element), LABEL_UNITS)
+  const head = `${getAriaRole(element) ?? 'generic'} ${JSON.stringify(name)}`
+  const parts = [ref === undefined ? head : `${ref} ${head}`]
   const value = shownValue(element)
   if (value !== undefined) parts.push(`value=${JSON.stringify(value)}`)
   if (getAriaChecked(element) === true) parts.push('checked')
@@ -219,8 +171,4 @@ function readOk(read: ActRead): Done {
 
 function clean(raw: string): string {
   return sanitizePageText(normalizeWhiteSpace(raw).toWellFormed())
-}
-
-function isHeading(element: Element): boolean {
-  return /^H[1-6]$/.test(elementSafeTagName(element)) || element.getAttribute('role') === 'heading'
 }

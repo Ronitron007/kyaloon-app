@@ -1,15 +1,15 @@
-import type { ObservationAttributes, ObservationItem, ObservationOption, Role } from '../../agent-contracts'
+import type { FieldClass, ObservationAttributes, ObservationItem, ObservationOption, Role } from '../../agent-contracts'
 import { isIconGlyph, LABEL_UNITS, MAX_OPTIONS, normalizeWhiteSpace, pageString, TEXT_UNITS } from '../text'
-import { getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
-import { refOf, type AriaNodeJSON, type AriaTree } from './aria'
-import { controlValue, fieldClassOf, maskValue } from './fields'
+import { getAriaRole, getElementAccessibleNameText, isEditingHost } from '../vendor/playwright/injected/roleUtils'
+import type { AriaNodeJSON, AriaTree } from './aria'
+import { controlValue, fieldClassOf, maskValue, SECRET_FIELD_CLASSES } from './fields'
 
 export type ElementRole = Exclude<Role, 'option'>
 export type StaticItem = Exclude<ObservationItem, { kind: 'element' }>
 export type Region = 'content' | 'layer' | 'bottom_bar'
 
 export type Mapped =
-  | { kind: 'element'; ref: number; role: ElementRole; name: string; attrs: ObservationAttributes; options: ObservationOption[]; consumed: boolean }
+  | { kind: 'element'; element: Element; role: ElementRole; name: string; attrs: ObservationAttributes; options: ObservationOption[]; consumed: boolean }
   | { kind: 'static'; item: StaticItem; consumed: boolean }
 
 const INTERACTIVE: Partial<Record<AriaNodeJSON['role'], ElementRole>> = {
@@ -37,12 +37,13 @@ const INLINE_ROLES = new Set<string>(['strong', 'emphasis', 'code', 'mark', 'sup
 export function mapNode(node: AriaNodeJSON, tree: AriaTree, region: Region): Mapped | undefined {
   if (node.role === 'iframe') return undefined
   const element = tree.elementOf(node)
-  const ref = refOf(node)
   const role = elementRole(node, element)
-  if (role !== undefined && ref !== undefined && element !== undefined) {
-    const name = FORM_ROLES.has(node.role) ? node.name || node.placeholder || '' : node.name || subtreeText(node)
-    const consumed = FORM_ROLES.has(node.role) || consumesSubtree(node, tree)
-    return { kind: 'element', ref, role, name: pageString(name, LABEL_UNITS), attrs: attributes(node, element), options: optionsOf(element), consumed }
+  if (role !== undefined && element !== undefined) {
+    const isFieldNode = FORM_ROLES.has(node.role) || isEditingHost(element)
+    const name = isFieldNode ? node.name || node.placeholder || '' : node.name || subtreeText(node)
+    const consumed = isFieldNode || consumesSubtree(node, tree)
+    const field = isFieldNode ? fieldClassOf(element) : undefined
+    return { kind: 'element', element, role, name: pageString(name, LABEL_UNITS), attrs: attributes(node, element, field), options: optionsOf(element, field), consumed }
   }
   if (node.role === 'heading') {
     const consumed = consumesSubtree(node, tree)
@@ -51,8 +52,8 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, region: Region): Map
   }
   if (node.role === 'img') {
     if (!node.name) return undefined
-    if (region !== 'content' && ref !== undefined && element !== undefined) {
-      return { kind: 'element', ref, role: 'img', name: pageString(node.name, LABEL_UNITS), attrs: attributes(node, element), options: [], consumed: true }
+    if (region !== 'content' && element !== undefined) {
+      return { kind: 'element', element, role: 'img', name: pageString(node.name, LABEL_UNITS), attrs: attributes(node, element, undefined), options: [], consumed: true }
     }
     return { kind: 'static', item: { kind: 'img', text: pageString(node.name, TEXT_UNITS) }, consumed: true }
   }
@@ -60,9 +61,9 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, region: Region): Map
   const run = inlineRun(node)
   const text = node.text ?? run ?? (node.children ? undefined : node.name)
   if (!text) return undefined
-  if (region !== 'content' && ref !== undefined && element !== undefined && (node.children === undefined || run !== undefined)) {
+  if (region !== 'content' && element !== undefined && (node.children === undefined || run !== undefined)) {
     const name = pageString(text, LABEL_UNITS)
-    if (name && !(region === 'bottom_bar' && isIconGlyph(text))) return { kind: 'element', ref, role: 'generic', name, attrs: attributes(node, element), options: [], consumed: true }
+    if (name && !(region === 'bottom_bar' && isIconGlyph(text))) return { kind: 'element', element, role: 'generic', name, attrs: attributes(node, element, undefined), options: [], consumed: true }
   }
   return textItem(text)
 }
@@ -144,7 +145,7 @@ function headingLevel(node: AriaNodeJSON): number {
   return Math.min(6, Math.max(1, Math.round(node.level ?? 2)))
 }
 
-function attributes(node: AriaNodeJSON, element: Element): ObservationAttributes {
+function attributes(node: AriaNodeJSON, element: Element, field: FieldClass | undefined): ObservationAttributes {
   const attrs: ObservationAttributes = {}
   if (node.checked === true) attrs.checked = true
   if (node.selected) attrs.selected = true
@@ -152,17 +153,21 @@ function attributes(node: AriaNodeJSON, element: Element): ObservationAttributes
   if (element.matches(':required') || element.getAttribute('aria-required')?.toLowerCase() === 'true') attrs.required = true
   if (node.expanded) attrs.expanded = true
   else if (element.getAttribute('aria-expanded')?.toLowerCase() === 'false') attrs.collapsed = true
-  if (FORM_ROLES.has(node.role)) {
-    const field = fieldClassOf(element)
+  if (field !== undefined) {
     const value = maskValue(element, field, controlValue(element) ?? node.text ?? '')
     if (value !== undefined) attrs.value = value
     attrs.field = field
   }
-  if (element instanceof HTMLSelectElement && element.options.length > 0) attrs.options = element.options.length
+  if (element instanceof HTMLSelectElement && element.options.length > 0 && !isSecretClass(field)) attrs.options = element.options.length
   return attrs
 }
 
-function optionsOf(element: Element): ObservationOption[] {
-  if (!(element instanceof HTMLSelectElement)) return []
+// A secret select sends no options: the selected flag would show the choice.
+function optionsOf(element: Element, field: FieldClass | undefined): ObservationOption[] {
+  if (!(element instanceof HTMLSelectElement) || isSecretClass(field)) return []
   return Array.from(element.options, (option) => ({ text: pageString(option.text, LABEL_UNITS), selected: option.selected })).slice(0, MAX_OPTIONS)
+}
+
+function isSecretClass(field: FieldClass | undefined): boolean {
+  return field !== undefined && SECRET_FIELD_CLASSES.has(field)
 }

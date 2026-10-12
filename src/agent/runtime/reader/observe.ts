@@ -1,12 +1,12 @@
 import type { ObservationItem } from '../../agent-contracts'
 import type { ObserveCall, ObserveParts } from '../bridge'
-import { refs } from '../refs'
+import { refs, type RefRegistry } from '../refs'
 import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS, MAX_LAYERS, pageString } from '../text'
 import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
 import { readFrames } from './frames'
 import { identityOf, isControl, isFormNode, mapNode, subtreeText, textItem, type Mapped, type Region } from './items'
-import { anchorReader, coverage, flatText, hitAt, isLayerCandidate, layerKind, locate, reaches, view, viewport, type Box, type Viewport } from './layout'
+import { anchorReader, coverage, flatText, hitAt, isLayerCandidate, layerKind, locate, reaches, textRuns, textsBox, view, viewport, type Box, type Viewport } from './layout'
 import { readSignals } from './signals'
 import { readStage, rememberPaymentHosts } from './stage'
 
@@ -15,21 +15,25 @@ type Layer = { parts: LayerParts; root: AriaNodeJSON; element: Element }
 type Scope = { box: Box; element: Element; layer: Layer | undefined }
 
 export function observe(call: ObserveCall): ObserveParts {
-  refs.setBase(call.ref_base)
+  return observeWith(call, refs)
+}
+
+export function observeWith(call: ObserveCall, registry: RefRegistry): ObserveParts {
+  registry.setBase(call.ref_base)
   rememberPaymentHosts(call.payment_hosts)
   const body = document.body
   if (!body) return { stage: 'unknown', blocking: [], content: { unavailable: 'loading' }, signals: {} }
-  refs.beginObserve()
+  registry.beginObserve()
   try {
-    return read(body, call.payment_hosts)
+    return read(body, call.payment_hosts, registry)
   } finally {
-    refs.endObserve()
+    registry.endObserve()
   }
 }
 
-function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
+function read(body: HTMLElement, paymentHosts: string[], registry: RefRegistry): ObserveParts {
   const vp = viewport()
-  const tree = readAriaTree(body)
+  const tree = readAriaTree(body, registry)
   const layers = findLayers(tree, vp)
   const layerOfRoot = new Map(layers.map((layer) => [layer.root, layer]))
   const anchorOf = anchorReader(vp)
@@ -43,12 +47,14 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     return hit !== undefined && !layers.some((layer) => isInsideScope(layer.element, hit))
   }
 
-  const toItem = (mapped: Mapped, element: Element | undefined, layer: Layer | undefined): ObservationItem => {
+  const toItem = (mapped: Mapped, layer: Layer | undefined): ObservationItem | undefined => {
     if (mapped.kind === 'static') return mapped.item
-    if (element !== undefined) refs.see(mapped.ref, identityOf(element))
-    const pos = layer === undefined && element !== undefined ? anchorOf(element)?.position : undefined
+    const ref = registry.refFor(mapped.element)
+    if (ref === undefined) return mapped.name ? { kind: 'text', text: mapped.name } : undefined
+    registry.see(ref, identityOf(mapped.element))
+    const pos = layer === undefined ? anchorOf(mapped.element)?.position : undefined
     const attrs = pos === undefined ? mapped.attrs : { ...mapped.attrs, pos }
-    return { kind: 'element', fresh: refs.isFresh(mapped.ref), ref: mapped.ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }
+    return { kind: 'element', fresh: registry.isFresh(mapped.element), ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }
   }
 
   const admit = (mapped: Mapped, box: Box, element: Element | undefined, layer: Layer | undefined): void => {
@@ -56,8 +62,10 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     if (location.placement === 'inside') {
       const visible = element === undefined ? uncovered(location.part) : reaches(element, location.part)
       if (!visible) return
-      if (layer === undefined) content.push(toItem(mapped, element, layer))
-      else if (layer.parts.items.length < MAX_LAYER_ITEMS) layer.parts.items.push(toItem(mapped, element, layer))
+      const items = layer === undefined ? content : layer.parts.items
+      if (layer !== undefined && items.length >= MAX_LAYER_ITEMS) return
+      const item = toItem(mapped, layer)
+      if (item !== undefined) items.push(item)
       return
     }
     if (layer !== undefined) return
@@ -83,12 +91,7 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     return anchor !== undefined && anchor.bottomBar && !controlAnchors.has(anchor.element)
   }
 
-  const visit = (node: AriaNodeJSON | string, scope: Scope): void => {
-    if (typeof node === 'string') {
-      const mapped = textItem(node)
-      if (mapped !== undefined) admit(mapped, scope.box, scope.element, scope.layer)
-      return
-    }
+  const visit = (node: AriaNodeJSON, scope: Scope): void => {
     const element = tree.elementOf(node)
     const box = node.box ?? scope.box
     const layer = layerOfRoot.get(node) ?? scope.layer
@@ -101,7 +104,20 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
         if (mapped.consumed) return
       }
     }
-    node.children?.forEach((child) => visit(child, inner))
+    const children = node.children ?? []
+    const cuts = new Set(children.flatMap((child) => (typeof child === 'string' ? [] : (tree.elementOf(child) ?? []))))
+    const runs = element !== undefined && children.some((child) => typeof child === 'string') ? textRuns(element, cuts) : []
+    let next = 0
+    for (const child of children) {
+      if (typeof child !== 'string') {
+        visit(child, inner)
+        continue
+      }
+      const run = runs.slice(next).find((candidate) => child.includes(candidate.text))
+      if (run !== undefined) next = runs.indexOf(run) + 1
+      const mapped = textItem(child)
+      if (mapped !== undefined) admit(mapped, (run === undefined ? undefined : textsBox(run.nodes)) ?? box, inner.element, layer)
+    }
   }
 
   const bodyRect = body.getBoundingClientRect()

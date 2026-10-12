@@ -25,6 +25,7 @@ import {
   type ObservationItem,
 } from '../agent-contracts'
 
+import { DOCUMENT_REF_SPAN } from './refs'
 import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS, MAX_LAYERS, MAX_OPTIONS, TEXT_UNITS } from './text'
 
 export const BRIDGE_VERSION = 1
@@ -35,7 +36,7 @@ type Members<T extends string> = { [K in T]: K }
 
 const Count = z.number().int().min(0)
 const Percent = z.number().int().min(0).max(100)
-const RefBase = z.number().int().min(0).multipleOf(100_000)
+const RefBase = z.number().int().min(0).multipleOf(DOCUMENT_REF_SPAN)
 
 function pageText(maxUnits: number) {
   return z

@@ -22,6 +22,17 @@ describe('classifyField', () => {
     ['the label UPI PIN', 'upi_pin', { label: 'UPI PIN' }],
     ['the label PIN code with maxlength 6', 'pincode', { label: 'PIN code', maxlength: 6 }],
     ['autocomplete cc-number', 'card', { autocomplete: 'cc-number' }],
+    ['autocomplete cc-exp', 'card', { autocomplete: 'cc-exp' }],
+    ['autocomplete cc-exp-month', 'card', { autocomplete: 'cc-exp-month' }],
+    ['autocomplete cc-exp-year', 'card', { autocomplete: 'cc-exp-year' }],
+    ['the label Expiry', 'card', { label: 'Expiry' }],
+    ['the label Expiry date', 'card', { label: 'Expiry date' }],
+    ['the label Exp. date', 'card', { label: 'Exp. date' }],
+    ['the label Valid thru', 'card', { label: 'Valid thru' }],
+    ['the placeholder MM/YY', 'card', { placeholder: 'MM/YY' }],
+    ['the placeholder MM / YY', 'card', { placeholder: 'MM / YY' }],
+    ['the Hindi label एक्सपायरी', 'card', { label: 'एक्सपायरी' }],
+    ['the Hindi label समाप्ति तिथि', 'card', { label: 'समाप्ति तिथि' }],
     ['autocomplete cc-csc', 'cvv', { autocomplete: 'cc-csc' }],
     ['type search', 'search', { type: 'search' }],
     ['autocomplete tel', 'phone', { autocomplete: 'tel' }],
@@ -137,6 +148,21 @@ describe('classifyField', () => {
     ['the label मोबाइल नंबर ओटीपी', 'otp', { label: 'मोबाइल नंबर ओटीपी' }],
     ['a numeric tel field with the label Mobile number and the name otp', 'otp', { type: 'tel', inputmode: 'numeric', label: 'Mobile number', name: 'otp' }],
   ])('a code word after the phone words makes a one-time code: %s gives %s', (_name, field, facts) => {
+    expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
+  })
+
+  it.each<[string, FieldClass, Partial<FieldFacts>]>([
+    ['a numeric box of 6 characters with the label Deliver to and the placeholder 6 digit PIN', 'pincode', { label: 'Deliver to', placeholder: '6 digit PIN', inputmode: 'numeric', maxlength: 6 }],
+    ['the label Delivery PIN', 'pincode', { label: 'Delivery PIN', inputmode: 'numeric', maxlength: 6 }],
+    ['the placeholder Area PIN', 'pincode', { placeholder: 'Area PIN' }],
+    ['the label PIN for delivery', 'pincode', { label: 'PIN for delivery' }],
+    ['the Hindi label डिलीवरी पिन', 'pincode', { label: 'डिलीवरी पिन', inputmode: 'numeric', maxlength: 6 }],
+    ['the Hindi placeholder 6 अंकों का पिन', 'pincode', { placeholder: '6 अंकों का पिन', inputmode: 'numeric', maxlength: 6 }],
+    ['a numeric box of 6 characters with the label Enter UPI PIN', 'upi_pin', { label: 'Enter UPI PIN', inputmode: 'numeric', maxlength: 6 }],
+    ['a numeric box of 6 characters with the label PIN and no other word', 'otp', { label: 'PIN', inputmode: 'numeric', maxlength: 6 }],
+    ['a six-box code row with no words', 'otp', { maxlength: 1, inputmode: 'numeric', groupSize: 6 }],
+    ['a numeric box of 6 characters with no words', 'otp', { inputmode: 'numeric', maxlength: 6 }],
+  ])('a pincode word wins over the code length: %s gives %s', (_name, field, facts) => {
     expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
   })
 })
