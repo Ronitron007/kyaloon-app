@@ -59,7 +59,7 @@ public final class WebKitRuntime: PageRuntime {
     }
     if let base = call["ref_base"] as? Int, base != RefBase.of(document: document) { return .notSent(detail: "document_changed") }
     let outcome = evaluate(deadlineMs: deadlineMs - Self.elapsedMs(since: started)) { webView, finish in
-      webView.callAsyncJavaScript("return JSON.stringify(await globalThis.__ky.\(name)(call))", arguments: ["call": call], in: nil, in: self.world, completionHandler: finish)
+      webView.__callAsyncJavaScript("return JSON.stringify(await globalThis.__ky.\(name)(call))", arguments: ["call": call], inFrame: nil, in: self.world, completionHandler: finish)
     }
     guard driver.documentCounter == document else { return .invalid }
     switch outcome {
@@ -80,7 +80,7 @@ public final class WebKitRuntime: PageRuntime {
       let remaining = deadlineMs - Self.elapsedMs(since: started)
       guard remaining > 0 else { return .timedOut }
       let outcome = evaluate(deadlineMs: remaining) { webView, finish in
-        webView.evaluateJavaScript(Self.versionProbe, in: nil, in: self.world, completionHandler: finish)
+        webView.__evaluateJavaScript(Self.versionProbe, inFrame: nil, in: self.world, completionHandler: finish)
       }
       switch outcome {
       case .value(.replied("1")):
@@ -98,16 +98,15 @@ public final class WebKitRuntime: PageRuntime {
     }
   }
 
-  private func evaluate(deadlineMs: Int, _ start: @escaping (WKWebView, @escaping (Result<Any, Error>) -> Void) -> Void) -> DeadlineOutcome<Settled> {
+  // The Objective-C forms (`__evaluateJavaScript`, `__callAsyncJavaScript`) do not link libswiftWebKit.dylib.
+  // A build for iOS 17 links the Swift forms to that library, and the iOS 18.5 simulator does not have it.
+  private func evaluate(deadlineMs: Int, _ start: @escaping (WKWebView, @escaping (Any?, Error?) -> Void) -> Void) -> DeadlineOutcome<Settled> {
     var watch: UUID?
     let outcome: DeadlineOutcome<Settled> = Deadline.wait(milliseconds: deadlineMs) { finish in
       watch = driver.watchCommits { finish(.navigated) }
       DispatchQueue.main.async {
-        start(self.driver.activeWebView) { result in
-          switch result {
-          case .success(let value): finish((value as? String).map(Settled.replied) ?? .failed)
-          case .failure: finish(.failed)
-          }
+        start(self.driver.activeWebView) { value, error in
+          finish(error == nil ? (value as? String).map(Settled.replied) ?? .failed : .failed)
         }
       }
     }

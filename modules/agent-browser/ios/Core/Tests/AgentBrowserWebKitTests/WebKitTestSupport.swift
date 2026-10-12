@@ -45,11 +45,8 @@ extension XCTestCase {
   func evaluate(_ script: String, in world: WKContentWorld, on webView: WKWebView) -> String {
     let done = expectation(description: "evaluate \(script)")
     var text = ""
-    webView.evaluateJavaScript(script, in: nil, in: world) { result in
-      switch result {
-      case .success(let value): text = String(describing: value)
-      case .failure(let error): text = "error: \(error.localizedDescription)"
-      }
+    webView.__evaluateJavaScript(script, inFrame: nil, in: world) { value, error in
+      text = error.map { "error: \($0.localizedDescription)" } ?? String(describing: value ?? "nil")
       done.fulfill()
     }
     wait(for: [done], timeout: 10)
