@@ -4,26 +4,93 @@ import Foundation
 /// Runs native calls in the order of spec section 4.1. Each call blocks the calling thread,
 /// so the adapter calls it on a background queue.
 public final class StepRunner {
-  public static let navigateDeadlineMs = 30_000
-  public static let backDeadlineMs = 15_000
-  public static let pageActionDeadlineMs = 10_000
+  private static let pageActions: Set<String> = [
+    "get_text", "get_readable", "find_elements", "get_page_info", "extract",
+    "click", "input_text", "select_option", "hover", "press_key",
+    "scroll", "scroll_to_text", "scroll_and_collect", "wait_for",
+  ]
+  private static let highlighted: Set<String> = ["click", "input_text", "select_option", "hover"]
+  private static let settleMarginMs = 1_000
+  private static let replyFrameBytes = #"{"page":,"results":,"timings":}"#.utf8.count
+  private static let observePlaceholderMs = 1_000_000
 
   private let driver: PageDriver
   private let runtime: PageRuntime
   public let mode: ModeState
   private let clock: MonotonicClock
+  public let settings: RuntimeSettings
+  public let activity: AppActivity
+  private let onHighlight: ((PageRect) -> Void)?
 
   private let lock = NSLock()
   private var scope: TaskScope?
-  private var runningToolUseId: String?
+  private var occupant: Occupant?
   private var startedActions = 0
   private var cancelRequested = false
+  private var silentSinceMs: Int?
 
-  public init(driver: PageDriver, runtime: PageRuntime, mode: ModeState, clock: MonotonicClock) {
+  private enum Occupant: Equatable {
+    case step(toolUseId: String)
+    case load
+    case observe
+    case timing
+  }
+
+  private struct Stop {
+    let status: ActionStatus
+    let reason: String
+    var detail: String? = nil
+
+    static let afterFailure = Stop(status: .notRun, reason: "after_failure")
+    static let afterNavigation = Stop(status: .notRun, reason: "after_navigation")
+    static let afterStageChange = Stop(status: .notRun, reason: "after_stage_change")
+    static let appBackground = Stop(status: .notRun, reason: "after_failure", detail: "app_background")
+  }
+
+  private struct StepRun {
+    let end: Int
+    var observeEnd: Int
+    var actMs = 0
+    var settleMs = 0
+    var reads: [IndexedRead] = []
+    var results: [ActionResult] = []
+    var stop: Stop?
+
+    init(start: Int, deadlineMs: Int) {
+      end = start + deadlineMs
+      observeEnd = end
+    }
+  }
+
+  private struct Acted {
+    var result: ActionResult
+    var before: ActBefore? = nil
+    var read: ActRead? = nil
+    var navigated = false
+  }
+
+  private enum SettleEnd {
+    case answered(SettleOutcome)
+    case deadline
+    case unanswered
+  }
+
+  public init(
+    driver: PageDriver,
+    runtime: PageRuntime,
+    mode: ModeState,
+    clock: MonotonicClock,
+    settings: RuntimeSettings = .standard,
+    activity: AppActivity = AppActivity(),
+    onHighlight: ((PageRect) -> Void)? = nil
+  ) {
     self.driver = driver
     self.runtime = runtime
     self.mode = mode
     self.clock = clock
+    self.settings = settings
+    self.activity = activity
+    self.onHighlight = onHighlight
   }
 
   // MARK: Task
@@ -42,32 +109,39 @@ public final class StepRunner {
   // MARK: Calls
 
   public func observe(_ request: ObserveRequest) throws -> PageSnapshot {
-    _ = try requireTask(request.taskId)
-    return page()
+    _ = try begin(.observe, taskId: request.taskId)
+    defer { end() }
+    return page(deadlineMs: min(settings.readCallMs, request.deadlineMs))
   }
 
   /// Code-only load of a pinned target URL (node 06 section 12.1).
   public func loadUrl(_ request: LoadUrlRequest) throws -> LoadUrlReply {
-    let scope = try requireTask(request.taskId)
+    _ = try requireTask(request.taskId)
     guard (1_000...30_000).contains(request.deadlineMs) else { throw BrowserError.invalidCall }
+    let scope = try begin(.load, taskId: request.taskId)
+    defer { end() }
+    let started = clock.nowMs()
+    func reply(ok: Bool, error: String?) -> LoadUrlReply {
+      LoadUrlReply(ok: ok, error: error, page: page(deadlineMs: min(settings.readCallMs, request.deadlineMs - (clock.nowMs() - started))))
+    }
     if mode.mode == .user {
-      return LoadUrlReply(ok: false, error: "user_control", page: page())
+      return reply(ok: false, error: "user_control")
     }
     guard let url = URL(string: request.url), scope.targets.contains(where: { $0.url == request.url }),
           let host = url.host, scope.allows(host: host), !SitePolicy.isCheckoutRoute(url) else {
-      return LoadUrlReply(ok: false, error: "scope_blocked", page: page())
+      return reply(ok: false, error: "scope_blocked")
     }
     switch driver.load(url, deadlineMs: request.deadlineMs) {
-    case .finished: return LoadUrlReply(ok: true, error: nil, page: page())
-    case .timedOut: return LoadUrlReply(ok: false, error: "timeout", page: page())
-    case .failed, .noHistory: return LoadUrlReply(ok: false, error: "load_failed", page: page())
-    case .processTerminated: return LoadUrlReply(ok: false, error: "process_terminated", page: page())
+    case .finished: return reply(ok: true, error: nil)
+    case .timedOut: return reply(ok: false, error: "timeout")
+    case .failed, .noHistory: return reply(ok: false, error: "load_failed")
+    case .processTerminated: return reply(ok: false, error: "process_terminated")
     }
   }
 
   public func cancel(_ request: CancelRequest) -> CancelReply {
     locked {
-      guard runningToolUseId == request.toolUseId else { return CancelReply(state: "not_running") }
+      guard occupant == .step(toolUseId: request.toolUseId) else { return CancelReply(state: "not_running") }
       cancelRequested = true
       return CancelReply(state: startedActions == 0 ? "cancelled_before_start" : "stopping_after_current")
     }
@@ -77,87 +151,274 @@ public final class StepRunner {
     _ = try requireTask(request.taskId)
     guard (1...4).contains(request.actions.count), (1_000...30_000).contains(request.deadlineMs),
           !request.toolUseId.isEmpty else { throw BrowserError.invalidCall }
-    let scope = try begin(request)
+    let scope = try begin(.step(toolUseId: request.toolUseId), taskId: request.taskId)
     defer { end() }
 
-    let start = clock.nowMs()
-    var results: [ActionResult] = []
-    var actMs = 0
-    var rest: (status: ActionStatus, reason: String)?
-
+    var run = StepRun(start: clock.nowMs(), deadlineMs: request.deadlineMs)
     for (index, action) in request.actions.enumerated() {
-      if let rest {
-        results.append(Self.echo(ActionResult(index: index, type: action.type, status: rest.status, reason: rest.reason), action))
-        continue
+      let result: ActionResult
+      if let stop = run.stop {
+        result = ActionResult(index: index, type: action.type, status: stop.status, reason: stop.reason, detail: stop.detail)
+      } else if mode.mode == .user {
+        result = ActionResult(index: index, type: action.type, status: .refusedUserControl, reason: "user_control")
+        run.stop = Stop(status: .refusedUserControl, reason: "user_control")
+      } else if run.end <= clock.nowMs() && index > 0 {
+        result = ActionResult(index: index, type: action.type, status: .notRun, reason: "after_failure", detail: "step_deadline")
+        run.stop = .afterFailure
+      } else if !activity.isActive {
+        result = ActionResult(index: index, type: action.type, status: .notRun, reason: "not_sent", detail: "app_background")
+        run.stop = .appBackground
+      } else if !beginAction() {
+        result = ActionResult(index: index, type: action.type, status: .aborted, reason: "user_stop")
+        run.stop = Stop(status: .aborted, reason: "user_stop")
+      } else {
+        result = perform(action, rawAction: request.rawActions[index], index: index, scope: scope, run: &run)
       }
-      if mode.mode == .user {
-        results.append(Self.echo(ActionResult(index: index, type: action.type, status: .refusedUserControl, reason: "user_control"), action))
-        rest = (.refusedUserControl, "user_control")
-        continue
-      }
-      if takeCancel() {
-        results.append(Self.echo(ActionResult(index: index, type: action.type, status: .aborted, reason: "user_stop"), action))
-        rest = (.aborted, "user_stop")
-        continue
-      }
-      let remaining = request.deadlineMs - (clock.nowMs() - start)
-      if remaining <= 0 && index > 0 {
-        results.append(Self.echo(ActionResult(index: index, type: action.type, status: .notRun, reason: "after_failure", detail: "step_deadline"), action))
-        rest = (.notRun, "after_failure")
-        continue
-      }
-      markStarted()
-      let begun = clock.nowMs()
-      var result = Self.echo(run(action, index: index, remainingMs: max(remaining, 1), scope: scope), action)
-      result.ms = clock.nowMs() - begun
-      actMs += result.ms ?? 0
-      results.append(result)
-      if result.status != .ok {
-        rest = (.notRun, "after_failure")
-      } else if ["navigate", "go_back", "switch_tab"].contains(action.type) {
-        rest = (.notRun, "after_navigation")
-      }
+      run.results.append(Self.echo(result, action))
     }
 
     let observeStart = clock.nowMs()
-    let snapshot = page()
-    let timings = StepTimings(actMs: actMs, settleMs: 0, observeMs: clock.nowMs() - observeStart, bridgeMs: nil)
-    return StepReply(results: results, page: snapshot, timings: timings, takeoverMs: nil, screenshotId: nil)
+    let placeholder = StepTimings(actMs: run.actMs, settleMs: run.settleMs, observeMs: Self.observePlaceholderMs, bridgeMs: nil)
+    let reserve = Self.replyFrameBytes + ContractCoding.encode(run.results).utf8.count + ContractCoding.encode(placeholder).utf8.count
+    let snapshot = page(reads: run.reads, deadlineMs: min(settings.readCallMs, run.observeEnd - observeStart), reserveBytes: reserve)
+    let timings = StepTimings(actMs: run.actMs, settleMs: run.settleMs, observeMs: clock.nowMs() - observeStart, bridgeMs: nil)
+    return StepReply(results: run.results, page: snapshot, timings: timings, takeoverMs: nil, screenshotId: nil)
+  }
+
+  public func timeSignals(_ request: SignalsTimingRequest) throws -> SignalsTiming {
+    guard (1...10_000).contains(request.count) else { throw BrowserError.invalidCall }
+    try locked {
+      guard occupant == nil else { throw BrowserError.busy }
+      occupant = .timing
+    }
+    defer { end() }
+    var sampleMs: [Double] = []
+    var notValues = 0
+    for _ in 0..<request.count {
+      let started = DispatchTime.now().uptimeNanoseconds
+      let reply = runtime.signals(deadlineMs: settings.readCallMs)
+      let micros = (DispatchTime.now().uptimeNanoseconds - started) / 1_000
+      if case .value = reply {
+        sampleMs.append(Double(micros) / 1_000)
+      } else {
+        notValues += 1
+      }
+    }
+    return SignalsTiming.summarize(count: request.count, notValues: notValues, sampleMs: sampleMs)
   }
 
   // MARK: Actions
 
-  private func run(_ action: ActionPayload, index: Int, remainingMs: Int, scope: TaskScope) -> ActionResult {
+  private func perform(_ action: ActionPayload, rawAction: String, index: Int, scope: TaskScope, run: inout StepRun) -> ActionResult {
+    guard let row = ActionRegistry.row(action.type) else {
+      run.stop = .afterFailure
+      return ActionResult(index: index, type: action.type, status: .notRun, reason: "invalid_action", detail: "action_type")
+    }
+    let begun = clock.nowMs()
+    var acted = act(action, row: row, rawAction: rawAction, index: index, scope: scope, endMs: run.end)
+    acted.result.ms = clock.nowMs() - begun
+    run.actMs += acted.result.ms ?? 0
+
+    var stageChanged = false
+    if acted.result.status == .ok, row.settle == .auto, action.settle != "skip" {
+      let settled = settle(rawAction: rawAction, before: acted.before, navigated: acted.navigated, run: &run)
+      acted.navigated = acted.navigated || settled.navigated
+      switch settled.end {
+      case .answered(let outcome):
+        switch outcome.result {
+        case .expectFailed:
+          acted.result.status = .noEffect
+          acted.result.reason = "expect_failed"
+        case .challenge:
+          waitForChallenge(run: &run)
+          acted.result.detail = "challenge_wait"
+        case .ok:
+          break
+        }
+        if let before = acted.before {
+          stageChanged = outcome.stage != before.stage
+        }
+      case .deadline where action.expect != nil:
+        acted.result.status = .outcomeUnknown
+        acted.result.reason = "deadline"
+      case .deadline, .unanswered:
+        break
+      }
+    }
+
+    if !activity.isActive {
+      if acted.result.status != .notRun {
+        var backgrounded = ActionResult(index: index, type: action.type, status: .outcomeUnknown, reason: "app_backgrounded")
+        backgrounded.ms = acted.result.ms
+        acted.result = backgrounded
+      }
+      run.stop = .appBackground
+    } else if acted.navigated {
+      run.stop = .afterNavigation
+    } else if acted.result.status != .ok {
+      run.stop = .afterFailure
+    } else if row.navigation {
+      run.stop = .afterNavigation
+    } else if stageChanged {
+      run.stop = .afterStageChange
+    }
+    if acted.result.status == .ok, row.readKind != nil, let read = acted.read {
+      run.reads.append(IndexedRead(index: index, read: read))
+    }
+    return acted.result
+  }
+
+  private func act(_ action: ActionPayload, row: ActionRow, rawAction: String, index: Int, scope: TaskScope, endMs: Int) -> Acted {
+    let deadline = max(min(row.defaultDeadlineMs, endMs - clock.nowMs()), 1)
+    let documents = driver.documentCounter
+    func loaded(_ outcome: LoadOutcome) -> Acted {
+      Acted(result: loadResult(outcome, index: index, type: action.type), navigated: driver.documentCounter > documents)
+    }
+    func refused(_ status: ActionStatus, _ reason: String, _ detail: String? = nil) -> Acted {
+      Acted(result: ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail))
+    }
     switch action.type {
     case "navigate":
-      let result: ActionResult
       switch PolicyGate.checkNavigate(targetId: action.targetId, url: action.url, scope: scope) {
       case .block(let status, let reason, let detail):
-        result = ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail)
+        return refused(status, reason, detail)
       case .allow:
-        let url = URL(string: action.url ?? "")!
-        result = loadResult(driver.load(url, deadlineMs: min(Self.navigateDeadlineMs, remainingMs)), index: index, type: action.type)
+        return loaded(driver.load(URL(string: action.url ?? "")!, deadlineMs: deadline))
       }
-      return result
-    case "go_back":
-      guard let back = driver.backURL() else {
-        return ActionResult(index: index, type: action.type, status: .notRun, reason: "no_history")
+    case "go_back", "go_forward":
+      let back = action.type == "go_back"
+      guard let target = back ? driver.backURL() : driver.forwardURL() else { return refused(.notRun, "no_history") }
+      guard target.scheme?.lowercased() == "about" || target.host.map(scope.allows(host:)) == true else {
+        return refused(.scopeBlocked, "host_outside_scope", back ? "back_target" : "forward_target")
       }
-      if back.scheme?.lowercased() != "about" && !(back.host.map(scope.allows(host:)) ?? false) {
-        return ActionResult(index: index, type: action.type, status: .scopeBlocked, reason: "host_outside_scope", detail: "back_target")
-      }
-      return loadResult(driver.goBack(deadlineMs: min(Self.backDeadlineMs, remainingMs)), index: index, type: action.type)
+      return loaded(back ? driver.goBack(deadlineMs: deadline) : driver.goForward(deadlineMs: deadline))
+    case "reload":
+      guard let url = driver.currentPage().url else { return refused(.notRun, "no_history") }
+      guard url.scheme?.lowercased() == "https" else { return refused(.scopeBlocked, "external_scheme", "scheme") }
+      guard TabRecovery.mayReload(url) else { return refused(.notRun, "stage_not_allowed", "reload_checkout") }
+      return loaded(driver.reload(deadlineMs: deadline))
     case "switch_tab":
-      guard let tab = action.index else {
-        return ActionResult(index: index, type: action.type, status: .notRun, reason: "invalid_action")
-      }
-      return driver.switchTab(to: tab)
-        ? ActionResult(index: index, type: action.type, status: .ok)
-        : ActionResult(index: index, type: action.type, status: .notRun, reason: "tab_missing")
+      guard let tab = action.index else { return refused(.notRun, "invalid_action") }
+      return driver.switchTab(to: tab) ? Acted(result: ActionResult(index: index, type: action.type, status: .ok)) : refused(.notRun, "tab_missing")
+    case _ where Self.pageActions.contains(action.type):
+      return pageAct(action, row: row, rawAction: rawAction, index: index, endMs: endMs)
     default:
-      let outcome = runtime.act(action, index: index, deadlineMs: min(Self.pageActionDeadlineMs, remainingMs))
-      return ActionResult(index: index, type: action.type, status: outcome.status, reason: outcome.reason, detail: outcome.detail)
+      return refused(.notRun, "not_sent", "phase_unavailable")
     }
+  }
+
+  private func pageAct(_ action: ActionPayload, row: ActionRow, rawAction: String, index: Int, endMs: Int) -> Acted {
+    let documents = driver.documentCounter
+    let refBase = RefBase.of(document: documents)
+    let targeted = action.ref != nil || action.selector != nil
+    let deadline = min(row.defaultDeadlineMs, endMs - clock.nowMs())
+    let reply = call(deadlineMs: deadline, { runtime.act(ActCall(index: index, rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
+    // The box follows an ok action, so it lands where act left the element. A refused action gets no box.
+    if let onHighlight, case .value(let outcome) = reply, outcome.status == .ok, driver.documentCounter == documents,
+       Self.highlighted.contains(action.type) || (action.type == "press_key" && targeted) {
+      let located = call(deadlineMs: min(settings.readCallMs, endMs - clock.nowMs()), { runtime.locate(LocateCall(rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
+      if case .value(.rect(let rect)) = located { onHighlight(rect) }
+    }
+    let navigated = driver.documentCounter > documents
+    func result(_ status: ActionStatus, _ reason: String? = nil, _ detail: String? = nil) -> ActionResult {
+      ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail)
+    }
+    switch reply {
+    case .value(let outcome):
+      if outcome.status == .ok, row.readKind != nil, outcome.read?.kind != row.readKind {
+        return Acted(result: result(.outcomeUnknown, "invalid_result"), navigated: navigated)
+      }
+      var acted = Acted(result: result(outcome.status, outcome.reason, outcome.detail), before: outcome.before, read: outcome.read, navigated: navigated)
+      acted.result.refHint = outcome.refHint
+      return acted
+    case .timedOut where navigated && row.readKind == nil, .invalid where navigated && row.readKind == nil:
+      return Acted(result: row.sideEffect ? result(.ok) : result(.timeout, "deadline"), navigated: true)
+    case .timedOut:
+      if tabIsDead() { return Acted(result: deadTab(index: index, type: action.type), navigated: navigated) }
+      return Acted(result: result(row.sideEffect ? .outcomeUnknown : .timeout, "deadline"), navigated: navigated)
+    case .invalid:
+      return Acted(result: result(.outcomeUnknown, "invalid_result"), navigated: navigated)
+    case .notSent(let detail):
+      return Acted(result: result(.notRun, "not_sent", detail), navigated: navigated)
+    }
+  }
+
+  private func settle(rawAction: String, before: ActBefore?, navigated: Bool, run: inout StepRun) -> (end: SettleEnd, navigated: Bool) {
+    var afterNavigation = navigated
+    for attempt in 0..<2 {
+      let now = clock.nowMs()
+      guard run.end > now else { return (.deadline, afterNavigation) }
+      let fullCap = afterNavigation ? settings.settleCapAfterNavigationMs : settings.settleCapMs
+      let cap = max(min(fullCap, run.end - now - Self.settleMarginMs), settings.pollMs)
+      let documents = driver.documentCounter
+      let settleCall = SettleCall(rawAction: rawAction, before: before, pollMs: settings.pollMs, quietMs: settings.quietMs, capMs: cap)
+      let reply = call(deadlineMs: min(cap + Self.settleMarginMs, run.end - now), { runtime.settle(settleCall, deadlineMs: $0) })
+      run.settleMs += clock.nowMs() - now
+      let navigatedNow = driver.documentCounter > documents
+      switch reply {
+      case .value(let outcome):
+        return (.answered(outcome), afterNavigation || navigatedNow)
+      case .invalid where navigatedNow && attempt == 0, .timedOut where navigatedNow && attempt == 0:
+        afterNavigation = true
+      case .timedOut:
+        return (.deadline, afterNavigation || navigatedNow)
+      case .invalid:
+        return (.unanswered, afterNavigation || navigatedNow)
+      case .notSent:
+        return (.unanswered, afterNavigation)
+      }
+    }
+    return (.unanswered, afterNavigation)
+  }
+
+  private func waitForChallenge(run: inout StepRun) {
+    let waitEnd = run.end + settings.challengeWaitMs
+    run.observeEnd = max(run.observeEnd, waitEnd)
+    let pollEnd = waitEnd - settings.readCallMs
+    let started = clock.nowMs()
+    var now = started
+    var done = false
+    while !done, now < pollEnd, activity.isActive {
+      let documents = driver.documentCounter
+      let reply = call(deadlineMs: min(settings.readCallMs, pollEnd - now), { runtime.signals(deadlineMs: $0) })
+      switch reply {
+      case .value(let signals) where signals.challenge != true:
+        done = true
+      case .notSent:
+        done = true
+      case .invalid where driver.documentCounter == documents:
+        done = true
+      case .value, .timedOut, .invalid:
+        clock.pause(ms: settings.pollMs)
+        now = clock.nowMs()
+      }
+    }
+    run.settleMs += clock.nowMs() - started
+  }
+
+  private func call<Value>(deadlineMs: Int, _ body: (Int) -> RuntimeReply<Value>) -> RuntimeReply<Value> {
+    let started = clock.nowMs()
+    let reply = body(max(deadlineMs, 1))
+    if case .timedOut = reply {
+      if silentSinceMs == nil { silentSinceMs = started }
+    } else {
+      silentSinceMs = nil
+    }
+    return reply
+  }
+
+  private func tabIsDead() -> Bool {
+    guard let silentSinceMs else { return false }
+    return clock.nowMs() - silentSinceMs >= RecoverySettings.standard.deadTabLimitMs
+  }
+
+  private func deadTab(index: Int, type: String) -> ActionResult {
+    let current = driver.currentPage().url
+    let rebuilt = driver.lastCommittedGetURL().map { target in
+      TabRecovery.mayReload(current: current, target: target) && driver.rebuildActiveTab(at: target)
+    } ?? false
+    if rebuilt { silentSinceMs = nil }
+    return ActionResult(index: index, type: type, status: .outcomeUnknown, reason: "no_response", detail: rebuilt ? "tab_rebuilt" : "tab_unresponsive")
   }
 
   /// Contract I04: each result carries the ref of its action, and the target_id of a navigate
@@ -182,9 +443,19 @@ public final class StepRunner {
 
   // MARK: State
 
-  private func page() -> PageSnapshot {
+  private func page(reads: [IndexedRead] = [], deadlineMs: Int, reserveBytes: Int = 0) -> PageSnapshot {
     let facts = driver.currentPage()
-    return mode.mode == .user ? ObservationBuilder.withheld(facts) : ObservationBuilder.snapshot(facts)
+    if mode.mode == .user { return ObservationBuilder.withheld(facts) }
+    var limits = CompositionLimits.standard
+    limits.replyBytes = max(limits.replyBytes - reserveBytes, 0)
+    let parts: ObserveParts
+    if activity.isActive, !facts.terminated,
+       case .value(let observed) = call(deadlineMs: deadlineMs, { runtime.observe(ObserveCall(refBase: RefBase.of(document: driver.documentCounter), paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: $0) }) {
+      parts = observed
+    } else {
+      parts = ObserveParts(stage: "unknown", content: .unavailable(facts.terminated ? "process_terminated" : "loading"))
+    }
+    return ObservationComposer.compose(facts: facts, parts: parts, reads: reads, limits: limits)
   }
 
   private func requireTask(_ taskId: String) throws -> TaskScope {
@@ -192,11 +463,11 @@ public final class StepRunner {
     return scope
   }
 
-  private func begin(_ request: StepRequest) throws -> TaskScope {
+  private func begin(_ claim: Occupant, taskId: String) throws -> TaskScope {
     try locked {
-      guard runningToolUseId == nil else { throw BrowserError.busy }
-      guard let scope, scope.taskId == request.taskId else { throw BrowserError.noRunningTask }
-      runningToolUseId = request.toolUseId
+      guard occupant == nil else { throw BrowserError.busy }
+      guard let scope, scope.taskId == taskId else { throw BrowserError.noRunningTask }
+      occupant = claim
       startedActions = 0
       cancelRequested = false
       return scope
@@ -205,14 +476,18 @@ public final class StepRunner {
 
   private func end() {
     locked {
-      runningToolUseId = nil
+      occupant = nil
       cancelRequested = false
     }
   }
 
-  private func markStarted() { locked { startedActions += 1 } }
-
-  private func takeCancel() -> Bool { locked { cancelRequested } }
+  private func beginAction() -> Bool {
+    locked {
+      if cancelRequested { return false }
+      startedActions += 1
+      return true
+    }
+  }
 
   private func locked<T>(_ body: () throws -> T) rethrows -> T {
     lock.lock()

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offer card</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  h1 { font-size: 18px; padding: 12px; }
+  offer-card { display: block; margin: 12px; }
+</style>
+</head>
+<body>
+<h1>Today's offers</h1>
+<offer-card></offer-card>
+<script>
+  const root = document.querySelector('offer-card').attachShadow({ mode: 'open' })
+  root.innerHTML = `
+    <style>
+      .card { padding: 16px; border: 1px solid #ddd; border-radius: 8px; }
+      p { margin-bottom: 12px; }
+      button { padding: 10px 20px; }
+    </style>
+    <div class="card">
+      <p>Free delivery on orders above 199</p>
+      <button type="button">Claim offer</button>
+    </div>`
+</script>
+</body>
+</html>

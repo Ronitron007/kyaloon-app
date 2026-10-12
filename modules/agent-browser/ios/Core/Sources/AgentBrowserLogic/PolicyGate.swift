@@ -64,10 +64,8 @@ public enum GateDecision: Equatable {
 
 /// The phase A policy gate. Phase C adds the order gate for clicks, the secret gate and the power rules.
 public enum PolicyGate {
-  /// A `navigate` must name a pinned target, use that target's URL, stay in scope,
-  /// and must not be a checkout route.
   public static func checkNavigate(targetId: String?, url: String?, scope: TaskScope) -> GateDecision {
-    guard let targetId, let url, let parsed = URL(string: url) else {
+    guard let url, let parsed = URL(string: url) else {
       return .block(status: .notRun, reason: "invalid_action", detail: "navigate_fields")
     }
     guard parsed.scheme?.lowercased() == "https" else {
@@ -76,7 +74,7 @@ public enum PolicyGate {
     guard let host = parsed.host, scope.allows(host: host) else {
       return .block(status: .scopeBlocked, reason: "host_outside_scope", detail: "host")
     }
-    guard scope.targets.contains(where: { $0.targetId == targetId && $0.url == url }) else {
+    if let targetId, !scope.targets.contains(where: { $0.targetId == targetId && $0.url == url }) {
       return .block(status: .notRun, reason: "target_unknown", detail: "target_url_pair")
     }
     if SitePolicy.isCheckoutRoute(parsed) {

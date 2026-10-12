@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Example Whey Protein 2 lb</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { overflow-x: hidden; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  h1 { font-size: 18px; padding: 12px; }
+  .drawer { position: fixed; top: 0; left: 390px; width: 320px; height: 100%; padding: 16px; background: #fff; border-left: 1px solid #ddd; }
+  .line { display: flex; align-items: center; gap: 12px; }
+  .line button { width: 36px; height: 36px; }
+</style>
+</head>
+<body>
+<h1>Example Whey Protein, Chocolate, 2 lb</h1>
+<aside class="drawer" aria-label="Cart">
+  <h2>Cart</h2>
+  <div class="line">
+    <span>Example Whey Protein 2 lb</span>
+    <button id="minus" type="button" aria-label="Remove one">&minus;</button>
+    <span id="quantity">2</span>
+    <button id="plus" type="button" aria-label="Add one">+</button>
+  </div>
+</aside>
+<script>
+  const quantity = document.querySelector('#quantity')
+  document.querySelector('#minus').addEventListener('click', () => { quantity.textContent = String(Number(quantity.textContent) - 1) })
+  document.querySelector('#plus').addEventListener('click', () => { quantity.textContent = String(Number(quantity.textContent) + 1) })
+</script>
+</body>
+</html>
