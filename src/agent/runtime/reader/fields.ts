@@ -41,6 +41,11 @@ const RECEIVE_VERB = /\b(?:sen(?:t|d|ds|ding)|receive[ds]?|get|texted)\b|भे�
 const PHONE_LENGTH = 10
 const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms|whats.?app|भेज|${PHONE_DIGITS}|${[...PHONE_LABELS, ...CHROMIUM.EMAIL_ADDRESS].join('|')})`
 const CARD_EXPIRY = 'expir|\\bexp\\.?\\s?(?:date|month|year|mm|yy)\\b|valid\\s?(?:thru|through|till|until)\\b|\\bmm\\s?/\\s?yy\\b|एक्सपायरी|समाप्ति.?(?:तिथि|माह|महीना|वर्ष|साल)'
+const PIN_WORD = '(?:\\bpin\\b|पिन)'
+const PLACE_WORD = '(?:deliver\\w*|area|location|डिलीवरी|क्षेत्र)'
+// A delivery pincode: "PIN" next to "6 digit" or to a delivery word. A UPI PIN matches the secret rules first, and a
+// "PIN" with no such word stays a secret through the code length rule.
+const PINCODE_PIN = `(?:6|six|छह)\\s?(?:digit|अंक)\\S*(?:\\s\\S+){0,2}\\s?${PIN_WORD}|${PLACE_WORD}\\W{0,3}${PIN_WORD}|${PIN_WORD}\\W{0,3}(?:of|for|to)?\\W{0,3}${PLACE_WORD}`
 
 const SECRET_LABELS = labelRules(
   ['otp', [`${CODE_WORD}[\\s\\S]*${SENT_OR_CONTACT}|${SENT_OR_CONTACT}[\\s\\S]*${CODE_WORD}`]],
@@ -56,7 +61,7 @@ const SECRET_LABELS = labelRules(
 )
 
 const OTHER_LABELS = labelRules(
-  ['pincode', CHROMIUM.ZIP_CODE],
+  ['pincode', [...CHROMIUM.ZIP_CODE, PINCODE_PIN]],
   ['phone', PHONE_LABELS],
   ['email', CHROMIUM.EMAIL_ADDRESS],
   ['address_line2', ['line.?(?:2|two)\\b|address.?2|addr.?2']],

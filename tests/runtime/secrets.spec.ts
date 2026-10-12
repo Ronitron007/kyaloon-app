@@ -210,3 +210,20 @@ test.describe('secret-editable.html', () => {
     ])
   })
 })
+
+test.describe('pincode-box.html', () => {
+  test('a six-digit box whose placeholder says 6 digit PIN is a pincode that input_text fills, and the UPI PIN box next to it stays refused', async ({ page }) => {
+    await open(page, 'pincode-box.html')
+    const boxes = elements(contentItems(await observe(page)))
+      .filter((item) => item.attrs.field !== undefined)
+      .map((item) => [item.name, item.attrs.field, item.attrs.value])
+    expect(boxes).toEqual([
+      ['Deliver to', 'pincode', ''],
+      ['Enter UPI PIN', 'upi_pin', ''],
+    ])
+    expect(await act(page, { type: 'input_text', selector: '#pin', text: '560034' })).toMatchObject({ status: 'ok' })
+    expect(await page.inputValue('#pin')).toBe('560034')
+    expect(await act(page, { type: 'input_text', selector: '#upi', text: '123456' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('#upi')).toBe('')
+  })
+})

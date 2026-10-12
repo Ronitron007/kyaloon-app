@@ -150,4 +150,19 @@ describe('classifyField', () => {
   ])('a code word after the phone words makes a one-time code: %s gives %s', (_name, field, facts) => {
     expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
   })
+
+  it.each<[string, FieldClass, Partial<FieldFacts>]>([
+    ['a numeric box of 6 characters with the label Deliver to and the placeholder 6 digit PIN', 'pincode', { label: 'Deliver to', placeholder: '6 digit PIN', inputmode: 'numeric', maxlength: 6 }],
+    ['the label Delivery PIN', 'pincode', { label: 'Delivery PIN', inputmode: 'numeric', maxlength: 6 }],
+    ['the placeholder Area PIN', 'pincode', { placeholder: 'Area PIN' }],
+    ['the label PIN for delivery', 'pincode', { label: 'PIN for delivery' }],
+    ['the Hindi label डिलीवरी पिन', 'pincode', { label: 'डिलीवरी पिन', inputmode: 'numeric', maxlength: 6 }],
+    ['the Hindi placeholder 6 अंकों का पिन', 'pincode', { placeholder: '6 अंकों का पिन', inputmode: 'numeric', maxlength: 6 }],
+    ['a numeric box of 6 characters with the label Enter UPI PIN', 'upi_pin', { label: 'Enter UPI PIN', inputmode: 'numeric', maxlength: 6 }],
+    ['a numeric box of 6 characters with the label PIN and no other word', 'otp', { label: 'PIN', inputmode: 'numeric', maxlength: 6 }],
+    ['a six-box code row with no words', 'otp', { maxlength: 1, inputmode: 'numeric', groupSize: 6 }],
+    ['a numeric box of 6 characters with no words', 'otp', { inputmode: 'numeric', maxlength: 6 }],
+  ])('a pincode word wins over the code length: %s gives %s', (_name, field, facts) => {
+    expect(classifyField({ ...NO_FACTS, ...facts })).toBe(field)
+  })
 })

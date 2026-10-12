@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delivery location</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; padding: 12px; }
+  h1 { font-size: 20px; margin-bottom: 12px; }
+  label { display: block; margin: 12px 0 4px; }
+  input { height: 40px; padding: 0 8px; }
+  button { display: block; height: 44px; margin-top: 12px; padding: 0 24px; }
+</style>
+</head>
+<body>
+<h1>Where should we deliver?</h1>
+<!-- A six-digit numeric box with no pincode word in its label: only the placeholder says PIN. -->
+<label for="pin">Deliver to</label>
+<input id="pin" inputmode="numeric" maxlength="6" placeholder="6 digit PIN">
+<button type="button">Check</button>
+<label for="upi">Enter UPI PIN</label>
+<input id="upi" inputmode="numeric" maxlength="6">
+</body>
+</html>
