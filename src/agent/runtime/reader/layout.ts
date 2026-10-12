@@ -66,20 +66,23 @@ export function layerKind(box: Box, vp: Viewport, text: string): LayerKind {
   return 'overlay'
 }
 
-export function positionReader(vp: Viewport): (element: Element) => ElementPosition | undefined {
-  const cache = new Map<Element, ElementPosition | undefined>()
+export type Anchor = { element: Element; position: ElementPosition; bottomBar: boolean }
+
+export function anchorReader(vp: Viewport): (element: Element) => Anchor | undefined {
+  const cache = new Map<Element, Anchor | undefined>()
   return (element) => {
     const chain: Element[] = []
-    let found: ElementPosition | undefined
+    let found: Anchor | undefined
     for (let node: Element | undefined = element; node && node !== document.body; node = parentElementOrShadowHost(node)) {
       if (cache.has(node)) {
         found = cache.get(node)
         break
       }
       chain.push(node)
-      const position = getComputedStyle(node).position
-      if (position === 'fixed' || position === 'sticky') {
-        found = anchoredPosition(node.getBoundingClientRect(), vp)
+      const style = getComputedStyle(node)
+      if (style.position === 'fixed' || style.position === 'sticky') {
+        const position = anchoredPosition(node.getBoundingClientRect(), vp)
+        found = { element: node, position, bottomBar: position === 'sticky_bottom' && (style.position === 'fixed' || style.bottom !== 'auto') }
         break
       }
     }

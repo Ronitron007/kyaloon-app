@@ -5,14 +5,14 @@ import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS
 import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
 import { readFrames } from './frames'
-import { holdsControl, identityOf, isFormNode, mapNode, subtreeText, textItem, type Mapped } from './items'
-import { coverage, hitAt, isLayerCandidate, layerKind, locate, positionReader, reaches, view, viewport, type Box, type Viewport } from './layout'
+import { identityOf, isControl, isFormNode, mapNode, subtreeText, textItem, type Mapped } from './items'
+import { anchorReader, coverage, hitAt, isLayerCandidate, layerKind, locate, reaches, view, viewport, type Box, type Viewport } from './layout'
 import { readSignals } from './signals'
 import { readStage, rememberPaymentHosts } from './stage'
 
 type LayerParts = ObserveParts['blocking'][number]
 type Layer = { parts: LayerParts; root: AriaNodeJSON; element: Element }
-type Scope = { box: Box; element: Element; layer: Layer | undefined; leafControls: boolean }
+type Scope = { box: Box; element: Element; layer: Layer | undefined }
 
 export function observe(call: ObserveCall): ObserveParts {
   refs.setBase(call.ref_base)
@@ -32,7 +32,7 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
   const tree = readAriaTree(body)
   const layers = findLayers(tree, vp)
   const layerOfRoot = new Map(layers.map((layer) => [layer.root, layer]))
-  const positionOf = positionReader(vp)
+  const anchorOf = anchorReader(vp)
   const content: ObservationItem[] = []
   const landmarks: string[] = []
   let above = 0
@@ -46,7 +46,7 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
   const toItem = (mapped: Mapped, element: Element | undefined, layer: Layer | undefined): ObservationItem => {
     if (mapped.kind === 'static') return mapped.item
     if (element !== undefined) refs.see(mapped.ref, identityOf(element))
-    const pos = layer === undefined && element !== undefined ? positionOf(element) : undefined
+    const pos = layer === undefined && element !== undefined ? anchorOf(element)?.position : undefined
     const attrs = pos === undefined ? mapped.attrs : { ...mapped.attrs, pos }
     return { kind: 'element', fresh: refs.isFresh(mapped.ref), ref: mapped.ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }
   }
@@ -68,8 +68,20 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     }
   }
 
-  const isBareBottomBar = (node: AriaNodeJSON, element: Element, parent: Element): boolean =>
-    positionOf(element) === 'sticky_bottom' && positionOf(parent) === undefined && !holdsControl(node, tree)
+  const controlAnchors = new Set<Element>()
+  const findControls = (node: AriaNodeJSON | string): void => {
+    if (typeof node === 'string') return
+    const element = tree.elementOf(node)
+    const anchor = element !== undefined && isControl(node, element) ? anchorOf(element) : undefined
+    if (anchor !== undefined) controlAnchors.add(anchor.element)
+    node.children?.forEach(findControls)
+  }
+  tree.nodes.forEach(findControls)
+
+  const isBareBottomBar = (element: Element): boolean => {
+    const anchor = anchorOf(element)
+    return anchor !== undefined && anchor.bottomBar && !controlAnchors.has(anchor.element)
+  }
 
   const visit = (node: AriaNodeJSON | string, scope: Scope): void => {
     if (typeof node === 'string') {
@@ -80,8 +92,8 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     const element = tree.elementOf(node)
     const box = node.box ?? scope.box
     const layer = layerOfRoot.get(node) ?? scope.layer
-    const leafControls = layer !== undefined || scope.leafControls || (element !== undefined && isBareBottomBar(node, element, scope.element))
-    const inner: Scope = { box, element: element ?? scope.element, layer, leafControls }
+    const inner: Scope = { box, element: element ?? scope.element, layer }
+    const leafControls = layer !== undefined || isBareBottomBar(inner.element)
     if (!layerOfRoot.has(node)) {
       const mapped = mapNode(node, tree, leafControls)
       if (mapped !== undefined) {
@@ -93,7 +105,7 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
   }
 
   const bodyRect = body.getBoundingClientRect()
-  const root: Scope = { box: { x: bodyRect.x, y: bodyRect.y, width: bodyRect.width, height: bodyRect.height }, element: body, layer: undefined, leafControls: false }
+  const root: Scope = { box: { x: bodyRect.x, y: bodyRect.y, width: bodyRect.width, height: bodyRect.height }, element: body, layer: undefined }
   tree.nodes.forEach((node) => visit(node, root))
 
   const blocking = layers

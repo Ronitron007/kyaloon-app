@@ -69,8 +69,8 @@ export function identityOf(element: Element): string {
   return `${getAriaRole(element) ?? 'generic'} ${pageString(normalizeWhiteSpace(name).replace(DIGIT_RUNS, '#'), LABEL_UNITS)}`
 }
 
-export function holdsControl(node: AriaNodeJSON, tree: AriaTree): boolean {
-  return elementRole(node, tree.elementOf(node)) !== undefined || hasActionableBelow(node, tree)
+export function isControl(node: AriaNodeJSON, element: Element): boolean {
+  return elementRole(node, element) !== undefined
 }
 
 export function isFormNode(node: AriaNodeJSON): boolean {

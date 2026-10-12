@@ -235,7 +235,7 @@ test.describe('product.html', () => {
 })
 
 test.describe('seo-heading.html', () => {
-  test('an icon glyph is not a text item, but a quantity 1, a lone ₹, a size letter, the − and + of a plain stepper, and a split % stay, as generic elements in a bottom bar with no control', async ({ page }) => {
+  test('an icon glyph is not a text item, but a quantity 1, a lone ₹, a size letter, the − and + of a plain stepper, and a split % stay', async ({ page }) => {
     await open(page, 'seo-heading.html')
     const lines = contentItems(await observe(page)).map(line)
     expect(lines).toContain('text "Delivery in 8 minutes"')
@@ -245,10 +245,10 @@ test.describe('seo-heading.html', () => {
     await page.evaluate(() => {
       const bar = document.querySelector('.add-bar')
       if (bar === null) throw new Error('seo-heading.html has no add bar')
-      bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div><div style="display:flex;gap:8px"><div>−</div><div>2</div><div>+</div><div>20</div><div>%</div></div>'
+      bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div><div style="display:flex;gap:8px"><div>−</div><div>2</div><div>+</div><div>20</div><div>%</div><button type="button">Buy</button></div>'
     })
     const kept = contentItems(await observe(page)).map(line)
-    expect(kept).toEqual(expect.arrayContaining(['₹', '4,407', 'M', '1', '−', '2', '+', '20', '%'].map((name) => `*generic ${JSON.stringify(name)} pos="sticky_bottom"`)))
+    expect(kept).toEqual(expect.arrayContaining(['text "₹"', 'text "4,407"', 'text "M"', 'text "1"', 'text "−"', 'text "2"', 'text "+"', 'text "20"', 'text "%"']))
     expect(kept).not.toContain('text "œ"')
     expect(kept).not.toContain('text "!"')
   })
@@ -290,6 +290,49 @@ test.describe('plain-controls.html', () => {
     const parts = await observe(page)
     for (const name of ['Change', 'See all']) expect(await act(page, { type: 'click', ref: refNamed(parts, name) })).toMatchObject({ status: 'ok' })
     expect(await page.evaluate(() => Reflect.get(window, 'clicks'))).toEqual(['change-address', 'see-all'])
+  })
+})
+
+test.describe('plain-controls.html: bottom bars', () => {
+  test('a bar is bare only when no element under its fixed element is a control, also when the fixed element has pointer-events none', async ({ page }) => {
+    await open(page, 'plain-controls.html')
+    await page.evaluate(() => {
+      const bar = document.querySelector('.product-bar')
+      if (!(bar instanceof HTMLElement)) throw new Error('plain-controls.html has no product bar')
+      bar.style.pointerEvents = 'none'
+      for (const child of bar.children) if (child instanceof HTMLElement) child.style.pointerEvents = 'auto'
+    })
+    expect(contentItems(await observe(page)).map(line).slice(-3)).toEqual(['text "907 g"', 'text "₹4,407"', 'button "ADD" pos="sticky_bottom"'])
+  })
+
+  test('a sticky bar with top 0 is not a bottom bar, also when it sits low on the screen', async ({ page }) => {
+    await open(page, 'plain-controls.html')
+    await page.evaluate(() => {
+      const spacer = document.createElement('div')
+      const header = document.createElement('div')
+      header.textContent = 'Bestsellers this week'
+      header.style.cssText = 'position:sticky;top:0;padding:8px 12px;background:#fff;font-weight:600'
+      document.querySelector('.note')?.after(spacer, header)
+      const box = header.getBoundingClientRect()
+      spacer.style.height = `${Math.max(0, innerHeight * 0.75 - box.height / 2 - box.top)}px`
+    })
+    expect(contentItems(await observe(page)).map(line)).toContain('text "Bestsellers this week"')
+  })
+
+  test('a known limit: a cart bar that shares its fixed element with links gets no ref', async ({ page }) => {
+    await open(page, 'plain-controls.html')
+    await page.evaluate(() => {
+      const cart = document.querySelector('.cart-bar')
+      if (!(cart instanceof HTMLElement)) throw new Error('plain-controls.html has no cart bar')
+      const holder = document.createElement('div')
+      holder.style.cssText = 'position:fixed;left:0;right:0;bottom:64px;z-index:10;background:#fff'
+      cart.style.position = 'static'
+      holder.append(cart)
+      holder.insertAdjacentHTML('beforeend', '<nav style="display:flex;gap:24px;padding:4px 12px"><a href="#home">Home</a><a href="#offers">Offers</a></nav>')
+      document.body.append(holder)
+    })
+    const lines = contentItems(await observe(page)).map(line)
+    expect(lines).toEqual(expect.arrayContaining(['text "1 item"', 'text "₹ 4407"', 'text "View Cart"', 'link "Home" pos="sticky_bottom"']))
   })
 })
 
