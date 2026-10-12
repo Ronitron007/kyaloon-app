@@ -3,7 +3,7 @@ import { normalizeWhiteSpace } from '../text'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { getAriaRole } from '../vendor/playwright/injected/roleUtils'
 import { ADDRESS_LINE_CLASSES, pageFields, type PageField } from './fields'
-import { APP_WALL, isLayerCandidate, viewport, type Viewport } from './layout'
+import { APP_WALL, elementAt, flatParent, flatText, isLayerCandidate, queryAllDeep, viewport, type Viewport } from './layout'
 import { readStage } from './stage'
 
 export const MAX_INR = 1_000_000
@@ -224,20 +224,20 @@ function cartCountIn(label: string): number | undefined {
 
 function layerTexts(): string[] {
   const vp = viewport()
-  const layers = new Set(Array.from(document.querySelectorAll(DIALOGS)).filter(isElementVisible))
+  const layers = new Set(queryAllDeep(DIALOGS).filter(isElementVisible))
   for (const y of PROBES) {
     for (const x of PROBES) {
-      const hit = document.elementFromPoint(x * vp.width, y * vp.height)
-      const layer = hit === null ? undefined : outermostLayer(hit, vp)
+      const hit = elementAt({ x: x * vp.width, y: y * vp.height })
+      const layer = hit === undefined ? undefined : outermostLayer(hit, vp)
       if (layer !== undefined) layers.add(layer)
     }
   }
-  return Array.from(layers, (layer) => layer.textContent ?? '')
+  return Array.from(layers, flatText)
 }
 
 function outermostLayer(element: Element, vp: Viewport): Element | undefined {
   let layer: Element | undefined
-  for (let node: Element | null = element; node !== null && node !== document.body; node = node.parentElement) {
+  for (let node: Element | undefined = element; node !== undefined && node !== document.body; node = flatParent(node)) {
     if (isLayerCandidate(node.getAttribute('role') ?? '', node, node.getBoundingClientRect(), vp)) layer = node
   }
   return layer

@@ -1,6 +1,6 @@
 import type { ElementPosition, LayerKind } from '../../agent-contracts'
 import { normalizeWhiteSpace } from '../text'
-import { isElementVisible, isInsideScope, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
+import { elementSafeTagName, isElementVisible, isInsideScope, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
 import { isElementHiddenForAria } from '../vendor/playwright/injected/roleUtils'
 
 export type Box = { x: number; y: number; width: number; height: number }
@@ -8,6 +8,8 @@ export type TextRun = { text: string; nodes: Text[] }
 export type Viewport = { width: number; height: number }
 export type View = { screen: number; screens: number; width: number; height: number; scrolled: number }
 export type Location = { placement: 'inside'; part: Box } | { placement: 'above' | 'below' | 'aside' }
+
+const CODE_TAGS = new Set(['SCRIPT', 'STYLE'])
 
 export function scroller(): Element {
   return document.scrollingElement ?? document.documentElement
@@ -94,6 +96,33 @@ export function elementAt(point: { x: number; y: number }): Element | undefined 
     element = inner
   }
   return element
+}
+
+export function flatChildren(element: Element): Iterable<Node> {
+  if (element.shadowRoot) return element.shadowRoot.childNodes
+  if (element instanceof HTMLSlotElement) {
+    const assigned = element.assignedNodes({ flatten: true })
+    return assigned.length > 0 ? assigned : element.childNodes
+  }
+  return element.childNodes
+}
+
+export function flatParent(element: Element): Element | undefined {
+  return element.assignedSlot ?? parentElementOrShadowHost(element)
+}
+
+export function flatText(node: Node): string {
+  if (node instanceof Text) return node.data
+  if (!(node instanceof Element) || CODE_TAGS.has(elementSafeTagName(node))) return ''
+  return Array.from(flatChildren(node), flatText).join('')
+}
+
+export function queryAllDeep(selector: string, root: Document | ShadowRoot = document): Element[] {
+  const found = Array.from(root.querySelectorAll(selector))
+  for (const element of root.querySelectorAll('*')) {
+    if (element.shadowRoot) found.push(...queryAllDeep(selector, element.shadowRoot))
+  }
+  return found
 }
 
 export function hitAt(part: Box): Element | undefined {

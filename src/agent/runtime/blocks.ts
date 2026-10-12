@@ -1,4 +1,5 @@
 import { isField } from './reader/fields'
+import { flatChildren } from './reader/layout'
 import { normalizeWhiteSpace } from './text'
 import { elementSafeTagName, parentElementOrShadowHost } from './vendor/playwright/injected/domUtils'
 
@@ -42,7 +43,7 @@ export function textBlocks(root: Element, skip: (element: Element) => boolean = 
       flush()
       owner = node
     }
-    for (const child of childrenOf(node)) visit(child, style.visibility === 'visible')
+    for (const child of flatChildren(node)) visit(child, style.visibility === 'visible')
     if (block) {
       flush()
       owner = outer
@@ -77,13 +78,4 @@ function insideField(element: Element): boolean {
 
 function isHeading(element: Element): boolean {
   return /^H[1-6]$/.test(elementSafeTagName(element)) || element.getAttribute('role') === 'heading'
-}
-
-function childrenOf(element: Element): Iterable<Node> {
-  if (element.shadowRoot) return element.shadowRoot.childNodes
-  if (element instanceof HTMLSlotElement) {
-    const assigned = element.assignedNodes({ flatten: true })
-    return assigned.length > 0 ? assigned : element.childNodes
-  }
-  return element.childNodes
 }
