@@ -457,4 +457,28 @@ test.describe('shadow-root.html', () => {
     expect(content.map(line)).toEqual(['heading 1 "Today\'s offers"', 'text "Free delivery on orders above 199"', 'button "Claim offer"'])
     expect(elements(content).find((item) => item.name === 'Claim offer')?.ref).toBeGreaterThan(REF_BASE)
   })
+
+  const TOP_BAR = 'position:fixed;top:0;left:0;right:0;height:48px;z-index:5;background:#fff'
+  const SHEET = 'position:fixed;left:0;right:0;bottom:0;height:50%;z-index:5;background:#fff'
+  const APP_WALL = '<h2>Get the blinkit app</h2> <button type="button">Continue on web</button>'
+  const shadowLayers = [
+    { name: 'a location dialog away from each probe point', signal: 'location_prompt', set: true, host: '', shadow: `<div role="dialog" style="${TOP_BAR}">Select your delivery location</div>`, light: '' },
+    { name: 'a fixed app wall with no role', signal: 'app_wall', set: true, host: '', shadow: `<div style="${SHEET}">${APP_WALL}</div>`, light: '' },
+    { name: 'a fixed app wall with slotted text', signal: 'app_wall', set: true, host: '', shadow: `<div style="${SHEET}"><slot></slot></div>`, light: `<div style="height:100%">${APP_WALL}</div>` },
+    { name: 'a fixed host with the app wall text', signal: 'app_wall', set: true, host: SHEET, shadow: APP_WALL, light: '' },
+    { name: 'a fixed host with a size choice and an app selector in its shadow style', signal: 'app_wall', set: false, host: SHEET, shadow: '<style>.download-app-banner { display: none }</style><p>Choose a size</p>', light: '' },
+  ] as const
+  for (const layer of shadowLayers) {
+    test(`${layer.name} inside an open shadow root: ${layer.signal} is ${layer.set ? 'set' : 'absent'}`, async ({ page }) => {
+      await open(page, 'shadow-root.html')
+      await page.evaluate(({ host, shadow, light }) => {
+        const element = document.createElement('layer-host')
+        element.style.cssText = host
+        element.innerHTML = light
+        element.attachShadow({ mode: 'open' }).innerHTML = shadow
+        document.body.append(element)
+      }, layer)
+      expect((await observe(page)).signals[layer.signal]).toBe(layer.set ? true : undefined)
+    })
+  }
 })
