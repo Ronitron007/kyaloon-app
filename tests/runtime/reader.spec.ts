@@ -98,6 +98,37 @@ test.describe('product.html', () => {
     expect((await observe(page)).signals.price_inr).toBe(194)
   })
 
+  test('a price in the page header, as in a free delivery strip, is not price_inr', async ({ page }) => {
+    await open(page, 'product.html')
+    await page.evaluate(() => {
+      const strip = document.createElement('div')
+      strip.innerHTML = 'Free delivery above <b>₹199</b>'
+      document.querySelector('header')?.prepend(strip)
+    })
+    expect((await observe(page)).signals.price_inr).toBe(194)
+  })
+
+  test('a price in the header of an article is price_inr, because that header is not the page banner', async ({ page }) => {
+    await open(page, 'product.html')
+    await page.evaluate(() => {
+      const article = document.createElement('article')
+      article.innerHTML = '<header><span>₹179</span></header>'
+      document.querySelector('h1')?.after(article)
+    })
+    expect((await observe(page)).signals.price_inr).toBe(179)
+  })
+
+  test('a price on the second screen is price_inr when the first screen shows no price', async ({ page }) => {
+    await open(page, 'product.html')
+    await page.evaluate(() => {
+      const spacer = document.createElement('div')
+      spacer.style.height = `${window.innerHeight}px`
+      document.querySelector('.price')?.before(spacer)
+    })
+    expect(await page.evaluate(() => (document.querySelector('.price .now')?.getBoundingClientRect().top ?? 0) > window.innerHeight)).toBe(true)
+    expect((await observe(page)).signals.price_inr).toBe(194)
+  })
+
   test('a location dialog sets location_prompt', async ({ page }) => {
     await open(page, 'product.html')
     await page.evaluate(() => {
@@ -132,6 +163,19 @@ test.describe('seo-heading.html', () => {
 test.describe('listing.html', () => {
   test('a listing with three priced cards on the first screen gives no price_inr and no out_of_stock', async ({ page }) => {
     await open(page, 'listing.html')
+    const parts = await observe(page)
+    expect(parts.stage).toBe('listing')
+    expect(parts.signals).toEqual({})
+  })
+
+  test('a listing whose three priced cards sit on the second screen gives no price_inr', async ({ page }) => {
+    await open(page, 'listing.html')
+    await page.evaluate(() => {
+      const spacer = document.createElement('div')
+      spacer.style.height = `${window.innerHeight}px`
+      document.querySelector('.grid')?.before(spacer)
+    })
+    expect(await page.evaluate(() => (document.querySelector('.card')?.getBoundingClientRect().top ?? 0) > window.innerHeight)).toBe(true)
     const parts = await observe(page)
     expect(parts.stage).toBe('listing')
     expect(parts.signals).toEqual({})

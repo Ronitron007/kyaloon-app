@@ -1,6 +1,7 @@
 import type { Signals } from '../../agent-contracts'
 import { normalizeWhiteSpace } from '../text'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
+import { getAriaRole } from '../vendor/playwright/injected/roleUtils'
 import { ADDRESS_LINE_CLASSES, pageFields, type PageField } from './fields'
 import { APP_WALL, isLayerCandidate, viewport, type Viewport } from './layout'
 import { readStage } from './stage'
@@ -24,6 +25,7 @@ const CART_CONTROLS = 'a, button, [role="button"], [role="link"], [class*="cart"
 const LOGIN_SCOPES = 'form, dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]'
 const DIALOGS = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open]'
 const STRUCK_TAGS = new Set(['s', 'del', 'strike'])
+const CHROME_ROLES = new Set(['banner', 'navigation'])
 const SPARSE_BODY_UNITS = 200
 const MAX_CART_LABEL_UNITS = 40
 const MAX_REGION_NODES = 300
@@ -102,17 +104,19 @@ function addControls(): Element[] {
 }
 
 function readProduct(): Product {
-  const nodes = firstScreen()
   const priced = new Set<Node>(pricedAddControls())
-  if (nodes.filter((node) => priced.has(node)).length > 1 && readStage() !== 'product') return {}
-  let price: number | undefined
+  const isOneProduct = (nodes: Array<Element | Text>): boolean => nodes.filter((node) => priced.has(node)).length <= 1 || readStage() === 'product'
+  const nodes = screens(1)
+  if (!isOneProduct(nodes)) return {}
+  let price = firstPrice(nodes)
+  if (price === undefined) {
+    const next = screens(2)
+    if (isOneProduct(next)) price = firstPrice(next)
+  }
   let outOfStock = false
   let buyControl = false
   for (const node of nodes) {
-    if (node instanceof Element) {
-      price ??= shownPrice(node)
-      continue
-    }
+    if (node instanceof Element) continue
     const text = normalizeWhiteSpace(node.data)
     if (!OUT_OF_STOCK.test(text) && !ADD_CONTROL.test(text) && !isStepperCount(node, text)) continue
     if (node.parentElement === null || !isElementVisible(node.parentElement)) continue
@@ -130,28 +134,37 @@ function isStepperCount(node: Text, text: string): boolean {
   return count.previousElementSibling?.matches(BUTTONS) === true && count.nextElementSibling?.matches(BUTTONS) === true
 }
 
-function firstScreen(): Array<Element | Text> {
+function firstPrice(nodes: Array<Element | Text>): number | undefined {
+  for (const node of nodes) {
+    const price = node instanceof Element ? shownPrice(node) : undefined
+    if (price !== undefined) return price
+  }
+  return undefined
+}
+
+function screens(count: number): Array<Element | Text> {
   const body = document.body
   if (!body) return []
   const vp = viewport()
+  const bottom = count * vp.height
   const pinned: Element[] = []
-  const onFirstScreen = (element: Element): boolean => {
+  const inScreens = (element: Element): boolean => {
     const rect = element.getBoundingClientRect()
     if (rect.width === 0 && rect.height === 0) return getComputedStyle(element).display === 'contents'
     const inView = rect.top < vp.height && rect.bottom > 0 && rect.left < vp.width && rect.right > 0
     if (pinned.some((root) => root.contains(element))) return inView
     const top = rect.top + window.scrollY
     const left = rect.left + window.scrollX
-    if (top < vp.height && top + rect.height > 0 && left < vp.width && left + rect.width > 0) return true
+    if (top < bottom && top + rect.height > 0 && left < vp.width && left + rect.width > 0) return true
     const position = getComputedStyle(element).position
     if (!inView || (position !== 'fixed' && position !== 'sticky')) return false
     pinned.push(element)
     return true
   }
-  const accept = (node: Node): number => (node instanceof Element && (node.matches(DIALOGS) || !onFirstScreen(node)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+  const accept = (node: Node): number => (node instanceof Element && (node.matches(DIALOGS) || !inScreens(node)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: accept })
   const nodes: Array<Element | Text> = []
-  for (let node = walker.nextNode(); node !== null && nodes.length < MAX_REGION_NODES; node = walker.nextNode()) {
+  for (let node = walker.nextNode(); node !== null && nodes.length < count * MAX_REGION_NODES; node = walker.nextNode()) {
     if (node instanceof Element || node instanceof Text) nodes.push(node)
   }
   return nodes
@@ -161,7 +174,14 @@ function shownPrice(element: Element): number | undefined {
   const price = priceOf(element.textContent ?? '')
   if (price === undefined) return undefined
   if (Array.from(element.children).some((child) => priceOf(child.textContent ?? '') !== undefined)) return undefined
-  return isElementVisible(element) && !isStruck(element) && !inCartControl(element) ? price : undefined
+  return isElementVisible(element) && !isStruck(element) && !inCartControl(element) && !inSiteChrome(element) ? price : undefined
+}
+
+function inSiteChrome(element: Element): boolean {
+  for (let node: Element | null = element; node !== null && node !== document.body; node = node.parentElement) {
+    if (CHROME_ROLES.has(getAriaRole(node) ?? '')) return true
+  }
+  return false
 }
 
 function inCartControl(element: Element): boolean {
