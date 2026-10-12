@@ -291,6 +291,26 @@ test.describe('actions.html: scroll and wait', () => {
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - height * 0.9)).toBeLessThanOrEqual(1)
   })
 
+  test('End, PageUp and Home move the window, and a key or a scroll at the edge of the page is no_effect, no_change', async ({ page }) => {
+    await open(page, 'actions.html')
+    const scrollY = () => page.evaluate(() => window.scrollY)
+    const atEnd = () => page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1)
+    const height = await page.evaluate(() => window.innerHeight)
+
+    expect(split(await act(page, { type: 'press_key', key: 'End' })).result).toEqual({ status: 'ok' })
+    expect(await atEnd()).toBe(true)
+    expect(split(await act(page, { type: 'press_key', key: 'End' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+    expect(split(await act(page, { type: 'scroll', direction: 'down' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+
+    const end = await scrollY()
+    expect(split(await act(page, { type: 'press_key', key: 'PageUp' })).result).toEqual({ status: 'ok' })
+    expect(Math.abs(end - (await scrollY()) - height * 0.9)).toBeLessThanOrEqual(1)
+
+    expect(split(await act(page, { type: 'press_key', key: 'Home' })).result).toEqual({ status: 'ok' })
+    expect(await scrollY()).toBe(0)
+    expect(split(await act(page, { type: 'press_key', key: 'Home' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+  })
+
   test('scroll_to_text brings the Reviews heading into the view, and a missing text is text_not_found', async ({ page }) => {
     await open(page, 'actions.html')
     const reviews = 'section:nth-of-type(3) h2'
@@ -335,6 +355,39 @@ test.describe('actions.html: scroll and wait', () => {
     const [offers] = await refsOf(page, '#offers')
     await page.evaluate(() => setTimeout(() => document.querySelector('#offers')?.remove(), 200))
     expect(split(await act(page, { type: 'wait_for', ref_gone: offers, timeout_ms: 2000 })).result).toEqual({ status: 'ok' })
+  })
+})
+
+test.describe('sheet.html: a locked page under an open sheet', () => {
+  test('scroll, PageDown, End, PageUp and Home move the sheet and leave the locked page where it is, and a scroll past the end is no_effect', async ({ page }) => {
+    await open(page, 'sheet.html')
+    const sheetTop = () => page.evaluate(() => document.getElementById('sheet')?.scrollTop ?? -1)
+    const sheetAtEnd = () =>
+      page.evaluate(() => {
+        const sheet = document.getElementById('sheet')
+        return sheet !== null && sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 1
+      })
+    const pageTop = () => page.evaluate(() => window.scrollY)
+
+    expect(split(await act(page, { type: 'scroll', direction: 'down' })).result).toEqual({ status: 'ok' })
+    const afterScroll = await sheetTop()
+    expect(afterScroll).toBeGreaterThan(100)
+    expect(await pageTop()).toBe(0)
+
+    expect(split(await act(page, { type: 'press_key', key: 'PageDown' })).result).toEqual({ status: 'ok' })
+    expect(await sheetTop()).toBeGreaterThan(afterScroll)
+
+    expect(split(await act(page, { type: 'press_key', key: 'End' })).result).toEqual({ status: 'ok' })
+    expect(await sheetAtEnd()).toBe(true)
+    expect(split(await act(page, { type: 'scroll', direction: 'down' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+    expect(split(await act(page, { type: 'press_key', key: 'End' })).result).toEqual({ status: 'no_effect', reason: 'no_change' })
+
+    expect(split(await act(page, { type: 'press_key', key: 'PageUp' })).result).toEqual({ status: 'ok' })
+    expect(await sheetAtEnd()).toBe(false)
+
+    expect(split(await act(page, { type: 'press_key', key: 'Home' })).result).toEqual({ status: 'ok' })
+    expect(await sheetTop()).toBe(0)
+    expect(await pageTop()).toBe(0)
   })
 })
 
