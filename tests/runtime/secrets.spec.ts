@@ -216,7 +216,6 @@ test.describe('no secret value in any reply', () => {
     file: string
     fields: string[]
     guesses: string[]
-    // Word bounds: a short value such as 07 also occurs inside a ref number.
     leaks: RegExp
     query: string
   }> = [

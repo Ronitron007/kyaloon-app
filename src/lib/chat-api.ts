@@ -14,12 +14,10 @@ import { ChatTurnError, DirectChatSession } from './chat/stream/DirectChatSessio
 
 let onChatAuthFailed: (() => void) | null = null
 
-/** The chat screen registers this. A failed auth retry shows sign-in. */
 export function setChatAuthFailedHandler(handler: (() => void) | null): void {
   onChatAuthFailed = handler
 }
 
-/** Spec 1 section 11: one value selects one transport for the socket, the list and the get. */
 const chatTransport = resolveChatTransport({
   chatApiUrl: process.env.EXPO_PUBLIC_CHAT_API_URL,
   apiBase: apiBase(),
@@ -51,7 +49,6 @@ const supabaseAuthSource: AuthSource = {
 
 const chatAuth = createChatAuth(supabaseAuthSource)
 
-/** An invalid EXPO_PUBLIC_CHAT_API_URL makes chat unavailable. It never falls back to Railway. */
 class UnavailableChatSession implements ChatTransportSession {
   readonly isOpen = false
   readonly isClosed = false
@@ -125,7 +122,6 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       auth: chatAuth,
       createWebSocket: createChatSocket,
       makeTurnId: () => Crypto.randomUUID(),
-      // Phase 1: the RealDose get. Its version is a safe start, because the Worker clamps it to the stable boundary.
       fetchResumeSeq: async id => {
         const token = await chatAuth.token(userId)
         if (token.kind !== 'token') throw new Error('no session for the cursor reload')
@@ -193,7 +189,6 @@ export const chatApi = {
     sessions.clear()
   },
 
-  /** POST /chat/get on the RealDose API. Phase 1 keeps chat HTTP there in both modes. */
   get: async (chat_id: string, user_id: string, _version?: number, token?: string | null): Promise<ChatHistoryResponse> => {
     if (chatTransport.kind === 'invalid') throw misconfigured()
     return chatPost<ChatHistoryResponse>('/chat/get', { chat_id, user_id }, token || undefined)

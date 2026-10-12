@@ -43,7 +43,6 @@ export async function act(call: ActCall): Promise<ActOutcome> {
   return { ...(await prepared.run()), before }
 }
 
-/** The rect of the target where it is now. It never scrolls: Swift draws the box after an ok act, where act left the element. */
 export function locate(call: LocateCall): LocateOutcome {
   refs.setBase(call.ref_base)
   const resolved = resolveTarget(call.action)

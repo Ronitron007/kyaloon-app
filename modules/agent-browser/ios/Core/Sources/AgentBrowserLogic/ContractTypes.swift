@@ -1,9 +1,5 @@
 import Foundation
 
-// Codable mirrors of the node 06 native types (agent-contracts@1, release 4, e13c35c, section 12).
-// Swift names are camelCase. ContractCoding converts them to the snake_case JSON keys.
-// The decoder ignores keys that phase A does not read.
-
 public enum ActionStatus: String, Codable, Equatable {
   case ok
   case noEffect = "no_effect"
@@ -227,7 +223,6 @@ public struct ContractRef: Codable, Equatable {
   }
 }
 
-/// The target fields that native code checks. TaskSpec keys are camelCase in the contract.
 public struct TargetInfo: Codable, Equatable {
   public var targetId: String
   public var domain: String
@@ -268,7 +263,6 @@ public struct NativeTaskContext: Codable, Equatable {
   }
 }
 
-/// The errors that reject a whole call. Node 21 maps them (spec section 3).
 public enum BrowserError: String, Error, Equatable {
   case invalidCall = "invalid_call"
   case noRunningTask = "no_running_task"
@@ -290,7 +284,6 @@ public enum ContractCoding {
     return encoder
   }
 
-  /// Decodes one request. Any failure is `invalid_call`.
   public static func decode<T: Decodable>(_ type: T.Type, from json: String) throws -> T {
     do {
       return try decoder().decode(type, from: Data(json.utf8))

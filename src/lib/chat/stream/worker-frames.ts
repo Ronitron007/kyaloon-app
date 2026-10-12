@@ -38,11 +38,6 @@ export function buildWorkerChatWsUrl(apiBase: string, userId: string, chatId: st
   return url.toString()
 }
 
-/**
- * Build a Worker DO turn frame. The frame carries only the messages.
- * It does not include `category` from ChatTransportSendRequest.
- * The proxy reads the profile of the signed-in user from Supabase, and the Worker DO adds it to each turn.
- */
 export function buildWorkerTurnFrame(params: {
   turnId: string
   messages: ChatMessage[]
@@ -112,7 +107,6 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
     if (b.type === 'thinking' && typeof b.thinking === 'string') {
       return { type: 'reasoning', text: b.thinking }
     }
-    // Resume replays persisted rows as block_end. Display tools then still become cards.
     if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string' && isRenderTool(b.name)) {
       return {
         type: 'render',

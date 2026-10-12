@@ -1,5 +1,3 @@
-// Node 12 developer screen (spec section 12). Development builds only.
-// Open it with: xcrun simctl openurl kyaloon-agent-browser kyaloon://browser-lab
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, Text, TextInput, View } from 'react-native'
 import { Redirect } from 'expo-router'

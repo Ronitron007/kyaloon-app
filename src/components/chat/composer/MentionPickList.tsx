@@ -5,7 +5,6 @@ import { NO_MATCHING_PRODUCTS } from '../../../lib/mentions/rules'
 import type { MentionSearchState } from '../../../lib/mentions/search'
 import { scoreOutOf } from '../../../lib/score-scale'
 
-/** The @ pick list above the field (spec 04b R4, R5). */
 export function MentionPickList({ state, onPick }: { state: MentionSearchState; onPick: (item: MentionData) => void }) {
   if (state.status === 'idle') return null
   if (state.status === 'loading') {

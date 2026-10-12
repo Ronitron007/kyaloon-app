@@ -98,8 +98,6 @@ public final class WebKitRuntime: PageRuntime {
     }
   }
 
-  // The Objective-C forms (`__evaluateJavaScript`, `__callAsyncJavaScript`) do not link libswiftWebKit.dylib.
-  // A build for iOS 17 links the Swift forms to that library, and the iOS 18.5 simulator does not have it.
   private func evaluate(deadlineMs: Int, _ start: @escaping (WKWebView, @escaping (Any?, Error?) -> Void) -> Void) -> DeadlineOutcome<Settled> {
     var watch: UUID?
     let outcome: DeadlineOutcome<Settled> = Deadline.wait(milliseconds: deadlineMs) { finish in

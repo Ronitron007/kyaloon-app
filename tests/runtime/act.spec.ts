@@ -364,7 +364,6 @@ test.describe('actions.html: scroll and wait', () => {
 
   test('wait_for ref_gone with a ref that this document never gave is not_run, ref_unknown, and a known element that the page hides is gone', async ({ page }) => {
     await open(page, 'actions.html')
-    // Ref 12 has no document base, 200001 belongs to document 2, and 300001 is the first ref of this document before any read gives it.
     for (const ref of [12, 200_001, REF_BASE + 1]) {
       expect(await act(page, { type: 'wait_for', ref_gone: ref, timeout_ms: 300 }), String(ref)).toEqual({ status: 'not_run', reason: 'ref_unknown' })
     }

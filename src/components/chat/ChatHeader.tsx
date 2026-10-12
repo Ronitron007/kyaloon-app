@@ -5,24 +5,19 @@ import { cssColor } from '../../lib/css-color'
 import { HistoryIcon, MoreIcon, NewChatIcon } from '../icons/ChatIcons'
 
 export interface ChatHeaderProps {
-  /** The title of the open chat. Null shows "Kyaloon". */
   title: string | null
-  /** Spec chat shell R4: the New chat button shows only for a dirty chat. */
   showNewChat: boolean
-  /** Spec chat shell R6: the "…" menu shows only when End chat is possible. */
   canEndChat: boolean
   onNewChat: () => void
   onOpenHistory: () => void
   onEndChat: () => void
 }
 
-/** The top bar of the chat screen (spec chat shell R1 to R6). The history drawer opens from the right. */
 export function ChatHeader({ title, showNewChat, canEndChat, onNewChat, onOpenHistory, onEndChat }: ChatHeaderProps) {
   const [foreground] = useCSSVariable(['--color-foreground']).map(cssColor)
 
   return (
     <View className="h-14 justify-center px-3">
-      {/* First in the tree, so the buttons on top of it get the taps. */}
       <View className="absolute inset-x-0 items-center px-28">
         <Text numberOfLines={1} className={title ? 'text-[17px] font-semibold text-foreground' : 'text-[19px] font-semibold text-accent'}>
           {title ?? 'Kyaloon'}

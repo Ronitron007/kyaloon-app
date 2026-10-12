@@ -1,8 +1,6 @@
 import Dispatch
 import Foundation
 
-/// Runs native calls in the order of spec section 4.1. Each call blocks the calling thread,
-/// so the adapter calls it on a background queue.
 public final class StepRunner {
   private static let pageActions: Set<String> = [
     "get_text", "get_readable", "find_elements", "get_page_info", "extract",
@@ -93,9 +91,6 @@ public final class StepRunner {
     self.onHighlight = onHighlight
   }
 
-  // MARK: Task
-
-  /// Installs the task scope. It does not navigate. A second call replaces the task.
   public func configure(_ context: NativeTaskContext) -> ConfigureTaskReply {
     locked { scope = TaskScope(context: context) }
     return ConfigureTaskReply(ok: true, error: nil)
@@ -106,15 +101,12 @@ public final class StepRunner {
     return ClearTaskReply(ok: true)
   }
 
-  // MARK: Calls
-
   public func observe(_ request: ObserveRequest) throws -> PageSnapshot {
     _ = try begin(.observe, taskId: request.taskId)
     defer { end() }
     return page(deadlineMs: min(settings.readCallMs, request.deadlineMs))
   }
 
-  /// Code-only load of a pinned target URL (node 06 section 12.1).
   public func loadUrl(_ request: LoadUrlRequest) throws -> LoadUrlReply {
     _ = try requireTask(request.taskId)
     guard (1_000...30_000).contains(request.deadlineMs) else { throw BrowserError.invalidCall }
@@ -206,8 +198,6 @@ public final class StepRunner {
     }
     return SignalsTiming.summarize(count: request.count, notValues: notValues, sampleMs: sampleMs)
   }
-
-  // MARK: Actions
 
   private func perform(_ action: ActionPayload, rawAction: String, index: Int, scope: TaskScope, run: inout StepRun) -> ActionResult {
     guard let row = ActionRegistry.row(action.type) else {
@@ -313,7 +303,6 @@ public final class StepRunner {
     let targeted = action.ref != nil || action.selector != nil
     let deadline = min(row.defaultDeadlineMs, endMs - clock.nowMs())
     let reply = call(deadlineMs: deadline, { runtime.act(ActCall(index: index, rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
-    // The box follows an ok action, so it lands where act left the element. A refused action gets no box.
     if let onHighlight, case .value(let outcome) = reply, outcome.status == .ok, driver.documentCounter == documents,
        Self.highlighted.contains(action.type) || (action.type == "press_key" && targeted) {
       let located = call(deadlineMs: min(settings.readCallMs, endMs - clock.nowMs()), { runtime.locate(LocateCall(rawAction: rawAction, refBase: refBase), deadlineMs: $0) })
@@ -421,8 +410,6 @@ public final class StepRunner {
     return ActionResult(index: index, type: type, status: .outcomeUnknown, reason: "no_response", detail: rebuilt ? "tab_rebuilt" : "tab_unresponsive")
   }
 
-  /// Contract I04: each result carries the ref of its action, and the target_id of a navigate
-  /// action, for every status. The check of a result against its call needs both.
   static func echo(_ result: ActionResult, _ action: ActionPayload) -> ActionResult {
     var echoed = result
     echoed.ref = action.ref
@@ -436,12 +423,9 @@ public final class StepRunner {
     case .timedOut: return ActionResult(index: index, type: type, status: .ok, detail: "load_incomplete")
     case .noHistory: return ActionResult(index: index, type: type, status: .notRun, reason: "no_history")
     case .failed: return ActionResult(index: index, type: type, status: .noEffect, reason: "no_change", detail: "load_failed")
-    // The navigation may or may not have reached the server, so the outcome is unknown.
     case .processTerminated: return ActionResult(index: index, type: type, status: .outcomeUnknown, reason: "process_terminated")
     }
   }
-
-  // MARK: State
 
   private func page(reads: [IndexedRead] = [], deadlineMs: Int, reserveBytes: Int = 0) -> PageSnapshot {
     let facts = driver.currentPage()

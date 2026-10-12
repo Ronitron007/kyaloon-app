@@ -162,7 +162,6 @@ function attributes(node: AriaNodeJSON, element: Element, field: FieldClass | un
   return attrs
 }
 
-// A secret select sends no options: the selected flag would show the choice.
 function optionsOf(element: Element, field: FieldClass | undefined): ObservationOption[] {
   if (!(element instanceof HTMLSelectElement) || isSecretClass(field)) return []
   return Array.from(element.options, (option) => ({ text: pageString(option.text, LABEL_UNITS), selected: option.selected })).slice(0, MAX_OPTIONS)

@@ -1,7 +1,6 @@
 import { Platform } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 
-/** Keychain items are about 2 KB. Supabase sessions are larger, so values are split. */
 const CHUNK = 1800
 
 function partKey(key: string, index: number): string {
@@ -22,17 +21,13 @@ function webGet(key: string): string | null {
 function webSet(key: string, value: string): void {
   try {
     localStorage.setItem(key, value)
-  } catch {
-    // Private mode and quota failures leave the session in memory for this tab.
-  }
+  } catch {}
 }
 
 function webRemove(key: string): void {
   try {
     localStorage.removeItem(key)
-  } catch {
-    // Already gone.
-  }
+  } catch {}
 }
 
 async function nativeGet(key: string): Promise<string | null> {
@@ -104,9 +99,7 @@ export const secureStoreAdapter = {
     }
     try {
       await nativeRemove(key)
-    } catch {
-      // The unchunked key is absent when the previous value was already split.
-    }
+    } catch {}
   },
 
   async removeItem(key: string): Promise<void> {
@@ -126,9 +119,7 @@ export const secureStoreAdapter = {
     }
     try {
       await nativeRemove(key)
-    } catch {
-      // The unchunked key is absent when the value was stored in parts.
-    }
+    } catch {}
   },
 }
 
@@ -143,15 +134,11 @@ export async function readDeviceValue(key: string): Promise<string | null> {
 export async function writeDeviceValue(key: string, value: string): Promise<void> {
   try {
     await secureStoreAdapter.setItem(key, value)
-  } catch {
-    // Ignore quota and availability failures.
-  }
+  } catch {}
 }
 
 export async function removeDeviceValue(key: string): Promise<void> {
   try {
     await secureStoreAdapter.removeItem(key)
-  } catch {
-    // Already gone.
-  }
+  } catch {}
 }

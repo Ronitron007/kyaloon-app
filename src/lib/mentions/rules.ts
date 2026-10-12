@@ -1,5 +1,3 @@
-/** Limits and copy from Spec v3. The composer reads these. It does not invent its own. */
-
 export const MAX_MESSAGE_CHARS = 8000
 export const MESSAGE_COUNTER_FROM = 7500
 export const MAX_MENTIONS = 10

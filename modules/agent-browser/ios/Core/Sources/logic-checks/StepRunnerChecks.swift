@@ -5,7 +5,6 @@ func stepRunnerChecks(_ c: Checker) {
   let navigate = ActionPayload(type: "navigate", targetId: "t1", url: Fixture.targetURL)
   let click = ActionPayload(type: "click", ref: 3)
 
-  // 1. Order and the stop rule.
   do {
     let runtime = FakeRuntime()
     let runner = Fixture.runner(runtime: runtime)
@@ -30,7 +29,6 @@ func stepRunnerChecks(_ c: Checker) {
     c.equal("step: no load after a stop", driver.loads.count, 0)
   } catch { c.check("step: stop rule", false, "\(error)") }
 
-  // 2. Phase A runtime.
   do {
     let runner = Fixture.runner(runtime: UnavailableRuntime())
     let reply = try runner.step(Fixture.request([click]))
@@ -39,7 +37,6 @@ func stepRunnerChecks(_ c: Checker) {
             "not_run/not_sent/runtime_unavailable")
   } catch { c.check("step: unavailable runtime", false, "\(error)") }
 
-  // 3. Navigate outcomes.
   for (outcome, expected) in [
     (LoadOutcome.finished, "ok//"),
     (.timedOut, "ok//load_incomplete"),
@@ -82,7 +79,6 @@ func stepRunnerChecks(_ c: Checker) {
     c.equal("step: switch_tab to a missing tab", "\(tab.status.rawValue)/\(tab.reason ?? "")", "not_run/tab_missing")
   } catch { c.check("step: back and tabs", false, "\(error)") }
 
-  // 4. User mode and takeover.
   do {
     let runtime = FakeRuntime()
     let runner = Fixture.runner(runtime: runtime)
@@ -113,7 +109,6 @@ func stepRunnerChecks(_ c: Checker) {
     c.equal("step: a touch during a load withholds the page", reply.page.withheld, "user_control")
   } catch { c.check("step: touch during load", false, "\(error)") }
 
-  // 5. Cancel.
   do {
     let runtime = FakeRuntime()
     let runner = Fixture.runner(runtime: runtime)
@@ -145,7 +140,6 @@ func stepRunnerChecks(_ c: Checker) {
             reply.results.map { "\($0.status.rawValue)/\($0.reason ?? "")" }, ["aborted/user_stop", "aborted/user_stop"])
   } catch { c.check("cancel before start", false, "\(error)") }
 
-  // 6. Busy, task and request checks.
   do {
     let runtime = FakeRuntime()
     let runner = Fixture.runner(runtime: runtime)
@@ -207,7 +201,6 @@ func stepRunnerChecks(_ c: Checker) {
   _ = runner.clear(ClearTaskRequest(taskId: Fixture.taskId))
   c.equal("step: after clearTask there is no task", rejection { try runner.step(Fixture.request([click])) }, .noRunningTask)
 
-  // 7. Deadline across actions.
   do {
     let clock = FakeClock()
     let runtime = FakeRuntime()
@@ -219,7 +212,6 @@ func stepRunnerChecks(_ c: Checker) {
     c.equal("step: act_ms adds the action times", reply.timings.actMs, 40_000)
   } catch { c.check("step: deadline", false, "\(error)") }
 
-  // 8. loadUrl.
   do {
     let driver = FakeDriver()
     let runner = Fixture.runner(driver: driver)
@@ -239,7 +231,6 @@ func stepRunnerChecks(_ c: Checker) {
     c.equal("loadUrl: a dead web process is process_terminated", dead.error, "process_terminated")
   } catch { c.check("loadUrl", false, "\(error)") }
 
-  // 9. Contract I04: every result echoes the ref and the target_id of its action, for every status.
   echoChecks(c)
 
   runtimeStepChecks(c)
@@ -722,7 +713,6 @@ func runtimeStepChecks(_ c: Checker) {
   } catch { c.check("reply bytes", false, "\(error)") }
 }
 
-/// True when each result has the ref of its action, and the target_id of a navigate action.
 func echoesCall(_ reply: StepReply, _ actions: [ActionPayload]) -> Bool {
   reply.results.count == actions.count && zip(reply.results, actions).allSatisfy { result, action in
     result.ref == action.ref && result.targetId == (action.type == "navigate" ? action.targetId : nil)

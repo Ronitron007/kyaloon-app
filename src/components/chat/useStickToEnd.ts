@@ -22,10 +22,6 @@ function viewportOf(event: ScrollEvent): Viewport {
   }
 }
 
-/**
- * Keeps the transcript on the newest line while that line stays on screen.
- * Spec: docs/superpowers/specs/2026-10-04-chat-stick-to-end-design.md
- */
 export function useStickToEnd(
   scroller: RefObject<KeyboardChatScrollViewRef | null>,
   isStreaming: boolean,

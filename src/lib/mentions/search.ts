@@ -15,9 +15,7 @@ export interface MentionSearchDeps {
 }
 
 export interface MentionSearch {
-  /** Search for the text after @. A newer call replaces an older one (spec 04b R4). */
   query: (text: string) => void
-  /** Stop all work and report idle. */
   cancel: () => void
 }
 

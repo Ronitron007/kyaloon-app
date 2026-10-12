@@ -1,18 +1,11 @@
-/**
- * Which server the chat socket and the chat HTTP calls use (spec 1 section 11).
- * One value selects the socket transport. In phase 1 the chat HTTP calls stay on the RealDose API in both modes.
- */
 export type ChatTransportConfig =
   | { kind: 'legacy'; apiBase: string }
   | { kind: 'direct'; origin: string; apiBase: string }
   | { kind: 'invalid'; reason: string }
 
 export interface ChatTransportInput {
-  /** EXPO_PUBLIC_CHAT_API_URL. Empty or unset keeps the Railway transport. */
   chatApiUrl: string | undefined
-  /** The resolved EXPO_PUBLIC_API_URL. The legacy transport uses it. */
   apiBase: string
-  /** True only in a development build. Only a development build can use http. */
   isDev: boolean
 }
 
@@ -20,7 +13,6 @@ function invalid(reason: string): ChatTransportConfig {
   return { kind: 'invalid', reason }
 }
 
-/** An invalid value makes chat unavailable. It never selects Railway. */
 export function resolveChatTransport(input: ChatTransportInput): ChatTransportConfig {
   const value = input.chatApiUrl?.trim() ?? ''
   if (value.length === 0) return { kind: 'legacy', apiBase: input.apiBase }

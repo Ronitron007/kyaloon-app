@@ -1,17 +1,12 @@
-// Node 12: request builders for the developer screen (app/(dev)/browser-lab.tsx).
-// Development builds only. The lab task is a copy of the node 06 fixture `nat-context`
-// with the page URL as its one target.
 import { z } from 'zod/v4'
 import { CONTRACT_MAJOR, CONTRACT_NAME, NativeAction, OBSERVATION_MAX_UNITS, parseContract } from '../agent-contracts'
 import type { ActionType, NativeTaskContext, ObserveRequest, PageSnapshot, StepRequest } from '../agent-contracts'
 import { AgentBrowserError, readEnvelope, type AgentBrowserNative } from './agentBrowser'
 
-/** A well-formed hash. The native layer does not check it in phase A. */
 export const LAB_CONTRACT_HASH = `sha256:${'0'.repeat(64)}`
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
-/** A task id in the node 06 format: `task_`, one of 0-7, then 25 Crockford base32 characters. */
 export function labTaskId(random: () => number): string {
   const pick = (alphabet: string) => alphabet[Math.floor(random() * alphabet.length) % alphabet.length]
   let id = `task_${pick('01234567')}`
@@ -19,7 +14,6 @@ export function labTaskId(random: () => number): string {
   return id
 }
 
-/** One lab task for an https page, or null for any other URL. */
 export function buildLabContext(pageUrl: string, ids: { taskId: string; executorId: string }): NativeTaskContext | null {
   let url: URL
   try {
@@ -151,7 +145,6 @@ function readInput(input: LabInput, text: string): { ok: true; value: unknown } 
   }
 }
 
-/** The actions text box of the lab screen: a JSON array of 1 to 4 actions, checked as one StepRequest. */
 export function parseLabStep(text: string, ids: LabIds): LabStep {
   let actions: unknown
   try {

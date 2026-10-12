@@ -58,8 +58,6 @@ final class AgentBrowserWebKitTests: XCTestCase {
     let recognizer = container.gestureRecognizers?.compactMap { $0 as? TouchPauseRecognizer }.first
     XCTAssertNotNil(recognizer)
     XCTAssertEqual(recognizer?.cancelsTouchesInView, false)
-    // UIKit ignores a state change outside a real touch event, so the state stays `.possible`
-    // here. The test checks the settings that let every touch through to the page instead.
     XCTAssertEqual(recognizer?.delaysTouchesBegan, false)
     XCTAssertEqual(recognizer?.delaysTouchesEnded, false)
     if let recognizer {
@@ -91,9 +89,6 @@ final class AgentBrowserWebKitTests: XCTestCase {
     XCTAssertEqual(reply, #"{"ok":true,"value":"agent"}"#)
   }
 
-  // Process death. The tests call the public delegate method directly, the same call that
-  // WebKit makes. `shop.example` never resolves, so a reload sends no request to a real merchant.
-
   func testATerminatedProductPageIsReloaded() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     loadHTMLWithHistory(driver, "<title>Whey</title>", base: "https://shop.example/p/whey")
@@ -115,7 +110,6 @@ final class AgentBrowserWebKitTests: XCTestCase {
 
   func testATerminationEndsAPendingNavigation() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
-    // Terminate as soon as the navigation is pending, before the network can fail it.
     func terminateWhenPending() {
       if driver.pendingNavigationCount > 0 {
         driver.webViewWebContentProcessDidTerminate(driver.activeWebView)
@@ -129,8 +123,6 @@ final class AgentBrowserWebKitTests: XCTestCase {
     XCTAssertEqual(outcome, .processTerminated)
     XCTAssertLessThan(Date().timeIntervalSince(started), 5)
   }
-
-  // Final review fixes.
 
   func testATerminatedTabThatMovedToCheckoutIsNotReloaded() {
     let driver = WebKitPageDriver(dataStoreId: UUID())

@@ -13,16 +13,13 @@ import { createMentionSearch, type MentionSearchState } from '../../../lib/menti
 import { SendIcon } from '../../icons/ChatIcons'
 import { MentionPickList } from './MentionPickList'
 
-// About 5 lines of 16 pt text (spec 04b R2).
 const FIELD_MAX_HEIGHT = 120
 
 export interface ChatComposerProps {
   disabled: boolean
   placeholder: string
   onSend: (text: string, opts: SendMessageOpts) => void
-  /** The draft key of the open chat (spec chat shell R19). */
   draftKey: string
-  /** The open chat has ended. Its field clears, and it keeps no draft (spec chat shell R18). */
   ended: boolean
   loadDraft: (key: string) => ChatDraft | undefined
   saveDraft: (key: string, draft: ChatDraft | null) => void
@@ -33,9 +30,7 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
   const mentionAllowed = useRef(true)
   const { toast } = useToast()
   const [text, setText] = useState('')
-  // The switch below reads the text after an await, so it needs the value of now, not of the last render.
   const textRef = useRef('')
-  // Null until the first run, so a new composer loads the draft of the open chat.
   const shownKey = useRef<string | null>(null)
   const shownEnded = useRef(false)
   const switches = useRef<Promise<void>>(Promise.resolve())
@@ -56,7 +51,6 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
     setText(value)
   }
 
-  // Reads the field as a draft. If the HTML read fails, the plain text is the draft, without its mentions.
   const readField = async (): Promise<ChatDraft | null> => {
     const value = textRef.current
     if (!value.trim()) return null
@@ -67,8 +61,6 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
     }
   }
 
-  // Spec chat shell R18 and R20: keep the draft of the chat the user leaves, and show the draft of the next chat.
-  // The steps run one after another, so a fast second switch reads the field after the first one.
   useEffect(() => {
     switches.current = switches.current.then(async () => {
       const from = shownKey.current
@@ -85,7 +77,7 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
         ref.current?.setValue('')
         showText('')
       }
-    }).catch(() => {}) // A rejected step must not stop the later steps.
+    }).catch(() => {})
   }, [draftKey, ended, loadDraft, saveDraft, searcher])
 
   const pick = (item: MentionData) => {
@@ -121,7 +113,6 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
   return (
     <View>
       <MentionPickList state={search} onPick={pick} />
-      {/* Spec chat shell R15: one round field, with the send button inside it on the right. */}
       <View className="mx-3 mt-2 flex-row items-end rounded-[26px] border border-border bg-surface p-1.5">
         <EnrichedTextInput
           ref={ref}

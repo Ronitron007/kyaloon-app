@@ -151,7 +151,6 @@ function hasCode(text: string): boolean {
   return false
 }
 
-/** Kinds present in the text. Mention labels are not checked. */
 export function findSensitive(text: string, mentions: MentionData[] = []): SensitiveKind[] {
   const masked = maskMentions(text, mentions)
   const kinds: SensitiveKind[] = []
@@ -168,7 +167,6 @@ function joinPhrases(phrases: string[]): string {
   return `${phrases.slice(0, -1).join(', ')}, and ${phrases[phrases.length - 1]}`
 }
 
-/** Body of the send alert. The title is SENSITIVE_ALERT_TITLE. */
 export function sensitiveAlert(kinds: SensitiveKind[]): string {
   const phrases = kinds.map(kind => PHRASE[kind])
   return `It looks like it has ${joinPhrases(phrases)}. Kyaloon does not need this in the chat.`

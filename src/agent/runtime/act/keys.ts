@@ -5,7 +5,6 @@ import { scrollBy, scrollToEdge } from './scroll'
 import { actionable, FOCUSABLE, resolveTarget, targetOf, type Done, type NotRun, type Prepared } from './targets'
 
 type KeyAction = Extract<NativeAction, { type: 'press_key' }>
-/** `press` runs the default action of the key. A key that scrolls says whether anything moved. */
 type Key = { key: string; code: string; keyCode: number; press: (element: Element) => void | Promise<boolean>; changesValue?: (element: Element) => boolean }
 
 const FIELD_NOT_ALLOWED: NotRun = { status: 'not_run', reason: 'field_not_allowed' }

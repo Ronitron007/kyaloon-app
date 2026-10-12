@@ -11,7 +11,6 @@ import { ChatProvider } from '../src/components/chat/ChatProvider'
 import { cssColor } from '../src/lib/css-color'
 import { AuthProvider } from '../src/lib/auth-context'
 
-// The app is light only (spec 04c R9).
 Uniwind.setTheme('light')
 
 export default function RootLayout() {

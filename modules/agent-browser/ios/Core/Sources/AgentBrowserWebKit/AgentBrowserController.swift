@@ -5,14 +5,9 @@ import WebKit
 import AgentBrowserLogic
 #endif
 
-/// One browser for one data store ID: the driver, the step runner, the bridge and the mode.
-/// Create and attach it on the main thread. The bridge methods run on a background queue.
 public final class AgentBrowserController {
-  /// The controller of the mounted browser view. The Expo module reads it.
   public static var current: AgentBrowserController?
-  /// Called with each mode change of any controller. The Expo module sends it as an event.
   public static var modeListener: ((BrowserMode) -> Void)?
-  /// Called on the main thread after a web content process dies. The Bool says if the page was reloaded.
   public static var processListener: ((Bool) -> Void)?
 
   private static var controllers: [UUID: AgentBrowserController] = [:]
@@ -25,7 +20,6 @@ public final class AgentBrowserController {
   private let recognizer = TouchPauseRecognizer()
   private weak var container: UIView?
 
-  /// One controller for each data store ID, so a remount reuses the same browser and logins.
   public static func controller(for dataStoreId: UUID) -> AgentBrowserController {
     if let existing = controllers[dataStoreId] { return existing }
     let created = AgentBrowserController(dataStoreId: dataStoreId)
@@ -63,8 +57,6 @@ public final class AgentBrowserController {
     driver.onProcessTerminated = { reloaded in AgentBrowserController.processListener?(reloaded) }
   }
 
-  /// Shows the active tab in `container` and starts to watch for the first user touch.
-  /// A second attach moves the browser to the new container.
   public func attach(to container: UIView) {
     if let old = self.container, old !== container { old.removeGestureRecognizer(recognizer) }
     self.container = container
@@ -74,7 +66,6 @@ public final class AgentBrowserController {
     AgentBrowserController.current = self
   }
 
-  /// Resume: the user gives control back to the agent (node 22 draws the button).
   public func resume() {
     mode.set(.agent)
   }

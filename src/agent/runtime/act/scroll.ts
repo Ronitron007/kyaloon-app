@@ -57,22 +57,15 @@ async function scrollPage(direction: Direction, screens: number): Promise<Done> 
   return (await scrollBy(direction, screens)) ? { status: 'ok' } : { status: 'no_effect', reason: 'no_change' }
 }
 
-/** Scrolls by `screens` × 90 % of the viewport. True when something moved. */
 export function scrollBy(direction: Direction, screens: number): Promise<boolean> {
   const top = (direction === 'down' ? 1 : -1) * SCREEN * window.innerHeight * screens
   return move(direction, (box) => box.scrollBy({ top, behavior: 'instant' }))
 }
 
-/** Scrolls to the top (`up`) or the bottom (`down`). True when something moved. */
 export function scrollToEdge(direction: Direction): Promise<boolean> {
   return move(direction, (box) => box.scrollTo({ top: direction === 'down' ? box.scrollHeight : 0, behavior: 'instant' }))
 }
 
-/**
- * Moves the page, or the inner scroll box in view when the page is locked or already at its edge. A shop locks the
- * page with `overflow: hidden` while a sheet or a drawer is open, and a script can still move such a page, but the
- * user sees no change, so a locked page never counts as a move.
- */
 async function move(direction: Direction, moveBox: (box: Element) => void): Promise<boolean> {
   const moved = (!pageLocked() && moves(scroller(), moveBox)) || moves(innerScrollBox(direction), moveBox)
   await nextFrame()
@@ -88,15 +81,10 @@ function moves(box: Element | undefined, moveBox: (box: Element) => void): boole
 
 function pageLocked(): boolean {
   const root = getComputedStyle(document.documentElement).overflowY
-  // The viewport takes the overflow of the root element, or of the body when the root element shows its overflow.
   const overflow = root === 'visible' && document.body !== null ? getComputedStyle(document.body).overflowY : root
   return LOCKED.test(overflow)
 }
 
-/**
- * The inner scroll box that a thumb would move: the nearest one around the center of the viewport, else the one that
- * covers the most of the viewport. Only a box that can still move in the direction counts.
- */
 function innerScrollBox(direction: Direction): Element | undefined {
   const vp = viewport()
   const center = document.elementFromPoint(vp.width / 2, vp.height / 2) ?? undefined

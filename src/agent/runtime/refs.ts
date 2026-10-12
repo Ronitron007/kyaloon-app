@@ -37,7 +37,6 @@ export class RefRegistry<T extends object = Element> {
     return this.elements.get(ref)?.deref()
   }
 
-  /** True when this document gave the ref, even when its element is gone. */
   knows(ref: number): boolean {
     return this.elements.has(ref)
   }
