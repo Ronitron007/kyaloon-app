@@ -165,8 +165,9 @@ test.describe('secret-editable.html', () => {
     await open(page, 'secret-editable.html')
     const ref = refNamed(await observe(page), 'Enter OTP')
     const found = await act(page, { type: 'find_elements', selector: '[contenteditable], textarea, span, p' })
+    const pageText = await act(page, { type: 'get_text' })
     const reads = [
-      await act(page, { type: 'get_text' }),
+      pageText,
       await act(page, { type: 'get_text', ref }),
       await act(page, { type: 'get_text', selector: '#code-box' }),
       await act(page, { type: 'get_text', selector: '#code-digits' }),
@@ -178,7 +179,7 @@ test.describe('secret-editable.html', () => {
       found,
     ]
     expect(withCode(strings(reads))).toEqual([])
-    expect(readLines(reads[0] ?? found)).toEqual(['Verify your number', 'Enter OTP', 'Delivery note', 'Hint'])
+    expect(readLines(pageText)).toEqual(['Verify your number', 'Enter OTP', 'Delivery note', 'Hint'])
     expect(readLines(found).map((line) => line.replace(/^\d+ /, ''))).toEqual([
       'paragraph "Enter OTP"',
       'textbox "Enter OTP" value="{{secret}}"',
@@ -209,6 +210,57 @@ test.describe('secret-editable.html', () => {
       'textbox "Enter OTP" value="{{secret}}"',
     ])
   })
+})
+
+// The final check of the review for items 1 to 3: observe and every read on each new fixture, all replies in one
+// string, and no secret value of the fixture in it. A guess of each secret also goes through every oracle. The leak
+// pattern uses word bounds, because a short value such as 07 also occurs inside a ref number.
+test.describe('no secret value in any reply', () => {
+  const fixtures: Array<{ file: string; fields: string[]; guesses: string[]; leaks: RegExp; query: string }> = [
+    {
+      file: 'secret-inputs.html',
+      fields: ['#password', '[name=otp]', '[name=password]'],
+      guesses: ['LEAK-PASSWORD', 'LEAK-GENERIC', 'LEAK-NONE', 'LEAK-BUTTON', 'LEAK-AREA'],
+      leaks: /LEAK-(?:PASSWORD|GENERIC|NONE|BUTTON|AREA)/,
+      query: 'secret inputs',
+    },
+    {
+      file: 'expiry-select.html',
+      fields: ['[name=exp-month]', '[name=exp-year]', '#exp-text', '#exp-far'],
+      guesses: ['07', '2029', '07/29', '08/30'],
+      leaks: /\b(?:01|07|12|2028|2029|0729|0830)\b|07\/29|08\/30/,
+      query: 'card expiry',
+    },
+    {
+      file: 'secret-editable.html',
+      fields: ['#otp', '#code-box', '#code-digits', '#pay', '#hint'],
+      guesses: ['4821', '5590', '7355', '9064'],
+      leaks: /\b(?:4821|5590|7355|9064)\b/,
+      query: 'verify your number',
+    },
+  ]
+
+  for (const { file, fields, guesses, leaks, query } of fixtures) {
+    test(`${file}: observe, every read and every oracle leave no secret in the replies`, async ({ page }) => {
+      await open(page, file)
+      const replies: unknown[] = [await observe(page)]
+      replies.push(await act(page, { type: 'get_text' }))
+      for (const selector of fields) replies.push(await act(page, { type: 'get_text', selector }))
+      replies.push(await act(page, { type: 'get_readable' }))
+      replies.push(await act(page, { type: 'find_elements', selector: '*', limit: 50 }))
+      replies.push(await act(page, { type: 'get_page_info' }))
+      replies.push(await act(page, { type: 'extract', query }))
+      replies.push(await act(page, { type: 'scroll_and_collect', direction: 'down', max_scrolls: 2 }))
+      for (const guess of guesses) {
+        replies.push(await act(page, { type: 'find_elements', selector: '*', match: guess }))
+        replies.push(await act(page, { type: 'wait_for', text_visible: guess, timeout_ms: 100 }))
+        replies.push(await act(page, { type: 'scroll_to_text', text: guess }))
+        replies.push(await settle(page, { type: 'press_key', key: 'Escape', expect: { kind: 'appears', text: guess } }))
+      }
+      replies.push(await observe(page))
+      expect(JSON.stringify(replies).match(leaks), file).toBeNull()
+    })
+  }
 })
 
 test.describe('pincode-box.html', () => {
