@@ -449,3 +449,12 @@ test.describe('a WebKit with no Element.checkVisibility, as on iOS 17.0 to 17.3'
     for (const { name, fallback, native } of verdicts) expect(fallback, name).toBe(native)
   })
 })
+
+test.describe('shadow-root.html', () => {
+  test('the text and the button inside an open shadow root are content, and the button has a ref', async ({ page }) => {
+    await open(page, 'shadow-root.html')
+    const content = contentItems(await observe(page))
+    expect(content.map(line)).toEqual(['heading 1 "Today\'s offers"', 'text "Free delivery on orders above 199"', 'button "Claim offer"'])
+    expect(elements(content).find((item) => item.name === 'Claim offer')?.ref).toBeGreaterThan(REF_BASE)
+  })
+})
