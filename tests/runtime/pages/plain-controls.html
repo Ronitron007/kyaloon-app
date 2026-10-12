@@ -15,13 +15,27 @@
   .card { margin: 0 12px 8px; padding: 8px; border: 1px solid #ddd; border-radius: 8px; cursor: pointer; }
   .card .mrp { text-decoration: line-through; color: #777; }
   .note { padding: 8px 12px; color: #555; }
+  .title-bar { position: sticky; top: 0; z-index: 5; padding: 10px 12px; background: #fff; border-bottom: 1px solid #ddd; font-weight: 600; }
+  .cart-bar { position: fixed; left: 12px; right: 12px; bottom: 64px; z-index: 10; display: flex; justify-content: space-between; padding: 8px 18px 8px 12px; border-radius: 12px; background: #0c831f; color: #fff; }
+  .cart-bar > div, .cart-bar .view { display: flex; align-items: center; }
+  .cart-bar .icon { margin-right: 12px; }
+  .cart-bar .view { font-size: 17px; }
+  .cart-bar .arrow { width: 0; height: 0; margin-left: 8px; border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-left: 6px solid #fff; }
+  .product-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: 56px; display: flex; justify-content: space-between; align-items: center; padding: 0 12px; background: #fff; border-top: 1px solid #ddd; }
+  .product-bar button { height: 36px; padding: 0 24px; border: 1px solid #0c831f; border-radius: 6px; background: #fff; color: #0c831f; font-weight: 600; }
 </style>
 </head>
 <body>
+<div class="title-bar">Example Store</div>
 <div class="address"><span>Delivering to Sector 50, Gurugram</span> <span class="change" data-action="change-address">Change</span></div>
 <div class="section-head"><h2>Bestsellers</h2><div class="more"><div class="see-all" data-action="see-all">See all</div></div></div>
 <div class="card" data-action="open-product"><div>Avvatar Whey Protein, 1 kg</div><div><span>&#8377;2,199</span> <span class="mrp">&#8377;2,999</span></div></div>
 <p class="note">Prices include all taxes.</p>
+<div class="cart-bar" data-action="view-cart">
+  <div><div class="icon"><svg width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" rx="8" fill="#fff" fill-opacity="0.2"/></svg></div><div><div>1 item</div><div>&#8377;&nbsp;<span>4407</span></div></div></div>
+  <div class="view"><div>View Cart</div><div class="arrow"></div></div>
+</div>
+<div class="product-bar"><div><div>907 g</div><div>&#8377;4,407</div></div><button type="button" data-action="add">ADD</button></div>
 
 <script>
   window.clicks = []

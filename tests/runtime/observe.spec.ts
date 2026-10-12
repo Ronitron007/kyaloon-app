@@ -235,7 +235,7 @@ test.describe('product.html', () => {
 })
 
 test.describe('seo-heading.html', () => {
-  test('an icon glyph is not a text item, but a quantity 1, a lone ₹, a size letter, the − and + of a plain stepper, and a split % stay', async ({ page }) => {
+  test('an icon glyph is not a text item, but a quantity 1, a lone ₹, a size letter, the − and + of a plain stepper, and a split % stay, as generic elements in a bottom bar with no control', async ({ page }) => {
     await open(page, 'seo-heading.html')
     const lines = contentItems(await observe(page)).map(line)
     expect(lines).toContain('text "Delivery in 8 minutes"')
@@ -248,23 +248,36 @@ test.describe('seo-heading.html', () => {
       bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div><div style="display:flex;gap:8px"><div>−</div><div>2</div><div>+</div><div>20</div><div>%</div></div>'
     })
     const kept = contentItems(await observe(page)).map(line)
-    expect(kept).toEqual(expect.arrayContaining(['text "₹"', 'text "4,407"', 'text "M"', 'text "1"', 'text "−"', 'text "2"', 'text "+"', 'text "20"', 'text "%"']))
+    expect(kept).toEqual(expect.arrayContaining(['₹', '4,407', 'M', '1', '−', '2', '+', '20', '%'].map((name) => `*generic ${JSON.stringify(name)} pos="sticky_bottom"`)))
     expect(kept).not.toContain('text "œ"')
     expect(kept).not.toContain('text "!"')
   })
 })
 
 test.describe('plain-controls.html', () => {
-  test('a plain span or div where the pointer cursor starts is a generic element, its children get no ref, and plain text stays text', async ({ page }) => {
+  test('a plain span or div where the pointer cursor starts is a generic element, its children get no ref, plain text stays text, and each text in a bottom bar with no control in it is a generic element', async ({ page }) => {
     await open(page, 'plain-controls.html')
     expect(contentItems(await observe(page)).map(line)).toEqual([
+      'text "Example Store"',
       'text "Delivering to Sector 50, Gurugram"',
       'generic "Change"',
       'heading 2 "Bestsellers"',
       'generic "See all"',
       'generic "Avvatar Whey Protein, 1 kg ₹2,199 ₹2,999"',
       'text "Prices include all taxes."',
+      'generic "1 item" pos="sticky_bottom"',
+      'generic "₹ 4407" pos="sticky_bottom"',
+      'generic "View Cart" pos="sticky_bottom"',
+      'text "907 g"',
+      'text "₹4,407"',
+      'button "ADD" pos="sticky_bottom"',
     ])
+  })
+
+  test('a click on View Cart in a bottom bar with no control in it reaches the click listener of the page', async ({ page }) => {
+    await open(page, 'plain-controls.html')
+    expect(await act(page, { type: 'click', ref: refNamed(await observe(page), 'View Cart') })).toMatchObject({ status: 'ok' })
+    expect(await page.evaluate(() => Reflect.get(window, 'clicks'))).toEqual(['view-cart'])
   })
 
   test('a click on the ref of a plain span or a plain div reaches the click listener of the page', async ({ page }) => {
