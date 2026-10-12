@@ -16,12 +16,17 @@ function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff
 }
 
+/** The end of a cut that keeps at most `max` units and does not split a surrogate pair. */
+export function cutEnd(value: string, max: number): number {
+  if (value.length <= max) return value.length
+  if (max < 1) return 0
+  return isHighSurrogate(value.charCodeAt(max - 1)) ? max - 1 : max
+}
+
 export function cutUnits(value: string, max: number): string {
   if (value.length <= max) return value
   if (max < 1) return ''
-  let end = max - 1
-  if (end > 0 && isHighSurrogate(value.charCodeAt(end - 1))) end -= 1
-  return `${value.slice(0, end).trimEnd()}${ELLIPSIS}`
+  return `${value.slice(0, cutEnd(value, max - 1)).trimEnd()}${ELLIPSIS}`
 }
 
 export function pageString(raw: string, max: number): string {

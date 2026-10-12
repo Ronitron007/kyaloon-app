@@ -1,5 +1,6 @@
-import type { Action, ActionReason, ActionType } from '../../agent-contracts'
+import type { Action, ActionReason, ActionType, KeyName } from '../../agent-contracts'
 import type { ActBefore, ActCall, ActOutcome, ActRead, LocateCall, LocateOutcome } from '../bridge'
+import { fieldClassOf, isSecretField } from '../reader/fields'
 import { scanPage } from '../reader/scan'
 import { readCartCount } from '../reader/signals'
 import { readStage } from '../reader/stage'
@@ -7,12 +8,12 @@ import { documentRefs, type RefRegistry } from '../refs'
 import { retarget } from '../vendor/playwright/injected/actionability'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { beginAriaCaches, endAriaCaches } from '../vendor/playwright/injected/roleUtils'
-import { pressKey } from './keys'
+import { changesValue, pressKey } from './keys'
 import { dispatchClick, dispatchHover } from './pointer'
 import { extract, findElements, getPageInfo, getReadable, getText, scrollAndCollect } from './reads'
 import { scrollPage, scrollToText } from './scroll'
 import { hasTarget, makeReady, resolveTarget, targetFields, type Check, type Readiness, type Ready, type Resolved } from './targets'
-import { inputText, selectOption } from './typing'
+import { editableOf, inputText, isSecretSelect, refusesText, selectOf, selectOption } from './typing'
 import { waitFor } from './wait'
 
 type ActionOf<T extends ActionType> = Extract<Action, { type: T }>
@@ -88,9 +89,14 @@ function readBefore(paymentHosts: readonly string[]): ActBefore {
   })
 }
 
-async function ready(action: Action, checks: ReadonlySet<Check>, registry: RefRegistry): Promise<ActOutcome | { element: Element; ready: Ready }> {
+/** A refusal of the target element that comes before anything moves, for example a secret field. */
+type Gate = (element: Element) => ActionReason | undefined
+
+async function ready(action: Action, checks: ReadonlySet<Check>, registry: RefRegistry, gate?: Gate): Promise<ActOutcome | { element: Element; ready: Ready }> {
   const resolved = resolveTarget(action, registry)
   if ('reason' in resolved) return unresolved(resolved)
+  const refused = gate?.(resolved.element)
+  if (refused !== undefined) return notRun(refused)
   const readiness = await makeReady(resolved.element, checks, registry)
   if ('reason' in readiness) return notReady(readiness)
   return { element: resolved.element, ready: readiness }
@@ -98,6 +104,26 @@ async function ready(action: Action, checks: ReadonlySet<Check>, registry: RefRe
 
 function isOutcome(value: ActOutcome | { element: Element; ready: Ready }): value is ActOutcome {
   return 'status' in value
+}
+
+/** Spec 5.5: an action that ran on an element outside the viewport says so. */
+function withOffscreen(outcome: ActOutcome, readiness: Ready): ActOutcome {
+  return outcome.status === 'ok' && readiness.offscreen && outcome.detail === undefined ? { ...outcome, detail: 'offscreen_target' } : outcome
+}
+
+const typingGate: Gate = (element) => {
+  const field = editableOf(element)
+  return field !== undefined && refusesText(field) ? 'field_not_allowed' : undefined
+}
+
+const selectGate: Gate = (element) => {
+  const select = selectOf(element)
+  return select !== undefined && isSecretSelect(select) ? 'field_not_allowed' : undefined
+}
+
+/** Ruling PB-26: a key whose default action changes the value of a secret field does not run. One class check. */
+function keyGate(key: KeyName): Gate {
+  return (element) => (changesValue(key, element) && isSecretField(fieldClassOf(element)) ? 'field_not_allowed' : undefined)
 }
 
 async function click(action: ActionOf<'click'>, registry: RefRegistry): Promise<ActOutcome> {
@@ -115,28 +141,40 @@ async function hover(action: ActionOf<'hover'>, registry: RefRegistry): Promise<
 }
 
 async function typeText(action: ActionOf<'input_text'>, registry: RefRegistry): Promise<ActOutcome> {
-  const target = await ready(action, TYPE_CHECKS, registry)
+  const target = await ready(action, TYPE_CHECKS, registry, typingGate)
   if (isOutcome(target)) return target
-  return inputText(target.element, action.text)
+  const field = editableOf(target.element)
+  if (field === undefined) return notRun('not_editable')
+  return withOffscreen(await inputText(field, action.text), target.ready)
 }
 
 async function chooseOption(action: ActionOf<'select_option'>, registry: RefRegistry): Promise<ActOutcome> {
-  const target = await ready(action, SELECT_CHECKS, registry)
+  const target = await ready(action, SELECT_CHECKS, registry, selectGate)
   if (isOutcome(target)) return target
-  return selectOption(target.element, action.option_text)
+  const select = selectOf(target.element)
+  if (select === undefined) return notRun('not_select')
+  return withOffscreen(selectOption(select, action.option_text), target.ready)
+}
+
+function keyTarget(element: Element): Element {
+  return retarget(element, 'follow-label') ?? element
 }
 
 async function press(action: ActionOf<'press_key'>, registry: RefRegistry): Promise<ActOutcome> {
+  const gate = keyGate(action.key)
   if (!hasTarget(targetFields(action))) {
-    pressKey(action.key, document.activeElement ?? document.body ?? document.documentElement)
+    const element = document.activeElement ?? document.body ?? document.documentElement
+    const refused = gate(element)
+    if (refused !== undefined) return notRun(refused)
+    pressKey(action.key, element)
     return { status: 'ok' }
   }
-  const target = await ready(action, NO_CHECKS, registry)
+  const target = await ready(action, NO_CHECKS, registry, (element) => gate(keyTarget(element)))
   if (isOutcome(target)) return target
-  const element = retarget(target.element, 'follow-label') ?? target.element
+  const element = keyTarget(target.element)
   if (element instanceof HTMLElement || element instanceof SVGElement) element.focus({ preventScroll: true })
   pressKey(action.key, element)
-  return { status: 'ok' }
+  return withOffscreen({ status: 'ok' }, target.ready)
 }
 
 async function scroll(action: ActionOf<'scroll'>, registry: RefRegistry): Promise<ActOutcome> {

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pick a delivery slot | Shop</title>
+<style>
+  /* The page under the open sheet is locked, as many shops do while a sheet is open. */
+  body { margin: 0; overflow: hidden; font: 15px/1.4 -apple-system, Helvetica, sans-serif; color: #1f1f1f; }
+  main p { margin: 12px 16px; }
+  .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 60%; overflow-y: auto; background: #fff; }
+  .sheet p { margin: 12px 16px; }
+</style>
+</head>
+<body>
+<main id="page"></main>
+<div class="backdrop"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="Pick a delivery slot"></div>
+<script>
+  const page = document.getElementById('page')
+  const sheet = document.getElementById('sheet')
+  for (let index = 1; index <= 40; index += 1) {
+    const line = document.createElement('p')
+    line.textContent = `Product ${index}`
+    page.append(line)
+    const slot = document.createElement('p')
+    slot.textContent = `Slot ${index}: ${6 + (index % 12)}:00`
+    sheet.append(slot)
+  }
+</script>
+</body>
+</html>

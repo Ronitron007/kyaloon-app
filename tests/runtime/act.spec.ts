@@ -44,6 +44,10 @@ async function centerOf(page: Page, selector: string): Promise<{ x: number; y: n
   }, selector)
 }
 
+function scrollPosition(page: Page): Promise<{ x: number; y: number }> {
+  return page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }))
+}
+
 function inViewport(page: Page, selector: string): Promise<boolean> {
   return page.evaluate((css) => {
     const rect = document.querySelector(css)?.getBoundingClientRect()
@@ -78,6 +82,40 @@ test.describe('targets and click', () => {
     expect(await act(page, { type: 'click', x: 5000, y: 10 })).toMatchObject({ status: 'not_run', reason: 'point_outside' })
   })
 
+  test('a click on a fully visible element does not scroll the page', async ({ page }) => {
+    await openFixture(page, 'actions')
+    await page.evaluate(() => window.scrollTo(0, 40))
+    const start = await scrollPosition(page)
+    expect(start.y).toBe(40)
+    expect((await act(page, { type: 'click', selector: '#add' })).status).toBe('ok')
+    expect(await scrollPosition(page)).toEqual(start)
+  })
+
+  test('the click events land on the center of the visible part of the element', async ({ page }) => {
+    await openFixture(page, 'actions')
+    expect((await act(page, { type: 'click', selector: '#add' })).status).toBe('ok')
+    expect((await act(page, { type: 'click', selector: '#peek' })).status).toBe('ok')
+    const centers = await page.evaluate(() =>
+      ['add', 'peek'].map((id) => {
+        const rect = document.getElementById(id)?.getBoundingClientRect()
+        if (rect === undefined) throw new Error(`no #${id}`)
+        const top = Math.max(rect.top, 0)
+        const bottom = Math.min(rect.bottom, window.innerHeight)
+        return { id, x: (Math.max(rect.left, 0) + Math.min(rect.right, window.innerWidth)) / 2, y: (top + bottom) / 2, elementY: (rect.top + rect.bottom) / 2 }
+      }),
+    )
+    const clicks = await pageValue<{ id: string; x: number; y: number }[]>(page, 'clicks')
+    expect(clicks.map((click) => click.id)).toEqual(['add', 'peek'])
+    const peek = centers[1]
+    // The card peeks from the bottom edge, so the center of its visible part is not its center.
+    expect(Math.abs((peek?.y ?? 0) - (peek?.elementY ?? 0))).toBeGreaterThan(50)
+    // WebKit gives whole pixels for the coordinates of a mouse event, so a click can be up to 1 pixel off the center.
+    clicks.forEach((click, index) => {
+      expect(Math.abs(click.x - (centers[index]?.x ?? -1))).toBeLessThan(1)
+      expect(Math.abs(click.y - (centers[index]?.y ?? -1))).toBeLessThan(1)
+    })
+  })
+
   test('a ref without the document base matches nothing', async ({ page }) => {
     await openFixture(page, 'actions')
     await observePage(page, observeCall)
@@ -99,6 +137,10 @@ test.describe('targets and click', () => {
     const outcome = await act(page, { type: 'click', selector: '#minus' })
     expect(outcome).toMatchObject({ status: 'ok', detail: 'offscreen_target' })
     expect(await page.textContent('#qty')).toBe('1')
+    expect(await act(page, { type: 'input_text', selector: '#note', text: 'Ring twice' })).toMatchObject({ status: 'ok', detail: 'offscreen_target' })
+    expect(await page.inputValue('#note')).toBe('Ring twice')
+    expect(await act(page, { type: 'select_option', selector: '#tip', option_text: '₹20' })).toMatchObject({ status: 'ok', detail: 'offscreen_target' })
+    expect(await act(page, { type: 'press_key', key: 'Escape', selector: '#note' })).toMatchObject({ status: 'ok', detail: 'offscreen_target' })
   })
 
   test('hover runs the hover events on the target', async ({ page }) => {
@@ -133,10 +175,13 @@ test.describe('typing, options and keys', () => {
     expect(await page.inputValue('#pin')).toBe('560034')
   })
 
-  test('input_text into a search field is refused', async ({ page }) => {
+  test('input_text into a search field is refused before the page scrolls', async ({ page }) => {
     await openFixture(page, 'actions')
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const start = await scrollPosition(page)
     expect(await act(page, { type: 'input_text', selector: '#find', text: 'whey' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
     expect(await page.inputValue('#find')).toBe('')
+    expect(await scrollPosition(page)).toEqual(start)
   })
 
   test('input_text into a password field is refused', async ({ page }) => {
@@ -159,6 +204,31 @@ test.describe('typing, options and keys', () => {
     expect(await page.inputValue('[name=exp-month]')).toBe('07')
     expect((await act(page, { type: 'select_option', selector: '[name=slot]', option_text: 'Morning' })).status).toBe('ok')
     expect(await page.inputValue('[name=slot]')).toBe('a')
+  })
+
+  test('a key that changes the value of a secret select is refused', async ({ page }) => {
+    await openFixture(page, 'expiry-select')
+    expect(await act(page, { type: 'press_key', key: 'ArrowDown', selector: '[name=exp-month]' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('[name=exp-month]')).toBe('07')
+    expect((await act(page, { type: 'press_key', key: 'ArrowUp', selector: '[name=slot]' })).status).toBe('ok')
+    expect(await page.inputValue('[name=slot]')).toBe('a')
+  })
+
+  test('Backspace in a password field is refused, and Enter there still submits', async ({ page }) => {
+    await openFixture(page, 'login-otp')
+    await page.evaluate(() => {
+      Reflect.set(window, 'submits', 0)
+      document.getElementById('login')?.addEventListener('submit', (event) => {
+        event.preventDefault()
+        Reflect.set(window, 'submits', Number(Reflect.get(window, 'submits')) + 1)
+      })
+    })
+    expect(await act(page, { type: 'press_key', key: 'Backspace', selector: '[name=pwd]' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    await page.focus('[name=pwd]')
+    expect(await act(page, { type: 'press_key', key: 'Delete' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('[name=pwd]')).toBe('hunter2')
+    expect((await act(page, { type: 'press_key', key: 'Enter', selector: '[name=pwd]' })).status).toBe('ok')
+    expect(await pageValue<number>(page, 'submits')).toBe(1)
   })
 
   test('Space presses a button, and Backspace deletes the character before the caret', async ({ page }) => {
@@ -189,6 +259,22 @@ test.describe('scroll and wait', () => {
     expect(Math.abs(moved - 0.9 * height)).toBeLessThanOrEqual(1)
   })
 
+  test('on a locked page with an open sheet, scroll, End and Home move the sheet', async ({ page }) => {
+    await openFixture(page, 'sheet')
+    const sheetTop = () => page.evaluate(() => document.getElementById('sheet')?.scrollTop ?? -1)
+    expect(await act(page, { type: 'scroll', direction: 'down' })).toEqual({ status: 'ok' })
+    expect(await sheetTop()).toBeGreaterThan(100)
+    expect((await scrollPosition(page)).y).toBe(0)
+    expect((await act(page, { type: 'press_key', key: 'End' })).status).toBe('ok')
+    expect(await page.evaluate(() => {
+      const sheet = document.getElementById('sheet')
+      return sheet !== null && sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 1
+    })).toBe(true)
+    expect((await act(page, { type: 'press_key', key: 'Home' })).status).toBe('ok')
+    expect(await sheetTop()).toBe(0)
+    expect((await scrollPosition(page)).y).toBe(0)
+  })
+
   test('scroll_to_text brings the first match into view, and a missing text is reported', async ({ page }) => {
     await openFixture(page, 'actions')
     expect(await inViewport(page, 'section:last-of-type h2')).toBe(false)
@@ -208,7 +294,7 @@ test.describe('scroll and wait', () => {
       const result = await runtime.act({ index: 0, action: { type: 'wait_for', dom_stable: true, timeout_ms: 2000 }, ref_base: 30_000_000, payment_hosts: [] })
       return { outcome: result, ms: performance.now() - start }
     })
-    expect(outcome.status).toBe('ok')
+    expect(ActOutcome.parse(outcome).status).toBe('ok')
     expect(ms).toBeGreaterThanOrEqual(1000)
     expect(ms).toBeLessThan(2000)
     expect(await act(page, { type: 'wait_for', text_visible: 'Never', timeout_ms: 300 })).toMatchObject({ status: 'timeout', reason: 'wait_expired' })
@@ -216,6 +302,8 @@ test.describe('scroll and wait', () => {
 
   test('wait_for checks the URL and the end of a ref', async ({ page }) => {
     await openFixture(page, 'actions')
+    expect(await act(page, { type: 'wait_for', ref_gone: 12, timeout_ms: 300 })).toMatchObject({ status: 'not_run', reason: 'ref_unknown' })
+    expect(await act(page, { type: 'wait_for', ref_gone: 40_000_001, timeout_ms: 300 })).toMatchObject({ status: 'not_run', reason: 'ref_unknown' })
     expect((await act(page, { type: 'wait_for', url_contains: 'actions.html', timeout_ms: 300 })).status).toBe('ok')
     const ref = await refNamed(page, 'Compare')
     expect(await act(page, { type: 'wait_for', ref_gone: ref, timeout_ms: 300 })).toMatchObject({ status: 'timeout', reason: 'wait_expired' })
@@ -307,6 +395,37 @@ test.describe('reads', () => {
     }
   })
 
+  test('no read and no match shows the text of a secret editable element or a text area', async ({ page }) => {
+    await openFixture(page, 'secret-editable')
+    const secrets = ['4821', '5590', '7731']
+    const reads = [
+      await act(page, { type: 'get_text', selector: '#otp' }),
+      await act(page, { type: 'get_text', selector: '#code-digits' }),
+      await act(page, { type: 'get_text', selector: '#note' }),
+      await act(page, { type: 'get_text' }),
+      await act(page, { type: 'find_elements', selector: '#otp, #code-box, #note, #gift' }),
+      await act(page, { type: 'find_elements', selector: 'div', match: '4821' }),
+      await act(page, { type: 'find_elements', selector: 'div, span', match: '5590' }),
+      await act(page, { type: 'extract', query: '4821' }),
+    ]
+    for (const outcome of reads) {
+      for (const line of readLines(outcome)) for (const secret of secrets) expect(line).not.toContain(secret)
+    }
+    expect(readLines(reads[0] as ActOutcome)).toEqual([])
+    expect(readLines(reads[4] as ActOutcome)).toContainEqual(expect.stringMatching(/^textbox "Enter OTP" ref=\d+$/))
+    expect(readLines(reads[4] as ActOutcome)).toContainEqual(expect.stringMatching(/ "Gift message" ref=\d+$/))
+    expect(readLines(reads[5] as ActOutcome)).toEqual([])
+    expect(readLines(reads[6] as ActOutcome)).toEqual([])
+    expect(await act(page, { type: 'click', selector: 'div', match: '4821' })).toMatchObject({ status: 'not_run', reason: 'selector_none' })
+    expect(readLines(await act(page, { type: 'get_text', selector: '#gift' }))).toEqual(['Happy birthday'])
+  })
+
+  test('get_readable keeps the header of an article and leaves out the page landmarks', async ({ page }) => {
+    await openFixture(page, 'readable')
+    const lines = readLines(await act(page, { type: 'get_readable' }))
+    expect(lines).toEqual(['Whey protein 2 lb', 'By Optimum Nutrition', '24 g of protein in each scoop.'])
+  })
+
   test('no read line holds the option list of a secret select', async ({ page }) => {
     await openFixture(page, 'expiry-select')
     const labels = readLines(await act(page, { type: 'find_elements', selector: 'label' }))
@@ -343,6 +462,8 @@ test.describe('reads', () => {
         { type: 'extract', query: 'delivery' },
         { type: 'scroll_to_text', text: 'Reviews' },
         { type: 'wait_for', dom_stable: true, timeout_ms: 500 },
+        { type: 'hover', selector: 'h1' },
+        { type: 'press_key', key: 'Escape' },
       ] satisfies Action[],
     })
     for (const outcome of outcomes) expect(ActOutcome.parse(outcome).status).toBe('ok')
@@ -362,6 +483,8 @@ test.describe('the state before an action', () => {
       { type: 'click', selector: '#plain' },
     ]
     for (const action of changing) expect((await act(page, action)).before, action.type).toEqual(before)
+    // A page action that does not run still carries the state before it.
+    expect(await act(page, { type: 'click', ref: 12 })).toEqual({ status: 'not_run', reason: 'ref_unknown', before })
     const others: Action[] = [
       { type: 'get_text' },
       { type: 'get_readable' },
@@ -379,11 +502,6 @@ test.describe('the state before an action', () => {
       expect(outcome.status, action.type).toBe('ok')
       expect(outcome, action.type).not.toHaveProperty('before')
     }
-  })
-
-  test('a not_run reply of a page action still carries before', async ({ page }) => {
-    await openFixture(page, 'actions')
-    expect(await act(page, { type: 'click', ref: 12 })).toEqual({ status: 'not_run', reason: 'ref_unknown', before: { href: `${FIXTURE_ORIGIN}/actions.html`, stage: 'product' } })
   })
 })
 

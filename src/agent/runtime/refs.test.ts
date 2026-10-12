@@ -40,6 +40,16 @@ describe('RefRegistry', () => {
     expect(registry.refFor(unknown)).toBe(ref + 1)
   })
 
+  it('knows each ref that it gave in this document, and no other number', () => {
+    const registry = new RefRegistry<object>()
+    registry.setBase(30_000_000)
+    const ref = numbered(registry, {})
+    expect(registry.knows(ref)).toBe(true)
+    expect(registry.knows(ref + 1)).toBe(false)
+    expect(registry.knows(12)).toBe(false)
+    expect(registry.knows(40_000_001)).toBe(false)
+  })
+
   it('refuses a base that is not a multiple of 10,000,000 from 0 to 2,130,000,000', () => {
     expect(() => new RefRegistry<object>().setBase(300_000)).toThrow(RangeError)
     expect(() => new RefRegistry<object>().setBase(-10_000_000)).toThrow(RangeError)

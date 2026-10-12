@@ -1,8 +1,8 @@
 import type { Action } from '../../agent-contracts'
 import type { ActOutcome } from '../bridge'
+import { findLine } from '../reader/lines'
 import type { RefRegistry } from '../refs'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
-import { normalizeWhiteSpace } from '../vendor/playwright/isomorphic/stringUtils'
 
 type WaitFor = Extract<Action, { type: 'wait_for' }>
 
@@ -26,9 +26,10 @@ export function nextFrame(): Promise<void> {
   })
 }
 
+// The same text walker as the reads, so a wait never sees the value of a field.
 function textVisible(text: string): boolean {
   const body = document.body
-  return body !== null && normalizeWhiteSpace(body.innerText).toLowerCase().includes(normalizeWhiteSpace(text).toLowerCase())
+  return body !== null && findLine(body, text) !== undefined
 }
 
 function refGone(ref: number, registry: RefRegistry): boolean {
@@ -36,8 +37,12 @@ function refGone(ref: number, registry: RefRegistry): boolean {
   return element === undefined || !element.isConnected || !isElementVisible(element)
 }
 
-/** Polls the condition every 100 ms until it holds or `timeout_ms` ends. `dom_stable` means no DOM change for 300 ms. */
+/**
+ * Polls the condition every 100 ms until it holds or `timeout_ms` ends. `dom_stable` means no DOM change for 300 ms.
+ * A `ref_gone` with a ref that this document never gave (another document, or no such number) does not run.
+ */
 export async function waitFor(action: WaitFor, registry: RefRegistry): Promise<ActOutcome> {
+  if ('ref_gone' in action && !registry.knows(action.ref_gone)) return { status: 'not_run', reason: 'ref_unknown' }
   const start = performance.now()
   let lastChange = start
   const observer = new MutationObserver(() => {

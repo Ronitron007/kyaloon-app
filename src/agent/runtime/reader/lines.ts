@@ -1,4 +1,4 @@
-import { getElementComputedStyle } from '../vendor/playwright/injected/domUtils'
+import { getElementComputedStyle, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
 import { normalizeWhiteSpace } from '../vendor/playwright/isomorphic/stringUtils'
 import { fieldClassOf, isSecretField } from './fields'
 
@@ -49,6 +49,18 @@ function isSecretEditable(element: Element): boolean {
   return element instanceof HTMLElement && element.hasAttribute('contenteditable') && element.isContentEditable && isSecretField(fieldClassOf(element))
 }
 
+function isHidden(element: Element): boolean {
+  return SKIPPED.has(element.localName) || isSecretEditable(element)
+}
+
+/** True when the element, or an element that holds it, is a field, an option list or a secret editable element. */
+function insideHidden(element: Element): boolean {
+  for (let current: Element | undefined = element; current !== undefined; current = parentElementOrShadowHost(current)) {
+    if (isHidden(current)) return true
+  }
+  return false
+}
+
 function childrenOf(element: Element): readonly Node[] {
   if (element instanceof HTMLSlotElement) {
     const assigned = element.assignedNodes({ flatten: true })
@@ -79,7 +91,7 @@ export function textLines(root: Element, skip?: (element: Element, style: CSSSty
       }
       return
     }
-    if (!(node instanceof Element) || SKIPPED.has(node.localName) || isSecretEditable(node)) return
+    if (!(node instanceof Element) || isHidden(node)) return
     const style = getElementComputedStyle(node)
     if (style === undefined || style.display === 'none' || skip?.(node, style) === true) return
     if (node.localName === 'br') return flush()
@@ -88,7 +100,15 @@ export function textLines(root: Element, skip?: (element: Element, style: CSSSty
     for (const child of childrenOf(node)) visit(child, node)
     if (block) flush()
   }
+  // A root inside a field gives no line: a read of a text area or of a secret editable element shows nothing.
+  if (insideHidden(root)) return lines
   for (const child of childrenOf(root)) visit(child, root)
   flush()
   return lines
+}
+
+/** The first line under `root` that holds `text`, without case, with one space for each white space run. */
+export function findLine(root: Element, text: string): TextLine | undefined {
+  const wanted = normalizeWhiteSpace(text).toLowerCase()
+  return textLines(root).find((line) => line.text.toLowerCase().includes(wanted))
 }

@@ -12,6 +12,8 @@
   label { display: block; margin: 8px 0; }
   input, select { font-size: 16px; padding: 6px; }
   .story p { margin: 6px 0; }
+  /* An offer card that peeks from the bottom edge: a scroll cannot move it, so only its top part is in view. */
+  .peek { position: fixed; left: 0; right: 0; bottom: -136px; height: 200px; background: #eef6ea; cursor: pointer; z-index: 2; }
   .tip { display: inline-block; padding: 4px 8px; border: 1px dashed #888; }
   section { padding-top: 8px; }
 </style>
@@ -40,6 +42,7 @@
   </section>
   <p id="end">End of the page.</p>
 </main>
+<div class="peek" id="peek">Offer card</div>
 <script>
   window.addCount = 0
   window.events = []
@@ -51,6 +54,10 @@
     add.addEventListener(type, () => window.events.push(type))
   }
   add.addEventListener('click', () => { window.addCount += 1 })
+  window.clicks = []
+  for (const id of ['add', 'peek']) {
+    document.getElementById(id).addEventListener('click', (event) => window.clicks.push({ id, x: event.clientX, y: event.clientY }))
+  }
   document.getElementById('tip').addEventListener('mouseover', () => { window.hovered += 1 })
   document.getElementById('pack').addEventListener('change', (event) => window.changes.push(event.target.value))
   document.getElementById('delivery').addEventListener('submit', (event) => { event.preventDefault(); window.submits += 1 })

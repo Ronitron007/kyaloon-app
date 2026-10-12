@@ -48,15 +48,17 @@ async function stays(field: TextField | HTMLElement, text: string): Promise<bool
   return currentText(field) === text
 }
 
+/** A secret field and a search field never get text (spec 5.4). */
+export function refusesText(field: Element): boolean {
+  const fieldClass = fieldClassOf(field)
+  return isSecretField(fieldClass) || fieldClass === 'search'
+}
+
 /**
  * `input_text` (spec 5.6): focus, the native value setter, then `input` and `change`. When the value does not stay,
- * `execCommand('insertText')`. A secret field and a search field never get text (spec 5.4).
+ * `execCommand('insertText')`. The caller checks `refusesText` before anything moves.
  */
-export async function inputText(element: Element, text: string): Promise<ActOutcome> {
-  const field = editableOf(element)
-  if (field === undefined) return { status: 'not_run', reason: 'not_editable' }
-  const fieldClass = fieldClassOf(field)
-  if (isSecretField(fieldClass) || fieldClass === 'search') return { status: 'not_run', reason: 'field_not_allowed' }
+export async function inputText(field: TextField | HTMLElement, text: string): Promise<ActOutcome> {
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
     field.focus({ preventScroll: true })
     setNativeValue(field, text)
@@ -75,14 +77,19 @@ function optionEnabled(option: HTMLOptionElement): boolean {
   return !getAriaDisabled(option)
 }
 
-/**
- * `select_option` (spec 5.6): a native select only. The option whose visible text is `option_text`, then `input` and
- * `change`. A select of a secret class (a card expiry) never gets a choice (spec 5.4, ruling PB-24).
- */
-export function selectOption(element: Element, optionText: string): ActOutcome {
+/** The native select of the element, also through its label. */
+export function selectOf(element: Element): HTMLSelectElement | undefined {
   const select = retarget(element, 'follow-label')
-  if (!(select instanceof HTMLSelectElement)) return { status: 'not_run', reason: 'not_select' }
-  if (isSecretField(fieldClassOf(select))) return { status: 'not_run', reason: 'field_not_allowed' }
+  return select instanceof HTMLSelectElement ? select : undefined
+}
+
+/** A select of a secret class (a card expiry) never gets a choice (spec 5.4, ruling PB-24). */
+export function isSecretSelect(select: HTMLSelectElement): boolean {
+  return isSecretField(fieldClassOf(select))
+}
+
+/** `select_option` (spec 5.6): the option whose visible text is `option_text`, then `input` and `change`. */
+export function selectOption(select: HTMLSelectElement, optionText: string): ActOutcome {
   const wanted = normalizeWhiteSpace(optionText)
   const options = Array.from(select.options).filter(optionEnabled)
   const option =

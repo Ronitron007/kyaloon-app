@@ -1,5 +1,6 @@
 {
   "status": "not_run",
   "reason": "covered",
-  "ref_hint": 300014
+  "ref_hint": 300014,
+  "before": { "href": "https://blinkit.com/prn/amul-taaza-toned-milk/prid/11", "stage": "product" }
 }

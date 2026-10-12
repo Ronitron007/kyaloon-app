@@ -62,6 +62,8 @@ describe('runtime bridge goldens', () => {
     expect(covered.status).toBe('not_run')
     expect(covered.reason).toBe('covered')
     expect(typeof covered.ref_hint).toBe('number')
+    // A page action that does not run still carries the state before it. This one has no cart count.
+    expect(covered.before).toEqual({ href: 'https://blinkit.com/prn/amul-taaza-toned-milk/prid/11', stage: 'product' })
   })
 
   it('a not_run outcome with the reason expect_failed fails, because that reason belongs to no_effect', () => {

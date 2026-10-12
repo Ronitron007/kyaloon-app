@@ -1,7 +1,7 @@
 import type { KeyName } from '../../agent-contracts'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { getAriaDisabled } from '../vendor/playwright/injected/roleUtils'
-import { scrollPage } from './scroll'
+import { scrollPage, scrollToEdge } from './scroll'
 import { fireInput, setNativeValue } from './typing'
 
 interface KeyFacts {
@@ -133,16 +133,26 @@ function defaultAction(name: KeyName, element: Element): void {
       scrollPage(name === 'PageDown' ? 'down' : 'up', 1)
       return
     case 'Home':
-      window.scrollTo({ top: 0, behavior: 'instant' })
-      return
     case 'End':
-      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+      scrollToEdge(name === 'End' ? 'down' : 'up')
       return
     case 'Escape':
     case 'ArrowLeft':
     case 'ArrowRight':
       return
   }
+}
+
+/**
+ * True when the default action of the key changes the value of the element: an arrow on a select, Backspace or Delete
+ * in a text field or an editable element. On a secret field such a key does not run (ruling PB-26).
+ */
+export function changesValue(name: KeyName, element: Element): boolean {
+  if (name === 'ArrowUp' || name === 'ArrowDown') return element instanceof HTMLSelectElement
+  if (name === 'Backspace' || name === 'Delete') {
+    return isTextInput(element) || element instanceof HTMLTextAreaElement || (element instanceof HTMLElement && element.isContentEditable)
+  }
+  return false
 }
 
 /** `press_key` (spec 5.6): `keydown` and `keyup` on the element, then the default action unless the page cancelled the keydown. */

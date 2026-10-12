@@ -41,6 +41,11 @@ export class RefRegistry<T extends object = Element> {
     return this.refs.get(element)
   }
 
+  /** True when this document gave the number, also when its element is gone now. */
+  knows(ref: number): boolean {
+    return this.elements.has(ref)
+  }
+
   element(ref: number): T | undefined {
     return this.elements.get(ref)?.deref()
   }

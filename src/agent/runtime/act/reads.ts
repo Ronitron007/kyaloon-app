@@ -3,7 +3,7 @@ import type { ActRead } from '../bridge'
 import { readViewport, textsBox, visiblePart } from '../reader/layout'
 import { textLines, type TextLine } from '../reader/lines'
 import type { RefRegistry } from '../refs'
-import { LABEL_UNITS, cutUnits, sanitizePageText } from '../text'
+import { LABEL_UNITS, cutEnd, cutUnits, sanitizePageText } from '../text'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { getAriaRole, getElementAccessibleNameText } from '../vendor/playwright/injected/roleUtils'
 import { normalizeWhiteSpace } from '../vendor/playwright/isomorphic/stringUtils'
@@ -20,18 +20,11 @@ const DEFAULT_COLLECT_SCROLLS = 5
 const COLLECT_PAUSE_MS = 150
 // A split at a space keeps words whole, unless the space sits in the first half of the line.
 const MIN_SPLIT = READ_LINE_UNITS / 2
-const LANDMARKS = 'nav, header, footer, aside, dialog, [role="navigation"], [role="banner"], [role="contentinfo"], [role="complementary"], [role="search"], [role="dialog"], [role="alertdialog"], [aria-modal="true"]'
+// The landmarks that `get_readable` leaves out, by their ARIA role. A `header` inside an article has no banner role,
+// so the title of a product stays.
+const SKIPPED_LANDMARKS: ReadonlySet<string> = new Set(['navigation', 'banner', 'contentinfo', 'complementary', 'search', 'dialog', 'alertdialog'])
 const MAIN = 'main, [role="main"]'
-
-function isHighSurrogate(code: number): boolean {
-  return code >= 0xd800 && code <= 0xdbff
-}
-
-/** The end of a cut at most `max` units long that does not split a surrogate pair. */
-function cutEnd(text: string, max: number): number {
-  if (text.length <= max) return text.length
-  return max > 0 && isHighSurrogate(text.charCodeAt(max - 1)) ? max - 1 : max
-}
+const FIELDS = 'input, textarea, select'
 
 /** Splits a line into pieces of at most 300 units: at a space when it can, else at a valid UTF-16 boundary. */
 function splitLine(line: string): string[] {
@@ -94,13 +87,20 @@ export function getReadable(): ActRead {
   const body = document.body
   if (body === null) return buildRead('readable', [])
   const root = largestMain() ?? body
-  const skip = (element: Element, style: CSSStyleDeclaration) => element.matches(LANDMARKS) || style.position === 'fixed'
+  const skip = (element: Element, style: CSSStyleDeclaration) =>
+    SKIPPED_LANDMARKS.has(getAriaRole(element) ?? '') || element.getAttribute('aria-modal') === 'true' || style.position === 'fixed'
   return buildRead('readable', withLines(root, skip))
+}
+
+// The text of a field is its value, so a field never gets its name from its own text.
+function isField(element: Element): boolean {
+  return element.matches(FIELDS) || (element instanceof HTMLElement && element.isContentEditable)
 }
 
 function elementLine(element: Element, registry: RefRegistry): string {
   const role = getAriaRole(element) ?? 'generic'
-  const name = cutUnits(normalizeWhiteSpace(getElementAccessibleNameText(element, false)) || visibleText(element), LABEL_UNITS)
+  const label = normalizeWhiteSpace(getElementAccessibleNameText(element, false))
+  const name = cutUnits(label !== '' || isField(element) ? label : visibleText(element), LABEL_UNITS)
   const ref = registry.refFor(element)
   return ref === undefined ? `${role} "${name}"` : `${role} "${name}" ref=${ref}`
 }

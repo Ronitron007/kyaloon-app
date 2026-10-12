@@ -106,7 +106,9 @@ private func goldenContentChecks(_ c: Checker) {
   c.equal("runtime bridge: act.read-text keeps its lines", text?.read?.lines.last, "Delivery in \u{2039} 10 minutes")
   c.equal("runtime bridge: act.read-text cut nothing", text?.read?.truncated, 0)
   c.equal("runtime bridge: act.read-text has no state before (a read cannot change the page)", text?.before, nil)
-  c.equal("runtime bridge: a before without a cart count has none", text?.before?.cartCount, nil)
+  c.equal("runtime bridge: act.covered keeps a state before without a cart count", covered?.before,
+          ActBefore(href: "https://blinkit.com/prn/amul-taaza-toned-milk/prid/11", cartCount: nil, stage: "product"))
+  c.equal("runtime bridge: a before without a cart count has none", covered?.before.map { $0.cartCount == nil }, true)
   c.equal("runtime bridge: settle.ok", loadGolden(SettleOutcome.self, "settle.ok.json"), SettleOutcome(result: .ok, ms: 412, stage: "cart"))
   c.equal("runtime bridge: settle.challenge", loadGolden(SettleOutcome.self, "settle.challenge.json"), SettleOutcome(result: .challenge, ms: 1180, stage: "challenge"))
   c.equal("runtime bridge: locate.ok", loadGolden(LocateOutcome.self, "locate.ok.json"), .rect(x: 24, y: 312.5, width: 72, height: 36))

@@ -197,11 +197,13 @@ Signals in phase B: `cart_count`, `price_inr`, `out_of_stock`, `challenge`, `log
 - The value of a secret field is `{{secret}}` when it is not empty or when the browser filled it. An empty secret field has the value `""`. A `password` field never shows a value. The runtime reads the value live, so a value that a script or the browser set is masked as well. A field that is not secret shows its value (an empty field shows `""`). A select of a secret class (for example a card expiry month or year) shows `{{secret}}` when an option other than the empty placeholder is chosen, else `""`, and sends no option list. A select of another class, and a field that is not an `input` or a `textarea`, have no value.
 - `input_text` into a secret field or a `search` field returns `not_run`, reason `field_not_allowed`. The user types secrets in a handoff (#71, #73). Site search stays forbidden (#32).
 - `select_option` into a select of a secret class (for example a card expiry, class `card`) also returns `not_run`, reason `field_not_allowed` (ruling PB-24).
+- `press_key` returns `not_run`, reason `field_not_allowed`, when its default action changes the value of a field of a secret class: ArrowUp or ArrowDown on a secret select, Backspace or Delete in a secret text field or a secret editable element. A key that does not change the value (Enter, Tab, Escape, and Page Up, Page Down, Home and End on the page) stays allowed (ruling PB-26).
+- These refusals come before anything moves: the page does not scroll for a refused action.
 
 ### 5.5 Targets and actionability
 
 - `ref`: the registry element. `selector` with `match`: the first element of `querySelectorAll` whose visible text contains `match`; none gives `selector_none`. `x`, `y`: `elementFromPoint`; outside the viewport gives `point_outside`.
-- Before an action on an element: scroll it into view (center), then check that it is visible.
+- Before an action on an element: scroll it into view (center) when it is not fully visible, then check that it is visible. The scroll centers the element only on the axis where it is not fully visible, so the page never moves sideways for an element that is already in view (ruling PB-27).
 - A pointer action (`click`, `hover`) also checks that the element is stable for 2 animation frames and not covered. `click` also checks that the element is enabled. A covered element returns `not_run`, reason `covered`, with `ref_hint` when the cover has a ref (ruling PB-23).
 - `input_text`, `select_option` and `press_key` act on the element itself and send no pointer event, so they have no cover check. `input_text` checks that the element is enabled and editable. `select_option` checks that it is enabled.
 - An element still outside the viewport after the scroll gets its events anyway and the detail `offscreen_target` (the Zepto cart drawer case).

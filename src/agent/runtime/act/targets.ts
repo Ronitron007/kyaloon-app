@@ -3,7 +3,7 @@ import { boxOf, readViewport, visiblePart, type Box } from '../reader/layout'
 import { textLines } from '../reader/lines'
 import type { RefRegistry } from '../refs'
 import { checkElementIsStable, elementState, expectHitTarget, retarget } from '../vendor/playwright/injected/actionability'
-import { isElementVisible } from '../vendor/playwright/injected/domUtils'
+import { getElementComputedStyle, isElementVisible, parentElementOrShadowHost } from '../vendor/playwright/injected/domUtils'
 import { normalizeWhiteSpace } from '../vendor/playwright/isomorphic/stringUtils'
 import { nextFrame } from './wait'
 
@@ -39,6 +39,8 @@ export interface Ready {
 export type Readiness = Ready | { reason: NotReadyReason; refHint?: number }
 
 const STABLE_FRAMES = 2
+// Half a pixel of tolerance, because box edges can have fractions of a pixel.
+const EDGE_TOLERANCE = 0.5
 // A sheet that slides in moves for a few hundred milliseconds. The check waits that long for two still frames.
 const STABLE_WAIT_MS = 1000
 const MAX_HIT_RECTS = 3
@@ -122,8 +124,39 @@ export function resolveTarget(action: Action, registry: RefRegistry): Resolved {
   return { reason: 'ref_unknown' }
 }
 
-export function scrollIntoView(element: Element): void {
-  element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+/** The part of the viewport where the element can show: the viewport, cut by each parent box that clips its content. */
+function shownBounds(element: Element): Box {
+  const viewport = readViewport()
+  let bounds: Box = { left: 0, top: 0, right: viewport.width, bottom: viewport.height }
+  for (let current = parentElementOrShadowHost(element); current !== undefined; current = parentElementOrShadowHost(current)) {
+    if (current === document.documentElement) break
+    const style = getElementComputedStyle(current)
+    if (style === undefined || (style.overflowX === 'visible' && style.overflowY === 'visible')) continue
+    if (style.display === 'inline' || style.display === 'contents') continue
+    const rect = current.getBoundingClientRect()
+    const left = rect.left + current.clientLeft
+    const top = rect.top + current.clientTop
+    bounds = {
+      left: Math.max(bounds.left, left),
+      top: Math.max(bounds.top, top),
+      right: Math.min(bounds.right, left + current.clientWidth),
+      bottom: Math.min(bounds.bottom, top + current.clientHeight),
+    }
+  }
+  return bounds
+}
+
+/**
+ * Ruling PB-27, the `scrollIntoViewIfNeeded(true)` rule: no scroll when the element is fully in view. Else the scroll
+ * centers the element only on the axis where it is not fully in view, so a page never moves sideways for nothing.
+ */
+export function scrollIntoViewIfNeeded(element: Element): void {
+  const rect = element.getBoundingClientRect()
+  const shown = shownBounds(element)
+  const vertical = rect.top >= shown.top - EDGE_TOLERANCE && rect.bottom <= shown.bottom + EDGE_TOLERANCE
+  const horizontal = rect.left >= shown.left - EDGE_TOLERANCE && rect.right <= shown.right + EDGE_TOLERANCE
+  if (vertical && horizontal) return
+  element.scrollIntoView({ block: vertical ? 'nearest' : 'center', inline: horizontal ? 'nearest' : 'center', behavior: 'instant' })
 }
 
 async function waitStable(element: Element): Promise<'stable' | 'unstable' | 'detached'> {
@@ -164,11 +197,12 @@ function coverRef(hitParents: readonly Element[], target: Element, registry: Ref
 }
 
 /**
- * Spec 5.5: scroll the element into view (center), then check that it is visible, stable for 2 animation frames,
- * enabled and not covered, as the action needs. An element that stays outside the viewport gets no hit test.
+ * Spec 5.5: scroll the element into view (center) when it is not fully visible, then check that it is visible, stable
+ * for 2 animation frames, enabled and not covered, as the action needs. An element that stays outside the viewport
+ * gets no hit test.
  */
 export async function makeReady(element: Element, checks: ReadonlySet<Check>, registry: RefRegistry): Promise<Readiness> {
-  scrollIntoView(element)
+  scrollIntoViewIfNeeded(element)
   if (!element.isConnected) return { reason: 'ref_stale' }
   if (!elementState(element, 'visible').matches) return { reason: 'hidden' }
   if (checks.has('stable')) {
