@@ -156,6 +156,7 @@ Signals in phase B: `cart_count`, `price_inr`, `out_of_stock`, `challenge`, `log
 - Secret classes (contract `SECRET_FIELD_CLASSES`): `password`, `otp`, `card`, `cvv`, `upi_pin`, `pan`, `aadhaar`. A field gets a class from `type`, `autocomplete`, `inputmode`, `maxlength` groups, and its name, id, label and placeholder.
 - The value of a secret field is `{{secret}}` when it is not empty. A `password` field never shows a value.
 - `input_text` into a secret field or a `search` field returns `not_run`, reason `field_not_allowed`. The user types secrets in a handoff (#71, #73). Site search stays forbidden (#32).
+- `select_option` on a secret select returns `not_run`, reason `field_not_allowed`. So does a `press_key` that changes a value (ArrowUp, ArrowDown, Backspace, Delete) on a secret field. A read or a text match never reads the value of a field. A field gives no page text: an input, a text area, a select, or an element with `contenteditable`. Its value reaches the model only through the field path, masked when it is a secret.
 
 ### 5.5 Targets and actionability
 

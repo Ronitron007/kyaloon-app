@@ -3,7 +3,6 @@ import { SettleCall, SettleOutcome, type ActOutcome } from '../../src/agent/runt
 import type { AriaRead } from './entries/aria-tree'
 import { act, contentItems, elements, fillCode, loadEntry, observe, open, refNamed } from './support'
 
-// Every string in a reply, at any depth.
 function strings(value: unknown): string[] {
   if (typeof value === 'string') return [value]
   if (Array.isArray(value)) return value.flatMap(strings)
@@ -102,8 +101,8 @@ test.describe('expiry-select.html', () => {
 
   test('select_option into an expiry select is field_not_allowed, changes nothing and scrolls nothing, and the delivery slot still selects', async ({ page }) => {
     await open(page, 'expiry-select.html')
-    expect(await act(page, { type: 'select_option', selector: '#exp-far', option_text: '08/30' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
-    expect(await page.inputValue('#exp-far')).toBe('0729')
+    expect(await act(page, { type: 'select_option', selector: '#exp-below-fold', option_text: '08/30' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('#exp-below-fold')).toBe('0729')
     expect(await page.evaluate(() => window.scrollY)).toBe(0)
     expect(await act(page, { type: 'select_option', selector: '[name=exp-month]', option_text: '12' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
     expect(await page.inputValue('[name=exp-month]')).toBe('07')
@@ -212,11 +211,15 @@ test.describe('secret-editable.html', () => {
   })
 })
 
-// The final check of the review for items 1 to 3: observe and every read on each new fixture, all replies in one
-// string, and no secret value of the fixture in it. A guess of each secret also goes through every oracle. The leak
-// pattern uses word bounds, because a short value such as 07 also occurs inside a ref number.
 test.describe('no secret value in any reply', () => {
-  const fixtures: Array<{ file: string; fields: string[]; guesses: string[]; leaks: RegExp; query: string }> = [
+  const fixtures: Array<{
+    file: string
+    fields: string[]
+    guesses: string[]
+    // Word bounds: a short value such as 07 also occurs inside a ref number.
+    leaks: RegExp
+    query: string
+  }> = [
     {
       file: 'secret-inputs.html',
       fields: ['#password', '[name=otp]', '[name=password]'],
@@ -226,7 +229,7 @@ test.describe('no secret value in any reply', () => {
     },
     {
       file: 'expiry-select.html',
-      fields: ['[name=exp-month]', '[name=exp-year]', '#exp-text', '#exp-far'],
+      fields: ['[name=exp-month]', '[name=exp-year]', '#exp-text', '#exp-below-fold'],
       guesses: ['07', '2029', '07/29', '08/30'],
       leaks: /\b(?:01|07|12|2028|2029|0729|0830)\b|07\/29|08\/30/,
       query: 'card expiry',
@@ -261,6 +264,15 @@ test.describe('no secret value in any reply', () => {
       expect(JSON.stringify(replies).match(leaks), file).toBeNull()
     })
   }
+})
+
+test.describe('a page whose body is contenteditable', () => {
+  test('still gives its text to observe and get_text', async ({ page }) => {
+    await open(page, 'secret-editable.html')
+    await page.evaluate(() => document.body.setAttribute('contenteditable', 'true'))
+    expect(contentItems(await observe(page))).toContainEqual({ kind: 'heading', level: 1, text: 'Verify your number' })
+    expect(readLines(await act(page, { type: 'get_text' }))).toEqual(['Verify your number', 'Enter OTP', 'Delivery note', 'Hint'])
+  })
 })
 
 test.describe('pincode-box.html', () => {

@@ -56,7 +56,7 @@ A field made of other elements (an ARIA combobox on a `div`, a `div` with `aria-
 
 ### Editing hosts
 
-An element with its own `contenteditable` attribute is an editing host: the user types in it, and its content is its value. WebKit gives such an element a text field role. Playwright gives it the implicit role of its tag (`generic` for a `div`) and a name from its content when the role allows one. The page runtime treats an editing host as a field, so that its value reaches the model only through the field path, masked when it is a secret. `isEditingHost` is a new export of `injected/roleUtils.ts`. The body is never a host.
+An element with its own `contenteditable` attribute is an editing host: the user types in it, and its content is its value. WebKit gives such an element the text area role (`AccessibilityRole::TextArea`). Playwright gives it the implicit role of its tag (`generic` for a `div`) and a name from its content when the role allows one. The page runtime treats an editing host as a field, so that its value reaches the model only through the field path, masked when it is a secret. `isEditingHost` is a new export of `injected/roleUtils.ts`. The body is never a host: a page with `contenteditable` on the body would become one field, the text walker would give no block, and the observation would be blank.
 
 | Lines in Playwright | Playwright | Here |
 |---|---|---|

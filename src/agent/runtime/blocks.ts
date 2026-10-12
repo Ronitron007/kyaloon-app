@@ -6,11 +6,7 @@ export type Block = { element: Element; text: string; heading: boolean; nodes: T
 
 const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'IFRAME', 'FRAME', 'OBJECT', 'EMBED', 'CANVAS', 'SVG', 'VIDEO', 'AUDIO'])
 
-/**
- * The one text walker of the runtime: every read and every text match goes through it. A field gives no text, and a
- * root inside a field gives no block, so a value never reaches the model as page text and a guess never matches one.
- * The reader shows a value through the field path only, masked when it is a secret (spec 5.4).
- */
+/** Every read and every text match goes through this walker. A field gives no block, so a value never reaches the model as page text and a guess never matches one. */
 export function textBlocks(root: Element, skip: (element: Element) => boolean = () => false): Block[] {
   const blocks: Block[] = []
   if (insideField(root)) return blocks

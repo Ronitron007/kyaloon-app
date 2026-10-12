@@ -43,8 +43,6 @@ const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms
 const CARD_EXPIRY = 'expir|\\bexp\\.?\\s?(?:date|month|year|mm|yy)\\b|valid\\s?(?:thru|through|till|until)\\b|\\bmm\\s?/\\s?yy\\b|एक्सपायरी|समाप्ति.?(?:तिथि|माह|महीना|वर्ष|साल)'
 const PIN_WORD = '(?:\\bpin\\b|पिन)'
 const PLACE_WORD = '(?:deliver\\w*|area|location|डिलीवरी|क्षेत्र)'
-// A delivery pincode: "PIN" next to "6 digit" or to a delivery word. A UPI PIN matches the secret rules first, and a
-// "PIN" with no such word stays a secret through the code length rule.
 const PINCODE_PIN = `(?:6|six|छह)\\s?(?:digit|अंक)\\S*(?:\\s\\S+){0,2}\\s?${PIN_WORD}|${PLACE_WORD}\\W{0,3}${PIN_WORD}|${PIN_WORD}\\W{0,3}(?:of|for|to)?\\W{0,3}${PLACE_WORD}`
 
 const SECRET_LABELS = labelRules(
@@ -160,7 +158,6 @@ export function maskValue(element: Element, field: FieldClass, raw: string): str
   return pageString(raw, TEXT_UNITS)
 }
 
-// A select shows a placeholder option, such as "Month", until a choice is made: an option with an empty value, or a disabled one.
 function isPlaceholderChoice(element: Element): boolean {
   return element instanceof HTMLSelectElement && !Array.from(element.selectedOptions).some((option) => option.value !== '' && !option.disabled)
 }
@@ -199,8 +196,6 @@ function isPasswordInput(element: Element): boolean {
   return element instanceof HTMLInputElement && element.type === 'password'
 }
 
-// An element whose content is a value: an input, a text area, a select, or an editing host (an element with its own
-// contenteditable attribute). The text walker never reads it, and a name never takes its text.
 export function isField(element: Element): boolean {
   return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || isEditingHost(element)
 }

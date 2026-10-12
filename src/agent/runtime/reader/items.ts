@@ -39,7 +39,6 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, region: Region): Map
   const element = tree.elementOf(node)
   const role = elementRole(node, element)
   if (role !== undefined && element !== undefined) {
-    // A field node shows its own name and its masked value, never its subtree. An editing host is a field whatever role the page gives it.
     const isFieldNode = FORM_ROLES.has(node.role) || isEditingHost(element)
     const name = isFieldNode ? node.name || node.placeholder || '' : node.name || subtreeText(node)
     const consumed = isFieldNode || consumesSubtree(node, tree)
@@ -163,7 +162,7 @@ function attributes(node: AriaNodeJSON, element: Element, field: FieldClass | un
   return attrs
 }
 
-// A select of a secret class, such as a card expiry, sends no option list: the selected flags would show the choice.
+// A secret select sends no options: the selected flag would show the choice.
 function optionsOf(element: Element, field: FieldClass | undefined): ObservationOption[] {
   if (!(element instanceof HTMLSelectElement) || isSecretClass(field)) return []
   return Array.from(element.options, (option) => ({ text: pageString(option.text, LABEL_UNITS), selected: option.selected })).slice(0, MAX_OPTIONS)

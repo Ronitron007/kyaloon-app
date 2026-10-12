@@ -143,8 +143,7 @@ export function generateAriaTree(rootElement: Element, publicOptions: AriaTreeOp
       }
       ariaNode.children.push(childAriaNode);
     }
-    // Kyaloon: the tree does not enter an editing host. Its content is its value, which the page reader reads
-    // through the field path only (see "Field values in the tree" in the README).
+    // Kyaloon: the tree does not enter an editing host. See "Field values in the tree" in the README.
     if (!roleUtils.isEditingHost(element))
       processElement(childAriaNode || ariaNode, element, ariaChildren, visible);
 
@@ -306,8 +305,7 @@ function toAriaNode(element: Element, options: InternalOptions, nameSourceElemen
   if (roleUtils.kAriaSelectedRoles.includes(role))
     result.selected = roleUtils.getAriaSelected(element);
 
-  // Kyaloon: no value child for an input or a text area. The page reader reads a value through the field path only,
-  // which masks a secret. See "Field values in the tree" in the README.
+  // Kyaloon: no value child for an input or a text area. See "Field values in the tree" in the README.
 
   return result;
 }

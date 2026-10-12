@@ -67,7 +67,6 @@ export function queryAll(selector: string): Element[] | undefined {
   }
 }
 
-// The text match goes through the text walker, so a value never matches a guess (spec 5.4).
 export function hasText(element: Element, match: string): boolean {
   if (!isElementVisible(element)) return false
   const needle = normalizeWhiteSpace(match).toLowerCase()

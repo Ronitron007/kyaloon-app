@@ -747,9 +747,7 @@ function getTextAlternativeInternal(element: Element, options: AccessibleNameOpt
     const isOwnLabel = [...(element as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)).labels || []].includes(element as HTMLLabelElement);
     const isOwnLabelledBy = (labelledBy || []).includes(element);
     if (!isOwnLabel && !isOwnLabelledBy) {
-      // Kyaloon: the value of a field never goes into the name of another element, whatever the class of the field.
-      // The field keeps its own name, and the page reader shows its value through the field path, masked when it
-      // is a secret. See "Field values in accessible names" in the README.
+      // Kyaloon: the value of a field never goes into the name of another element. See "Field values in accessible names" in the README.
       // Searchbox is a subclass of textbox, so it is handled the same way.
       if (role === 'textbox' || role === 'searchbox') {
         options.visitedElements.add(element);
@@ -1121,9 +1119,7 @@ export function getReadonly(element: Element): boolean | 'error' {
   return 'error';
 }
 
-// Kyaloon: an element with its own contenteditable attribute, where the user types. WebKit gives such an element a
-// text field role. The page runtime treats it as a field: it has the textbox role when the page sets none, it gets no
-// name from its content, and the aria tree does not enter it. The body is never such a host.
+// Kyaloon: an element with its own contenteditable attribute is a field, never the body. See "Editing hosts" in the README.
 export function isEditingHost(element: Element): boolean {
   return (element as HTMLElement).isContentEditable === true && element.hasAttribute('contenteditable') && element !== element.ownerDocument.body;
 }
