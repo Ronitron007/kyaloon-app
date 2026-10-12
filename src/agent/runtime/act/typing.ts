@@ -26,6 +26,7 @@ export async function prepareSelect(action: SelectAction): Promise<Prepared> {
   if ('status' in resolved) return resolved
   const select = resolved.element
   if (!(select instanceof HTMLSelectElement)) return { status: 'not_run', reason: 'not_select' }
+  if (isSecretField(select)) return { status: 'not_run', reason: 'field_not_allowed' }
   const wanted = normalizeWhiteSpace(action.option_text).toLowerCase()
   const option = Array.from(select.options).find((candidate) => normalizeWhiteSpace(candidate.text).toLowerCase() === wanted)
   if (option === undefined) return { status: 'not_run', reason: 'option_missing' }

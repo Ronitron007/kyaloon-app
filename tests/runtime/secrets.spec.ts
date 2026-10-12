@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { ActOutcome } from '../../src/agent/runtime/bridge'
 import type { AriaRead } from './entries/aria-tree'
-import { act, contentItems, elements, loadEntry, observe, open } from './support'
+import { act, contentItems, elements, fillCode, loadEntry, observe, open } from './support'
 
 // Every string in a reply, at any depth.
 function strings(value: unknown): string[] {
@@ -65,5 +65,75 @@ test.describe('number-labels.html', () => {
       'spinbutton ""',
       'button "Slot"',
     ])
+  })
+})
+
+test.describe('expiry-select.html', () => {
+  const expiry = ['[name=exp-month]', '[name=exp-year]']
+
+  test('observe masks the expiry selects and the MM/YY box as {{secret}} with no option list, keeps the label name, and a plain select keeps its options', async ({ page }) => {
+    await open(page, 'expiry-select.html')
+    const parts = await observe(page)
+    const cards = elements(contentItems(parts)).filter((item) => item.attrs.field === 'card')
+    expect(cards.map((item) => [item.role, item.name, item.attrs.value, item.attrs.options, item.options])).toEqual([
+      ['combobox', 'Expiry', '{{secret}}', undefined, []],
+      ['combobox', '', '{{secret}}', undefined, []],
+      ['textbox', 'Valid thru', '{{secret}}', undefined, []],
+    ])
+    expect(strings(parts).filter((text) => /\d/.test(text))).toEqual([])
+    const slot = elements(contentItems(parts)).find((item) => item.name === 'Delivery slot')
+    expect(slot?.attrs).toEqual({ value: 'Evening', field: 'other', options: 2 })
+    expect(slot?.options).toEqual([
+      { text: 'Morning', selected: false },
+      { text: 'Evening', selected: true },
+    ])
+
+    await page.evaluate(() => {
+      for (const select of document.querySelectorAll('select[autocomplete^="cc-exp"]')) if (select instanceof HTMLSelectElement) select.selectedIndex = 0
+    })
+    const placeholders = elements(contentItems(await observe(page))).filter((item) => item.attrs.field === 'card')
+    expect(placeholders.map((item) => item.attrs.value)).toEqual(['', '', '{{secret}}'])
+  })
+
+  test('select_option into an expiry select is field_not_allowed, changes nothing and scrolls nothing, and the delivery slot still selects', async ({ page }) => {
+    await open(page, 'expiry-select.html')
+    expect(await act(page, { type: 'select_option', selector: '#exp-far', option_text: '08/30' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('#exp-far')).toBe('0729')
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+    expect(await act(page, { type: 'select_option', selector: '[name=exp-month]', option_text: '12' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('[name=exp-month]')).toBe('07')
+    expect(await act(page, { type: 'select_option', selector: '[name=slot]', option_text: 'Morning' })).toMatchObject({ status: 'ok' })
+    expect(await page.inputValue('[name=slot]')).toBe('a')
+  })
+
+  test('an arrow key on an expiry select is field_not_allowed and the choice stays, and an arrow key on the delivery slot still steps it', async ({ page }) => {
+    await open(page, 'expiry-select.html')
+    expect(await act(page, { type: 'press_key', key: 'ArrowDown', selector: '[name=exp-month]' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await act(page, { type: 'press_key', key: 'ArrowRight', selector: '[name=exp-year]' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await Promise.all(expiry.map((selector) => page.inputValue(selector)))).toEqual(['07', '2029'])
+    expect(await act(page, { type: 'press_key', key: 'ArrowUp', selector: '[name=slot]' })).toMatchObject({ status: 'ok' })
+    expect(await page.inputValue('[name=slot]')).toBe('a')
+  })
+})
+
+test.describe('login-otp.html: keys on secret fields', () => {
+  test('Backspace in the password field is field_not_allowed and deletes nothing, Enter in it still runs, and Backspace with no target while a code box has focus is field_not_allowed', async ({ page }) => {
+    await open(page, 'login-otp.html')
+    expect(await act(page, { type: 'press_key', key: 'Backspace', selector: '#password' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await act(page, { type: 'press_key', key: 'Delete', selector: '#password' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('#password')).toBe('hunter2')
+    expect(await act(page, { type: 'press_key', key: 'Enter', selector: '#password' })).toMatchObject({ status: 'ok' })
+
+    await fillCode(page, '1234')
+    await page.evaluate(() => document.querySelector<HTMLInputElement>('.otp input')?.focus())
+    expect(await act(page, { type: 'press_key', key: 'Backspace' })).toMatchObject({ status: 'not_run', reason: 'field_not_allowed' })
+    expect(await page.inputValue('.otp input')).toBe('1')
+  })
+
+  test('Backspace in a plain field still deletes the character before the caret', async ({ page }) => {
+    await open(page, 'actions.html')
+    expect(await act(page, { type: 'input_text', selector: '#asker', text: 'Asha' })).toMatchObject({ status: 'ok' })
+    expect(await act(page, { type: 'press_key', key: 'Backspace', selector: '#asker' })).toMatchObject({ status: 'ok' })
+    expect(await page.inputValue('#asker')).toBe('Ash')
   })
 })

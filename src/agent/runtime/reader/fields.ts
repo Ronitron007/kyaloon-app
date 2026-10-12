@@ -39,6 +39,7 @@ const CODE_AFTER_PHONE = new RegExp(`${CODE_WORD}|verification|\\bpin\\b`, 'i')
 const RECEIVE_VERB = /\b(?:sen(?:t|d|ds|ding)|receive[ds]?|get|texted)\b|भेज|प्राप्त/i
 const PHONE_LENGTH = 10
 const SENT_OR_CONTACT = `(?:\\b(?:sen(?:t|d|ds|ding)|receive[ds]?|texted)\\b|sms|whats.?app|भेज|${PHONE_DIGITS}|${[...PHONE_LABELS, ...CHROMIUM.EMAIL_ADDRESS].join('|')})`
+const CARD_EXPIRY = 'expir|\\bexp\\.?\\s?(?:date|month|year|mm|yy)\\b|valid\\s?(?:thru|through|till|until)\\b|\\bmm\\s?/\\s?yy\\b|एक्सपायरी|समाप्ति.?(?:तिथि|माह|महीना|वर्ष|साल)'
 
 const SECRET_LABELS = labelRules(
   ['otp', [`${CODE_WORD}[\\s\\S]*${SENT_OR_CONTACT}|${SENT_OR_CONTACT}[\\s\\S]*${CODE_WORD}`]],
@@ -47,7 +48,7 @@ const SECRET_LABELS = labelRules(
   ['upi_pin', ['upi.?pin|यूपीआई.?पिन']],
   ['pan', ['\\bpan\\b|pan.?(?:card|number|no)\\b|permanent.?account|पैन']],
   ['aadhaar', ['aadh?aa?r|adhaar|आधार']],
-  ['card', [...CHROMIUM.CREDIT_CARD_NUMBER, 'कार्ड.?(?:नंबर|संख्या)']],
+  ['card', [...CHROMIUM.CREDIT_CARD_NUMBER, 'कार्ड.?(?:नंबर|संख्या)', CARD_EXPIRY]],
   ['otp', ['verification']],
   ['cvv', CHROMIUM.CREDIT_CARD_VERIFICATION_CODE],
   ['password', ['password|passwd|\\bpwd\\b|पासवर्ड']],
@@ -73,6 +74,9 @@ const AUTOCOMPLETE = new Map<string, FieldClass>([
   ['current-password', 'password'],
   ['new-password', 'password'],
   ['cc-number', 'card'],
+  ['cc-exp', 'card'],
+  ['cc-exp-month', 'card'],
+  ['cc-exp-year', 'card'],
   ['cc-csc', 'cvv'],
   ['tel', 'phone'],
   ['tel-national', 'phone'],
@@ -146,8 +150,13 @@ export function isSecretField(element: Element): boolean {
 
 export function maskValue(element: Element, field: FieldClass, raw: string): string | undefined {
   if (field === 'password' || isPasswordInput(element)) return undefined
-  if (SECRET_FIELD_CLASSES.has(field)) return raw === '' ? '' : SECRET_MARKER
+  if (SECRET_FIELD_CLASSES.has(field)) return raw === '' || isPlaceholderChoice(element) ? '' : SECRET_MARKER
   return pageString(raw, TEXT_UNITS)
+}
+
+// A select shows a placeholder option, such as "Month", until a choice is made: an option with an empty value, or a disabled one.
+function isPlaceholderChoice(element: Element): boolean {
+  return element instanceof HTMLSelectElement && !Array.from(element.selectedOptions).some((option) => option.value !== '' && !option.disabled)
 }
 
 export function pageFields(): PageField[] {

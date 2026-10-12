@@ -1,11 +1,12 @@
 import { readAriaTree, type AriaNodeJSON } from '../../../src/agent/runtime/reader/aria'
+import { RefRegistry } from '../../../src/agent/runtime/refs'
 
 export type FieldNode = { tag: string; role: string; text: string | undefined; children: number | undefined }
 export type AriaRead = { strings: string[]; fields: FieldNode[] }
 
 // Every string of the aria tree (names, texts and string children), and the node of each input or text area.
 function read(): AriaRead {
-  const tree = readAriaTree(document.body)
+  const tree = readAriaTree(document.body, new RefRegistry())
   const strings: string[] = []
   const fields: FieldNode[] = []
   const visit = (node: AriaNodeJSON | string): void => {

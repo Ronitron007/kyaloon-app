@@ -1,23 +1,26 @@
 import type { KeyName, NativeAction } from '../../agent-contracts'
+import { isSecretField } from '../reader/fields'
 import { isElementVisible } from '../vendor/playwright/injected/domUtils'
 import { scrollBy, scrollToEdge } from './scroll'
-import { actionable, FOCUSABLE, resolveTarget, targetOf, type Done, type Prepared } from './targets'
+import { actionable, FOCUSABLE, resolveTarget, targetOf, type Done, type NotRun, type Prepared } from './targets'
 
 type KeyAction = Extract<NativeAction, { type: 'press_key' }>
 /** `press` runs the default action of the key. A key that scrolls says whether anything moved. */
-type Key = { key: string; code: string; keyCode: number; press: (element: Element) => void | Promise<boolean> }
+type Key = { key: string; code: string; keyCode: number; press: (element: Element) => void | Promise<boolean>; changesValue?: (element: Element) => boolean }
+
+const FIELD_NOT_ALLOWED: NotRun = { status: 'not_run', reason: 'field_not_allowed' }
 
 const KEYS: Record<KeyName, Key> = {
   Enter: { key: 'Enter', code: 'Enter', keyCode: 13, press: enter },
   Tab: { key: 'Tab', code: 'Tab', keyCode: 9, press: focusNext },
   Escape: { key: 'Escape', code: 'Escape', keyCode: 27, press: () => {} },
-  Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8, press: (element) => edit(element, 'delete') },
-  Delete: { key: 'Delete', code: 'Delete', keyCode: 46, press: (element) => edit(element, 'forwardDelete') },
+  Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8, press: (element) => edit(element, 'delete'), changesValue: isEditable },
+  Delete: { key: 'Delete', code: 'Delete', keyCode: 46, press: (element) => edit(element, 'forwardDelete'), changesValue: isEditable },
   Space: { key: ' ', code: 'Space', keyCode: 32, press: (element) => activate(element) },
-  ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38, press: (element) => stepSelect(element, -1) },
-  ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, press: (element) => stepSelect(element, 1) },
-  ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37, press: (element) => stepSelect(element, -1) },
-  ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, press: (element) => stepSelect(element, 1) },
+  ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38, press: (element) => stepSelect(element, -1), changesValue: isSelect },
+  ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, press: (element) => stepSelect(element, 1), changesValue: isSelect },
+  ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37, press: (element) => stepSelect(element, -1), changesValue: isSelect },
+  ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, press: (element) => stepSelect(element, 1), changesValue: isSelect },
   Home: { key: 'Home', code: 'Home', keyCode: 36, press: () => scrollToEdge('up') },
   End: { key: 'End', code: 'End', keyCode: 35, press: () => scrollToEdge('down') },
   PageUp: { key: 'PageUp', code: 'PageUp', keyCode: 33, press: () => scrollBy('up', 1) },
@@ -25,17 +28,27 @@ const KEYS: Record<KeyName, Key> = {
 }
 
 export async function prepareKey(action: KeyAction): Promise<Prepared> {
-  if (targetOf(action) === undefined) return { run: async () => press(KEYS[action.key], document.activeElement ?? document.documentElement) }
+  const key = KEYS[action.key]
+  if (targetOf(action) === undefined) {
+    const focused = document.activeElement ?? document.documentElement
+    if (refuses(key, focused)) return FIELD_NOT_ALLOWED
+    return { run: async () => press(key, focused) }
+  }
   const resolved = resolveTarget(action)
   if ('status' in resolved) return resolved
+  if (refuses(key, resolved.element)) return FIELD_NOT_ALLOWED
   const ready = await actionable(resolved.element, action)
   if ('status' in ready) return ready
   return {
     run: async () => {
       if (ready.element instanceof HTMLElement) ready.element.focus({ preventScroll: true })
-      return press(KEYS[action.key], ready.element)
+      return press(key, ready.element)
     },
   }
+}
+
+function refuses(key: Key, element: Element): boolean {
+  return key.changesValue?.(element) === true && isSecretField(element)
 }
 
 async function press(key: Key, element: Element): Promise<Done> {
@@ -63,13 +76,20 @@ function activate(element: Element): void {
   if (isButtonOrLink(element)) element.click()
 }
 
+function isEditable(element: Element): boolean {
+  return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || (element instanceof HTMLElement && element.isContentEditable)
+}
+
+function isSelect(element: Element): element is HTMLSelectElement {
+  return element instanceof HTMLSelectElement
+}
+
 function edit(element: Element, command: 'delete' | 'forwardDelete'): void {
-  const editable = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || (element instanceof HTMLElement && element.isContentEditable)
-  if (editable && element === document.activeElement) document.execCommand(command)
+  if (isEditable(element) && element === document.activeElement) document.execCommand(command)
 }
 
 function stepSelect(element: Element, delta: 1 | -1): void {
-  if (!(element instanceof HTMLSelectElement)) return
+  if (!isSelect(element)) return
   let index = element.selectedIndex + delta
   while (element.options[index]?.disabled) index += delta
   const option = element.options[index]
