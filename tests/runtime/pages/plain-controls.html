@@ -15,6 +15,11 @@
   .card { margin: 0 12px 8px; padding: 8px; border: 1px solid #ddd; border-radius: 8px; cursor: pointer; }
   .card .mrp { text-decoration: line-through; color: #777; }
   .note { padding: 8px 12px; color: #555; }
+  .product-link, .notify, .line { display: block; margin: 0 12px 8px; }
+  .product-link { color: #1f1f1f; }
+  .cta { color: #0c831f; font-weight: 600; cursor: pointer; }
+  .edit { display: contents; cursor: pointer; }
+  .offer { margin: 0 12px 8px; padding: 8px; border: 1px solid #ddd; border-radius: 8px; cursor: pointer; }
   .title-bar { position: sticky; top: 0; z-index: 5; padding: 10px 12px; background: #fff; border-bottom: 1px solid #ddd; font-weight: 600; }
   .cart-bar { position: fixed; left: 12px; right: 12px; bottom: 64px; z-index: 10; display: flex; justify-content: space-between; padding: 8px 18px 8px 12px; border-radius: 12px; background: #0c831f; color: #fff; }
   .cart-bar > div, .cart-bar .view { display: flex; align-items: center; }
@@ -30,6 +35,10 @@
 <div class="address"><span>Delivering to Sector 50, Gurugram</span> <span class="change" data-action="change-address">Change</span></div>
 <div class="section-head"><h2>Bestsellers</h2><div class="more"><div class="see-all" data-action="see-all">See all</div></div></div>
 <div class="card" data-action="open-product"><div>Avvatar Whey Protein, 1 kg</div><div><span>&#8377;2,199</span> <span class="mrp">&#8377;2,999</span></div></div>
+<a class="product-link" href="#whey">Optimum Gold Standard Whey <span class="cta">Buy</span></a>
+<button type="button" class="notify">Notify <span class="cta">me</span></button>
+<div class="line">Deliver to Home <span class="edit">Edit</span></div>
+<div class="offer" role="group" aria-label="Open Avvatar Whey"><div>Price <span>&#8377;2,199</span></div></div>
 <p class="note">Prices include all taxes.</p>
 <div class="cart-bar" data-action="view-cart">
   <div><div class="icon"><svg width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" rx="8" fill="#fff" fill-opacity="0.2"/></svg></div><div><div>1 item</div><div>&#8377;&nbsp;<span>4407</span></div></div></div>

@@ -104,6 +104,9 @@ function isLeafGeneric(node: aria.AriaNode): boolean {
   return node.role === 'generic' && node.children.every(child => typeof child === 'string');
 }
 
+// A link or a button is the click target of the pointer elements in it.
+export const kClickTargetRoles = new Set<string>(['link', 'button']);
+
 // Removing the click target root would hide an actionable element from the snapshot.
 function isClickTargetRoot(node: aria.AriaNode, ctx: DistillerContext): boolean {
   return !!node.ref && hasPointerCursor(node) && !ctx.ancestors.some(ancestor => !!ancestor.ref && hasPointerCursor(ancestor));
@@ -239,7 +242,8 @@ const inlineTextIntoGeneric: DistillerPlugin = {
       return;
     if (child.role !== 'generic' || child.name || child.active || Object.keys(child.props).length)
       return;
-    if (isClickTargetRoot(child, { ...ctx, ancestors: [...ctx.ancestors, node] }))
+    const chain = { ...ctx, ancestors: [...ctx.ancestors, node] };
+    if (isClickTargetRoot(child, chain) && !chain.ancestors.some(ancestor => kClickTargetRoles.has(ancestor.role)))
       return;
     if (child.children.length === 1 && typeof child.children[0] === 'string')
       node.children = [child.children[0]];

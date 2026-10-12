@@ -255,7 +255,7 @@ test.describe('seo-heading.html', () => {
 })
 
 test.describe('plain-controls.html', () => {
-  test('a plain span or div where the pointer cursor starts is a generic element, its children get no ref, plain text stays text, and each text in a bottom bar with no control in it is a generic element', async ({ page }) => {
+  test('a plain span or div where the pointer cursor starts is a generic element, but not inside a link or a button, and not with display contents; its children get no ref, plain text stays text, and each text in a bottom bar with no control in it is a generic element', async ({ page }) => {
     await open(page, 'plain-controls.html')
     expect(contentItems(await observe(page)).map(line)).toEqual([
       'text "Example Store"',
@@ -264,6 +264,11 @@ test.describe('plain-controls.html', () => {
       'heading 2 "Bestsellers"',
       'generic "See all"',
       'generic "Avvatar Whey Protein, 1 kg ₹2,199 ₹2,999"',
+      'link "Optimum Gold Standard Whey Buy"',
+      'button "Notify me"',
+      'text "Deliver to Home Edit"',
+      'generic "Open Avvatar Whey"',
+      'text "Price ₹2,199"',
       'text "Prices include all taxes."',
       'generic "1 item" pos="sticky_bottom"',
       'generic "₹ 4407" pos="sticky_bottom"',

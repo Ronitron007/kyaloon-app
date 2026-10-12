@@ -3,8 +3,8 @@ import type { AriaSnapshot } from '../vendor/playwright/injected/ariaSnapshot'
 import { distillAriaSnapshot } from '../vendor/playwright/injected/ariaSnapshotDistiller'
 import type { AriaNode } from '../vendor/playwright/isomorphic/ariaSnapshot'
 
-function generic(ref: string, cursor: string, children: AriaNode['children']): AriaNode {
-  return { role: 'generic', name: '', ref, children, props: {}, box: { visible: true, inline: false, cursor }, receivesPointerEvents: true }
+function generic(ref: string, cursor: string, children: AriaNode['children'], role: AriaNode['role'] = 'generic'): AriaNode {
+  return { role, name: '', ref, children, props: {}, box: { visible: true, inline: false, cursor }, receivesPointerEvents: true }
 }
 
 function distilled(nodes: AriaNode[]): Array<[string, string]> {
@@ -28,5 +28,14 @@ describe('distillAriaSnapshot in ai mode', () => {
 
   it('still puts the text of a leaf that only inherits the pointer cursor into its click target', () => {
     expect(distilled([generic('card', 'pointer', [generic('name', 'pointer', ['Whey Protein'])])])).toEqual([['card', 'Whey Protein']])
+  })
+
+  it('puts the text of a click target leaf into its wrapper when a link or a button holds the wrapper', () => {
+    for (const role of ['link', 'button'] as const) {
+      expect(distilled([generic('control', 'auto', [generic('wrapper', 'auto', [generic('buy', 'pointer', ['Buy'])])], role)])).toEqual([
+        ['control', ''],
+        ['wrapper', 'Buy'],
+      ])
+    }
   })
 })

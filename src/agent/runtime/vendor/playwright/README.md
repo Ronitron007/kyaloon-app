@@ -61,18 +61,20 @@ In `ai` mode, the tree keeps an element that is visible on the screen, also when
 
 In `ai` mode, the element where the pointer cursor starts is a click target, and the reader gives it a ref. The cursor is inherited, so the children of that element also have the pointer cursor. Two Playwright rules lost such a click target when it was a plain element with only text in it:
 
-- `toAriaNode` makes no node for an inline generic element with one text node, for example a `span`. A `span` with the pointer cursor, such as a "Change" control after an address, then had no node and no ref. `toAriaNode` now keeps the node when the pointer cursor starts at the element, that is, when its parent has another cursor.
-- `inlineTextIntoGeneric` in `injected/ariaSnapshotDistiller.ts` moves the text of a nameless leaf generic into its generic parent, and removes the leaf. When the leaf was the click target and the parent was only a wrapper, the ref was lost. The plugin now keeps a leaf that is the click target root. `isClickTargetRoot` checks the ancestors of the leaf, the parent included.
+- `toAriaNode` makes no node for an inline generic element with one text node, for example a `span`. A `span` with the pointer cursor, such as a "Change" control after an address, then had no node and no ref. `toAriaNode` now keeps the node when the pointer cursor starts at the element (`startsPointerCursor`). That is, the parent in the flat tree has another cursor, the element does not have `display: contents`, and no ancestor is a link or a button.
+- `inlineTextIntoGeneric` in `injected/ariaSnapshotDistiller.ts` moves the text of a nameless leaf generic into its generic parent, and removes the leaf. When the leaf was the click target and the parent was only a wrapper, the ref was lost. The plugin now keeps a leaf that is the click target root, unless a link or a button holds it. `isClickTargetRoot` checks the ancestors of the leaf, the parent included.
 
-A child that only inherits the pointer cursor still has no node of its own, so it gets no ref.
+A child that only inherits the pointer cursor still has no node of its own, so it gets no ref. A link or a button is the click target of the pointer elements in it (`kClickTargetRoles`). WebKit gives a link the `auto` cursor and a button the `default` cursor, so without this rule a pointer `span` in a link would split the link.
 
 | File | Lines in Playwright | Playwright | Here |
 |---|---|---|---|
+| `injected/ariaSnapshot.ts` | 21 | `import { distillAriaSnapshot } from './ariaSnapshotDistiller';` | `kClickTargetRoles` is also imported |
 | `injected/ariaSnapshot.ts` | 22 | `import { computeBox, getElementComputedStyle, isElementVisible } from './domUtils';` | `parentElementOrShadowHost` is also imported |
-| `injected/ariaSnapshot.ts` | 219 (5 new lines after it) | – | `function startsPointerCursor(element, box)`: the cursor is `pointer`, and the cursor of the parent is not `pointer` |
+| `injected/ariaSnapshot.ts` | 219 (17 new lines after it) | – | `function startsPointerCursor(element, box)` and `function flatTreeParent(element)` |
 | `injected/ariaSnapshot.ts` | 261 | `... element.childNodes[0].nodeType === Node.TEXT_NODE)` | `... element.childNodes[0].nodeType === Node.TEXT_NODE && !startsPointerCursor(element, box))` |
+| `injected/ariaSnapshotDistiller.ts` | 105 (3 new lines after it) | – | A comment and `export const kClickTargetRoles = new Set<string>(['link', 'button']);` |
 | `injected/ariaSnapshotDistiller.ts` | 233 | `exit(node: aria.AriaNode)` | `exit(node: aria.AriaNode, ctx: DistillerContext)` |
-| `injected/ariaSnapshotDistiller.ts` | 240 (2 new lines after it) | – | `if (isClickTargetRoot(child, { ...ctx, ancestors: [...ctx.ancestors, node] }))`, then `return;` |
+| `injected/ariaSnapshotDistiller.ts` | 240 (3 new lines after it) | – | `const chain = { ...ctx, ancestors: [...ctx.ancestors, node] };`, then `if (isClickTargetRoot(child, chain) && !chain.ancestors.some(ancestor => kClickTargetRoles.has(ancestor.role)))` and `return;` |
 
 ### The license line
 

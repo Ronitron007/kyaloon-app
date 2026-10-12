@@ -19,7 +19,7 @@ import * as aria from '../isomorphic/ariaSnapshot';
 import { renderAriaSnapshotAsYaml } from '../isomorphic/ariaSnapshotRenderer';
 import { normalizeWhiteSpace, truncateDataUrl } from '../isomorphic/stringUtils';
 
-import { distillAriaSnapshot } from './ariaSnapshotDistiller';
+import { distillAriaSnapshot, kClickTargetRoles } from './ariaSnapshotDistiller';
 import { computeBox, getElementComputedStyle, isElementVisible, parentElementOrShadowHost } from './domUtils';
 import * as roleUtils from './roleUtils';
 import { refs } from '../../../refs';
@@ -212,8 +212,20 @@ export function generateAriaTree(rootElement: Element, publicOptions: AriaTreeOp
 }
 
 function startsPointerCursor(element: Element, box: aria.AriaBox): boolean {
-  const parent = parentElementOrShadowHost(element);
-  return box.cursor === 'pointer' && (!parent || getElementComputedStyle(parent)?.cursor !== 'pointer');
+  if (box.cursor !== 'pointer' || getElementComputedStyle(element)?.display === 'contents')
+    return false;
+  const parent = flatTreeParent(element);
+  if (parent && getElementComputedStyle(parent)?.cursor === 'pointer')
+    return false;
+  for (let ancestor = parent; ancestor; ancestor = flatTreeParent(ancestor)) {
+    if (kClickTargetRoles.has(roleUtils.getAriaRole(ancestor) ?? ''))
+      return false;
+  }
+  return true;
+}
+
+function flatTreeParent(element: Element): Element | undefined {
+  return element.assignedSlot ?? parentElementOrShadowHost(element);
 }
 
 function computeAriaRef(ariaNode: aria.AriaNode, options: InternalOptions) {
