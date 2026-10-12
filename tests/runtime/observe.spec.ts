@@ -108,6 +108,32 @@ test.describe('product.html', () => {
     expect(elements(contentItems(fourth)).filter((item) => item.fresh)).toEqual([])
   })
 
+  test('a call that gives no ref leaves the base open, so the next base wins; after the first ref, a later base has no effect', async ({ page }) => {
+    await open(page, 'product.html')
+    expect(await act(page, { type: 'click', ref: REF_BASE + 1 })).toMatchObject({ status: 'not_run', reason: 'ref_unknown' })
+
+    const first = await observe(page, { ref_base: 400000 })
+    const firstRefs = elements(contentItems(first)).map((item) => item.ref)
+    expect(firstRefs.length).toBeGreaterThan(5)
+    for (const ref of firstRefs) {
+      expect(ref).toBeGreaterThan(400000)
+      expect(ref).toBeLessThan(500000)
+    }
+
+    await page.evaluate(() => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = 'Notify me'
+      document.querySelector('.price')?.before(button)
+    })
+    const second = elements(contentItems(await observe(page, { ref_base: 500000 })))
+    expect(second.filter((item) => item.fresh).map((item) => item.name)).toEqual(['Notify me'])
+    for (const { ref } of second) {
+      expect(ref).toBeGreaterThan(400000)
+      expect(ref).toBeLessThan(500000)
+    }
+  })
+
   test('three observes cause no DOM mutation and leave nothing on the elements', async ({ page }) => {
     await open(page, 'product.html')
     await page.evaluate(() => {

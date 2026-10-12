@@ -128,7 +128,7 @@ The types live in `src/agent/runtime/bridge.ts` (zod) and in `RuntimeBridgeTypes
 ### 5.1 Refs
 
 - Swift keeps one document counter per controller. It rises on every main-frame commit in any tab. `ref_base = counter × 100,000`.
-- The runtime keeps the first `ref_base` it receives in each document. A ref is `ref_base + n`, where `n` is Playwright's per-document counter.
+- The runtime keeps the `ref_base` of the call that gives the first ref in each document. Before the first ref, each call sets the base again. So a late call of the old document that gives no ref does not keep the old base. A ref is `ref_base + n`, where `n` is Playwright's per-document counter.
 - Playwright caches each element's ref on the element's wrapper in the private world, so a ref stays the same between reads while the element lives. The page cannot see the cache.
 - A ref from an earlier document matches nothing and returns `not_run`, reason `ref_unknown`. Without the base, ref 12 of the old page could hit a different element on the new page.
 

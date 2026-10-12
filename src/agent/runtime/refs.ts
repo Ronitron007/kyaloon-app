@@ -1,6 +1,5 @@
 class RefRegistry {
   private base = 0
-  private baseSet = false
   private count = 0
   private settled: number | undefined
   private freshAbove: number | undefined
@@ -9,9 +8,7 @@ class RefRegistry {
   private readonly identities = new Map<number, string>()
 
   setBase(base: number): void {
-    if (this.baseSet) return
-    this.base = base
-    this.baseSet = true
+    if (this.count === 0) this.base = base
   }
 
   refFor(el: Element): number {
