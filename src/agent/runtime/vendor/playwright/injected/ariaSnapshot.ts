@@ -303,10 +303,8 @@ function toAriaNode(element: Element, options: InternalOptions, nameSourceElemen
   if (roleUtils.kAriaSelectedRoles.includes(role))
     result.selected = roleUtils.getAriaSelected(element);
 
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-    if (element.type !== 'checkbox' && element.type !== 'radio' && element.type !== 'file')
-      result.children = [element.value];
-  }
+  // Kyaloon: no value child for an input or a text area. The page reader reads a value through the field path only,
+  // which masks a secret. See "Field values in the tree" in the README.
 
   return result;
 }

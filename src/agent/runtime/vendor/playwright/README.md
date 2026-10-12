@@ -24,7 +24,7 @@ The imports of these files stay in this folder, with one exception. `injected/ro
 
 ## Changes
 
-The changes are in types, import paths and comments only, except the node key change, the hidden name change and the click target change in `injected/ariaSnapshot.ts`, the click target change in `injected/ariaSnapshotDistiller.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+The changes are in types, import paths and comments only, except the node key change, the hidden name change, the click target change and the field value change in `injected/ariaSnapshot.ts`, the click target change in `injected/ariaSnapshotDistiller.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
 
 ### The node key
 
@@ -46,6 +46,14 @@ The accessible name of an element can contain the value of a text field in it. A
 |---|---|---|
 | 21 (new line after it) | – | `import { isSecretField } from '../../../reader/fields';` |
 | 748 (4 new lines after it) | – | `if ((tagName === 'INPUT' \|\| tagName === 'TEXTAREA') && isSecretField(element)) {`, then `options.visitedElements.add(element);` and `return emptyCompositeString();` |
+
+### Field values in the tree
+
+Playwright gives the node of an `input` or a `textarea` its value as a string child. The distiller can lift that string into a text node, and the page reader can then show it as a text item or as the name of an element. A page sets the role of its own fields, so an `input` with `role="generic"` or `role="button"` showed its password or one-time code. `toAriaNode` in `injected/ariaSnapshot.ts` now leaves the children of an `input` or a `textarea` empty. The page reader reads a value through the field path only (`controlValue` and `maskValue` in `src/agent/runtime/reader/fields.ts`), which masks a secret.
+
+| Lines in Playwright | Playwright | Here |
+|---|---|---|
+| 301 to 304 | `if (element instanceof HTMLInputElement \|\| element instanceof HTMLTextAreaElement) { ... result.children = [element.value]; }` | Removed. A comment names this section. |
 
 ### Names of elements that aria hides
 

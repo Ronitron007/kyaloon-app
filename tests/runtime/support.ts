@@ -13,7 +13,7 @@ export async function open(page: Page, file: string): Promise<void> {
   await page.goto(`file://${test.info().config.rootDir}/pages/${file}`)
 }
 
-export async function loadTestBundle(page: Page, entry: string): Promise<void> {
+export async function loadEntry(page: Page, entry: string): Promise<void> {
   const result = await build({
     entryPoints: [`${test.info().config.rootDir}/${entry}`],
     bundle: true,

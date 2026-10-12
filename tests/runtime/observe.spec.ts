@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { ObserveCall, ObserveParts } from '../../src/agent/runtime/bridge'
 import { DOCUMENT_REF_SPAN } from '../../src/agent/runtime/refs'
-import { act, contentItems, elements, loadTestBundle, observe, open, REF_BASE, refNamed, type Item } from './support'
+import { act, contentItems, elements, loadEntry, observe, open, REF_BASE, refNamed, type Item } from './support'
 
 function names(items: Item[]): string[] {
   return elements(items).map((item) => item.name)
@@ -184,7 +184,7 @@ test.describe('product.html', () => {
   })
 
   test('a registry near the end of its window shows new elements as text items and does not throw', async ({ page }) => {
-    await loadTestBundle(page, 'entries/near-full.ts')
+    await loadEntry(page, 'entries/near-full.ts')
     await open(page, 'product.html')
     const call = ObserveCall.parse({ ref_base: REF_BASE, payment_hosts: [] })
     const parts = ObserveParts.parse(await page.evaluate((input) => globalThis.__kyNearFull?.observe(input), call))
