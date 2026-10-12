@@ -481,4 +481,25 @@ test.describe('shadow-root.html', () => {
       expect((await observe(page)).signals[layer.signal]).toBe(layer.set ? true : undefined)
     })
   }
+
+  const appWalls = [
+    { name: 'a fixed host with the app wall text in its shadow root', host: SHEET, shadow: APP_WALL, light: '' },
+    { name: 'a fixed shadow sheet with slotted app wall text', host: '', shadow: `<div style="${SHEET}"><slot></slot></div>`, light: APP_WALL },
+    { name: 'a fixed shadow sheet with one slotted wrapper', host: '', shadow: `<div style="${SHEET}"><slot></slot></div>`, light: `<div style="height:100%">${APP_WALL}</div>` },
+    { name: 'a fixed sheet whose only child is a wrapper, with no shadow root', host: '', shadow: null, light: `<div style="${SHEET}"><div style="height:100%">${APP_WALL}</div></div>` },
+  ] as const
+  for (const wall of appWalls) {
+    test(`${wall.name} is one app_wall layer with Continue on web`, async ({ page }) => {
+      await open(page, 'shadow-root.html')
+      await page.evaluate(({ host, shadow, light }) => {
+        const element = document.createElement('layer-host')
+        element.style.cssText = host
+        element.innerHTML = light
+        if (shadow !== null) element.attachShadow({ mode: 'open' }).innerHTML = shadow
+        document.body.append(element)
+      }, wall)
+      const parts = await observe(page)
+      expect(parts.blocking.map((layer) => [layer.kind, layer.label, names(layer.items)])).toEqual([['app_wall', 'Get the blinkit app', ['Continue on web']]])
+    })
+  }
 })
