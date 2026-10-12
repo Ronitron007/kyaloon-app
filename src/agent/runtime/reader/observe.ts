@@ -5,7 +5,7 @@ import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS
 import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
 import { readFrames } from './frames'
-import { identityOf, isControl, isFormNode, mapNode, subtreeText, textItem, type Mapped } from './items'
+import { identityOf, isControl, isFormNode, mapNode, subtreeText, textItem, type Mapped, type Region } from './items'
 import { anchorReader, coverage, hitAt, isLayerCandidate, layerKind, locate, reaches, view, viewport, type Box, type Viewport } from './layout'
 import { readSignals } from './signals'
 import { readStage, rememberPaymentHosts } from './stage'
@@ -93,9 +93,9 @@ function read(body: HTMLElement, paymentHosts: string[]): ObserveParts {
     const box = node.box ?? scope.box
     const layer = layerOfRoot.get(node) ?? scope.layer
     const inner: Scope = { box, element: element ?? scope.element, layer }
-    const leafControls = layer !== undefined || isBareBottomBar(inner.element)
+    const region: Region = layer !== undefined ? 'layer' : isBareBottomBar(inner.element) ? 'bottom_bar' : 'content'
     if (!layerOfRoot.has(node)) {
-      const mapped = mapNode(node, tree, leafControls)
+      const mapped = mapNode(node, tree, region)
       if (mapped !== undefined) {
         admit(mapped, box, element, scope.layer)
         if (mapped.consumed) return

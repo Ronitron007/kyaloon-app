@@ -6,6 +6,7 @@ import { controlValue, fieldClassOf, maskValue } from './fields'
 
 export type ElementRole = Exclude<Role, 'option'>
 export type StaticItem = Exclude<ObservationItem, { kind: 'element' }>
+export type Region = 'content' | 'layer' | 'bottom_bar'
 
 export type Mapped =
   | { kind: 'element'; ref: number; role: ElementRole; name: string; attrs: ObservationAttributes; options: ObservationOption[]; consumed: boolean }
@@ -33,7 +34,7 @@ const FORM_ROLES = new Set<string>(['textbox', 'searchbox', 'spinbutton', 'combo
 const DIGIT_RUNS = /\p{Nd}+/gu
 const INLINE_ROLES = new Set<string>(['strong', 'emphasis', 'code', 'mark', 'superscript', 'subscript', 'time', 'term', 'insertion', 'deletion'])
 
-export function mapNode(node: AriaNodeJSON, tree: AriaTree, leafControls: boolean): Mapped | undefined {
+export function mapNode(node: AriaNodeJSON, tree: AriaTree, region: Region): Mapped | undefined {
   if (node.role === 'iframe') return undefined
   const element = tree.elementOf(node)
   const ref = refOf(node)
@@ -50,16 +51,18 @@ export function mapNode(node: AriaNodeJSON, tree: AriaTree, leafControls: boolea
   }
   if (node.role === 'img') {
     if (!node.name) return undefined
-    if (leafControls && ref !== undefined && element !== undefined) {
+    if (region !== 'content' && ref !== undefined && element !== undefined) {
       return { kind: 'element', ref, role: 'img', name: pageString(node.name, LABEL_UNITS), attrs: attributes(node, element), options: [], consumed: true }
     }
     return { kind: 'static', item: { kind: 'img', text: pageString(node.name, TEXT_UNITS) }, consumed: true }
   }
   if (FORM_ROLES.has(node.role)) return undefined
-  const text = node.text ?? inlineRun(node) ?? (node.children ? undefined : node.name)
+  const run = inlineRun(node)
+  const text = node.text ?? run ?? (node.children ? undefined : node.name)
   if (!text) return undefined
-  if (leafControls && ref !== undefined && element !== undefined && node.children === undefined) {
-    return { kind: 'element', ref, role: 'generic', name: pageString(text, LABEL_UNITS), attrs: attributes(node, element), options: [], consumed: true }
+  if (region !== 'content' && ref !== undefined && element !== undefined && (node.children === undefined || run !== undefined)) {
+    const name = pageString(text, LABEL_UNITS)
+    if (name && !(region === 'bottom_bar' && isIconGlyph(text))) return { kind: 'element', ref, role: 'generic', name, attrs: attributes(node, element), options: [], consumed: true }
   }
   return textItem(text)
 }

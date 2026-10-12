@@ -319,6 +319,19 @@ test.describe('plain-controls.html: bottom bars', () => {
     expect(contentItems(await observe(page)).map(line)).toContain('text "Bestsellers this week"')
   })
 
+  test('in a bare bottom bar, an icon glyph is not an element, and a text with an inline child is one generic element', async ({ page }) => {
+    await open(page, 'plain-controls.html')
+    await page.evaluate(() => {
+      document.querySelector('.cart-bar .view')?.insertAdjacentHTML('afterbegin', '<div>œ</div>')
+      const count = Array.from(document.querySelectorAll('.cart-bar div')).find((element) => element.textContent === '1 item')
+      if (count === undefined) throw new Error('plain-controls.html has no item count in the cart bar')
+      count.innerHTML = '<strong>1</strong> item'
+    })
+    const lines = contentItems(await observe(page)).map(line)
+    expect(lines).toEqual(expect.arrayContaining(['generic "1 item" pos="sticky_bottom"', 'generic "₹ 4407" pos="sticky_bottom"', 'generic "View Cart" pos="sticky_bottom"']))
+    expect(lines.filter((text) => text.includes('œ'))).toEqual([])
+  })
+
   test('a known limit: a cart bar that shares its fixed element with links gets no ref', async ({ page }) => {
     await open(page, 'plain-controls.html')
     await page.evaluate(() => {
