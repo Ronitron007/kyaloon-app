@@ -20,23 +20,23 @@ These files come from Playwright (https://github.com/microsoft/playwright), tag 
 
 `yamlTypes.ts` is Kyaloon code. It is not a Playwright file.
 
-The imports of these files stay in this folder, with two exceptions. `injected/ariaSnapshot.ts` imports the ref registry from `src/agent/runtime/refs.ts` (see "The ref registry" below). `injected/roleUtils.ts` imports `isSecretField` from `src/agent/runtime/reader/fields.ts` (see "Secret fields in accessible names" below).
+The imports of these files stay in this folder, with one exception. `injected/roleUtils.ts` imports `isSecretField` from `src/agent/runtime/reader/fields.ts` (see "Secret fields in accessible names" below).
 
 ## Changes
 
-The changes are in types, import paths and comments only, except the ref registry change, the hidden name change and the click target change in `injected/ariaSnapshot.ts`, the click target change in `injected/ariaSnapshotDistiller.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
+The changes are in types, import paths and comments only, except the node key change, the hidden name change and the click target change in `injected/ariaSnapshot.ts`, the click target change in `injected/ariaSnapshotDistiller.ts`, and the secret field change in `injected/roleUtils.ts`. Each other file compiles to the same JavaScript as the Playwright file, except the license line and the import paths.
 
-### The ref registry
+### The node key
 
-Playwright gives each element a ref string such as `e12` and stores it on the element as the `_ariaRef` property. The page runtime needs integer refs of the form `ref_base + n` that stay the same between reads, and it must not store anything on page objects. `computeAriaRef` in `injected/ariaSnapshot.ts` now reads the ref from the `RefRegistry` in `src/agent/runtime/refs.ts`, which keeps a `WeakMap` from the element to its ref in the private world.
+Playwright gives each element a ref string such as `e12` and stores it on the element as the `_ariaRef` property. The page runtime must not store anything on page objects, and it numbers an element only when a reply shows it. `computeAriaRef` in `injected/ariaSnapshot.ts` now gives each node a key from the module counter `lastRef` and stores nothing on the element. The key only marks the node and links it to its element in `snapshot.info`. The public number (`ref_base + n`) comes from the `RefRegistry` in `src/agent/runtime/refs.ts` when the reader puts the element in its reply.
 
 | Lines in Playwright | Playwright | Here |
 |---|---|---|
-| 24 (new line after it) | – | `import { refs } from '../../../refs';` |
-| 33 to 39 | `type AriaRef = {...}` and `let lastRef = 0;` | Removed. Nothing uses them. |
-| 227 to 233 | `_ariaRef` read and write on the element, a new ref when the role or the name changed | `ariaNode.ref = String(refs.refFor(ariaNodeElement(ariaNode)));` |
+| 33 to 37 | `type AriaRef = {...}` | Removed. Nothing uses it. |
+| 39 | `let lastRef = 0;` | Kept. The counter gives the key. |
+| 227 to 233 | `_ariaRef` read and write on the element, a new ref when the role or the name changed | `ariaNode.ref = String(++lastRef);` |
 
-Two behaviors change with this edit. A ref is now per element only: a change of the role or the name of an element keeps its ref. The `refPrefix` option no longer has an effect, because the registry numbers the refs.
+Two behaviors change with this edit. The key of an element is new on each read, so nothing outside one read uses it. The `refPrefix` option no longer has an effect.
 
 ### Secret fields in accessible names
 

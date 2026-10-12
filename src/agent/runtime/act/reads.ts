@@ -187,15 +187,18 @@ function findElements(found: Element[], match: string | undefined, limit: number
   const listed = found.filter((element) => isElementVisible(element) && (match === undefined || hasText(element, match)))
   const out = new ReadLines(READ_UNITS)
   for (const element of listed.slice(0, limit)) {
-    if (out.line(elementLine(element))) refs.see(refs.refFor(element), identityOf(element))
+    if (!out.line(elementLine(element, refs.knownRef(element) ?? refs.nextRef()))) continue
+    const ref = refs.refFor(element)
+    if (ref !== undefined) refs.see(ref, identityOf(element))
   }
-  for (const element of listed.slice(limit, limit + FIND_COUNTED)) out.skip(elementLine(element).length)
+  for (const element of listed.slice(limit, limit + FIND_COUNTED)) out.skip(elementLine(element, refs.knownRef(element) ?? refs.nextRef()).length)
   return out.read(READ_KINDS.find_elements)
 }
 
-function elementLine(element: Element): string {
+function elementLine(element: Element, ref: number | undefined): string {
   const name = pageString(getElementAccessibleNameText(element, false) || visibleText(element), LABEL_UNITS)
-  const parts = [`${refs.refFor(element)} ${getAriaRole(element) ?? 'generic'} ${JSON.stringify(name)}`]
+  const head = `${getAriaRole(element) ?? 'generic'} ${JSON.stringify(name)}`
+  const parts = [ref === undefined ? head : `${ref} ${head}`]
   const value = shownValue(element)
   if (value !== undefined) parts.push(`value=${JSON.stringify(value)}`)
   if (getAriaChecked(element) === true) parts.push('checked')

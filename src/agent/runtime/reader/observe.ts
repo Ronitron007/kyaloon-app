@@ -33,7 +33,7 @@ export function observeWith(call: ObserveCall, registry: RefRegistry): ObservePa
 
 function read(body: HTMLElement, paymentHosts: string[], registry: RefRegistry): ObserveParts {
   const vp = viewport()
-  const tree = readAriaTree(body)
+  const tree = readAriaTree(body, registry)
   const layers = findLayers(tree, vp)
   const layerOfRoot = new Map(layers.map((layer) => [layer.root, layer]))
   const anchorOf = anchorReader(vp)
@@ -47,12 +47,14 @@ function read(body: HTMLElement, paymentHosts: string[], registry: RefRegistry):
     return hit !== null && !layers.some((layer) => isInsideScope(layer.element, hit))
   }
 
-  const toItem = (mapped: Mapped, element: Element | undefined, layer: Layer | undefined): ObservationItem => {
+  const toItem = (mapped: Mapped, layer: Layer | undefined): ObservationItem | undefined => {
     if (mapped.kind === 'static') return mapped.item
-    if (element !== undefined) registry.see(mapped.ref, identityOf(element))
-    const pos = layer === undefined && element !== undefined ? anchorOf(element)?.position : undefined
+    const ref = registry.refFor(mapped.element)
+    if (ref === undefined) return mapped.name ? { kind: 'text', text: mapped.name } : undefined
+    registry.see(ref, identityOf(mapped.element))
+    const pos = layer === undefined ? anchorOf(mapped.element)?.position : undefined
     const attrs = pos === undefined ? mapped.attrs : { ...mapped.attrs, pos }
-    return { kind: 'element', fresh: registry.isFresh(mapped.ref), ref: mapped.ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }
+    return { kind: 'element', fresh: registry.isFresh(mapped.element), ref, role: mapped.role, name: mapped.name, attrs, options: mapped.options }
   }
 
   const admit = (mapped: Mapped, box: Box, element: Element | undefined, layer: Layer | undefined): void => {
@@ -60,8 +62,10 @@ function read(body: HTMLElement, paymentHosts: string[], registry: RefRegistry):
     if (location.placement === 'inside') {
       const visible = element === undefined ? uncovered(location.part) : reaches(element, location.part)
       if (!visible) return
-      if (layer === undefined) content.push(toItem(mapped, element, layer))
-      else if (layer.parts.items.length < MAX_LAYER_ITEMS) layer.parts.items.push(toItem(mapped, element, layer))
+      const items = layer === undefined ? content : layer.parts.items
+      if (layer !== undefined && items.length >= MAX_LAYER_ITEMS) return
+      const item = toItem(mapped, layer)
+      if (item !== undefined) items.push(item)
       return
     }
     if (layer !== undefined) return

@@ -22,7 +22,6 @@ import { normalizeWhiteSpace, truncateDataUrl } from '../isomorphic/stringUtils'
 import { distillAriaSnapshot, kClickTargetRoles } from './ariaSnapshotDistiller';
 import { computeBox, getElementComputedStyle, isElementVisible, parentElementOrShadowHost } from './domUtils';
 import * as roleUtils from './roleUtils';
-import { refs } from '../../../refs';
 
 export type AriaSnapshot = {
   root: aria.AriaNode;
@@ -30,6 +29,8 @@ export type AriaSnapshot = {
   refs: Map<Element, string>;
   iframeRefs: string[];
 };
+
+let lastRef = 0;
 
 export type AriaTreeOptions = {
   mode: 'ai' | 'default' | 'codegen' | 'autoexpect';
@@ -234,7 +235,7 @@ function computeAriaRef(ariaNode: aria.AriaNode, options: InternalOptions) {
   if (options.refs === 'interactable' && (!ariaNode.box.visible || !ariaNode.receivesPointerEvents))
     return;
 
-  ariaNode.ref = String(refs.refFor(ariaNodeElement(ariaNode)));
+  ariaNode.ref = String(++lastRef);
 }
 
 function toAriaNode(element: Element, options: InternalOptions, nameSourceElements: Map<aria.AriaNode, Set<Element> | undefined>, hiddenForAria: boolean): aria.AriaNode | null {
