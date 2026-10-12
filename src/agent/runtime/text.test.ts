@@ -85,3 +85,19 @@ describe('the 300-unit cut never leaves a lone surrogate', () => {
     expect(lines.read('text').lines).toEqual(['x'.repeat(READ_LINE_UNITS), '😀😀…'])
   })
 })
+
+describe('icon glyphs', () => {
+  it.each(['+', '−', '–', '-', '×', '%', '½'])('a lone %s stays in the observation and in a text read', (glyph) => {
+    expect(textItem(glyph)).toEqual({ kind: 'static', item: { kind: 'text', text: glyph }, consumed: true })
+    const lines = new ReadLines(READ_UNITS)
+    lines.text(glyph)
+    expect(lines.read('text').lines).toEqual([glyph])
+  })
+
+  it.each(['œ', '!', '\ue989'])('a lone %s drops from the observation and from a text read', (glyph) => {
+    expect(textItem(glyph)).toBeUndefined()
+    const lines = new ReadLines(READ_UNITS)
+    lines.text(glyph)
+    expect(lines.read('text').lines).toEqual([])
+  })
+})

@@ -424,7 +424,7 @@ test.describe('actions.html: reads', () => {
 })
 
 test.describe('seo-heading.html: reads', () => {
-  test('get_text drops an icon glyph, but keeps a quantity 1, a lone ₹ and a size letter', async ({ page }) => {
+  test('get_text drops an icon glyph, but keeps a quantity 1, a lone ₹, a size letter, the − and + of a plain stepper, and a split %', async ({ page }) => {
     await open(page, 'seo-heading.html')
     const lines = readOf(await act(page, { type: 'get_text' })).lines
     expect(lines).toContain('Delivery in 8 minutes')
@@ -434,9 +434,12 @@ test.describe('seo-heading.html: reads', () => {
     await page.evaluate(() => {
       const bar = document.querySelector('.add-bar')
       if (bar === null) throw new Error('seo-heading.html has no add bar')
-      bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div>'
+      bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div><div style="display:flex;gap:8px"><div>−</div><div>2</div><div>+</div><div>20</div><div>%</div></div>'
     })
-    expect(readOf(await act(page, { type: 'get_text' })).lines).toEqual(expect.arrayContaining(['₹', '4,407', 'M', '1']))
+    const kept = readOf(await act(page, { type: 'get_text' })).lines
+    expect(kept).toEqual(expect.arrayContaining(['₹', '4,407', 'M', '1', '−', '2', '+', '20', '%']))
+    expect(kept).not.toContain('œ')
+    expect(kept).not.toContain('!')
   })
 })
 

@@ -10,7 +10,7 @@ export const MAX_OPTIONS = 20
 const PAGE_LESS_THAN = '‹'
 const PAGE_LEFT_BRACE = '｛'
 const ELLIPSIS = '…'
-const READABLE_CHARACTER = /^[\p{Nd}\p{Sc}A-Za-z]$/u
+const READABLE_CHARACTER = /^[\p{Nd}\p{Sc}A-Za-z+\-−–×%½]$/u
 
 export function sanitizePageText(raw: string): string {
   return raw.replace(/</g, PAGE_LESS_THAN).replace(/\{/g, PAGE_LEFT_BRACE)

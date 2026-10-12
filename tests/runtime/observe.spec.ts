@@ -235,7 +235,7 @@ test.describe('product.html', () => {
 })
 
 test.describe('seo-heading.html', () => {
-  test('an icon glyph is not a text item, but a quantity 1, a lone ₹ and a size letter stay', async ({ page }) => {
+  test('an icon glyph is not a text item, but a quantity 1, a lone ₹, a size letter, the − and + of a plain stepper, and a split % stay', async ({ page }) => {
     await open(page, 'seo-heading.html')
     const lines = contentItems(await observe(page)).map(line)
     expect(lines).toContain('text "Delivery in 8 minutes"')
@@ -245,10 +245,12 @@ test.describe('seo-heading.html', () => {
     await page.evaluate(() => {
       const bar = document.querySelector('.add-bar')
       if (bar === null) throw new Error('seo-heading.html has no add bar')
-      bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div>'
+      bar.innerHTML = '<div style="display:flex;gap:8px"><div>₹</div><div>4,407</div><div>M</div><div>1</div></div><div style="display:flex;gap:8px"><div>−</div><div>2</div><div>+</div><div>20</div><div>%</div></div>'
     })
     const kept = contentItems(await observe(page)).map(line)
-    expect(kept).toEqual(expect.arrayContaining(['text "₹"', 'text "4,407"', 'text "M"', 'text "1"']))
+    expect(kept).toEqual(expect.arrayContaining(['text "₹"', 'text "4,407"', 'text "M"', 'text "1"', 'text "−"', 'text "2"', 'text "+"', 'text "20"', 'text "%"']))
+    expect(kept).not.toContain('text "œ"')
+    expect(kept).not.toContain('text "!"')
   })
 })
 
