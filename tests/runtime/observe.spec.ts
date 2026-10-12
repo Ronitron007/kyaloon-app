@@ -289,6 +289,27 @@ test.describe('many.html', () => {
   })
 })
 
+test.describe('long-text.html', () => {
+  test('text far below the fold in a long box counts as offscreen, not as content', async ({ page }) => {
+    await open(page, 'long-text.html')
+    const box = await page.evaluate(() => {
+      const rect = document.querySelector('.long')?.getBoundingClientRect()
+      return { top: rect?.top ?? Number.POSITIVE_INFINITY, bottom: rect?.bottom ?? 0, viewport: window.innerHeight }
+    })
+    expect(box.top).toBeLessThan(box.viewport)
+    expect(box.bottom).toBeGreaterThan(box.viewport + 2000)
+
+    const top = await observe(page)
+    expect(contentItems(top).map(line)).toEqual(['text "Text at the top of the long box"', 'text "A tall paragraph that starts in view."'])
+    expect(top.offscreen).toEqual({ above: 0, below: 1 })
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const end = await observe(page)
+    expect(contentItems(end).map(line)).toEqual(['text "A tall paragraph that starts in view."', 'text "Text far below the fold"'])
+    expect(end.offscreen).toEqual({ above: 1, below: 0 })
+  })
+})
+
 test.describe('seo-heading.html', () => {
   test('an icon glyph is not a text item, but a quantity 1, a lone ₹, a size letter, the − and + of a plain stepper, and a split % stay', async ({ page }) => {
     await open(page, 'seo-heading.html')

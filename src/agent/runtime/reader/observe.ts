@@ -6,7 +6,7 @@ import { isInsideScope } from '../vendor/playwright/injected/domUtils'
 import { readAriaTree, type AriaNodeJSON, type AriaTree } from './aria'
 import { readFrames } from './frames'
 import { identityOf, isControl, isFormNode, mapNode, subtreeText, textItem, type Mapped, type Region } from './items'
-import { anchorReader, coverage, hitAt, isLayerCandidate, layerKind, locate, reaches, view, viewport, type Box, type Viewport } from './layout'
+import { anchorReader, coverage, hitAt, isLayerCandidate, layerKind, locate, reaches, textRuns, textsBox, view, viewport, type Box, type Viewport } from './layout'
 import { readSignals } from './signals'
 import { readStage, rememberPaymentHosts } from './stage'
 
@@ -91,12 +91,7 @@ function read(body: HTMLElement, paymentHosts: string[], registry: RefRegistry):
     return anchor !== undefined && anchor.bottomBar && !controlAnchors.has(anchor.element)
   }
 
-  const visit = (node: AriaNodeJSON | string, scope: Scope): void => {
-    if (typeof node === 'string') {
-      const mapped = textItem(node)
-      if (mapped !== undefined) admit(mapped, scope.box, scope.element, scope.layer)
-      return
-    }
+  const visit = (node: AriaNodeJSON, scope: Scope): void => {
     const element = tree.elementOf(node)
     const box = node.box ?? scope.box
     const layer = layerOfRoot.get(node) ?? scope.layer
@@ -109,7 +104,20 @@ function read(body: HTMLElement, paymentHosts: string[], registry: RefRegistry):
         if (mapped.consumed) return
       }
     }
-    node.children?.forEach((child) => visit(child, inner))
+    const children = node.children ?? []
+    const cuts = new Set(children.flatMap((child) => (typeof child === 'string' ? [] : (tree.elementOf(child) ?? []))))
+    const runs = element !== undefined && children.some((child) => typeof child === 'string') ? textRuns(element, cuts) : []
+    let next = 0
+    for (const child of children) {
+      if (typeof child !== 'string') {
+        visit(child, inner)
+        continue
+      }
+      const run = runs.slice(next).find((candidate) => child.includes(candidate.text))
+      if (run !== undefined) next = runs.indexOf(run) + 1
+      const mapped = textItem(child)
+      if (mapped !== undefined) admit(mapped, (run === undefined ? undefined : textsBox(run.nodes)) ?? box, inner.element, layer)
+    }
   }
 
   const bodyRect = body.getBoundingClientRect()
