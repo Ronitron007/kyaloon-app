@@ -33,6 +33,11 @@ describe('swiftComments', () => {
     expect(await texts(source)).toEqual([])
   })
 
+  it('gives the same result on each parse of a raw string with a quote before //', async () => {
+    const source = 'let u = #"{"url":"https://zeptonow.com/"}"#'
+    expect([await texts(source), await texts(source), await texts(source)]).toEqual([[], [], []])
+  })
+
   it('ignores comment markers inside multi-line strings, also at the start of a line', async () => {
     const source = ['let a = """', '  /* no */ // no', '  // no', '  """', 'let b = 1'].join('\n')
     expect(await texts(source)).toEqual([])

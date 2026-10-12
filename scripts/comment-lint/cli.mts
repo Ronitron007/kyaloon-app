@@ -28,9 +28,13 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
 const fixFiles = async (root: string, language: Language, files: string[], all: boolean): Promise<number> => {
   let removed = 0
   let changed = 0
-  for (const file of files) {
-    const source = readFileSync(join(root, file), 'utf8')
-    const comments = await findComments(language, file, source)
+  const parsed = await Promise.all(
+    files.map(async (file) => {
+      const source = readFileSync(join(root, file), 'utf8')
+      return { file, source, comments: await findComments(language, file, source) }
+    }),
+  )
+  for (const { file, source, comments } of parsed) {
     if (comments.length === 0) continue
     writeFileSync(join(root, file), stripComments(source, comments))
     removed += comments.length
@@ -67,13 +71,14 @@ const main = async (args: string[]): Promise<number> => {
   const files = all || flags.includes('--fix') ? candidates.filter((file) => isRegularFile(join(root, file))) : candidates
   if (flags.includes('--fix')) return fixFiles(root, language, files, all)
 
-  const findings: Finding[] = []
-  for (const file of files) {
-    const source = all ? readFileSync(join(root, file), 'utf8') : stagedContent(root, file)
-    for (const comment of await findComments(language, file, source)) {
-      findings.push({ file, line: comment.line, language, text: comment.text })
-    }
-  }
+  const perFile = await Promise.all(
+    files.map(async (file) => {
+      const source = all ? readFileSync(join(root, file), 'utf8') : stagedContent(root, file)
+      const comments = await findComments(language, file, source)
+      return comments.map((comment): Finding => ({ file, line: comment.line, language, text: comment.text }))
+    }),
+  )
+  const findings = perFile.flat()
   if (flags.includes('--json')) {
     process.stdout.write(`${JSON.stringify(findings, null, 2)}\n`)
     return findings.length === 0 ? 0 : 1

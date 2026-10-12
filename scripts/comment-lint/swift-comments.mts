@@ -1,43 +1,34 @@
-import { createRequire } from 'node:module'
-import { Language as Grammar, Parser, type Node } from 'web-tree-sitter'
+import { availableParallelism } from 'node:os'
+import { Worker } from 'node:worker_threads'
 import type { Comment } from './languages.mts'
 
-const commentTypes = ['comment', 'multiline_comment']
+const maxWorkers = Math.max(1, availableParallelism() - 1)
+const waiting: Array<() => void> = []
+let running = 0
 
-let parser: Promise<Parser> | undefined
-
-const loadParser = async (): Promise<Parser> => {
-  await Parser.init()
-  const wasm = createRequire(import.meta.url).resolve('@repomix/tree-sitter-wasms/out/tree-sitter-swift.wasm')
-  const instance = new Parser()
-  instance.setLanguage(await Grammar.load(wasm))
-  return instance
+const takeSlot = async (): Promise<void> => {
+  while (running >= maxWorkers) await new Promise<void>((resolve) => waiting.push(resolve))
+  running += 1
 }
 
-const insideString = (node: Node): boolean => {
-  for (let parent = node.parent; parent !== null; parent = parent.parent) {
-    if (parent.type.endsWith('string_literal')) return true
-  }
-  return false
+const freeSlot = (): void => {
+  running -= 1
+  waiting.shift()?.()
 }
+
+const parseInWorker = (source: string): Promise<Comment[]> =>
+  new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./swift-parse-worker.mts', import.meta.url), { workerData: source })
+    worker.once('message', resolve)
+    worker.once('error', reject)
+    worker.once('exit', (code) => reject(new Error(`The Swift parser worker stopped with code ${code} and no result.`)))
+  })
 
 export async function swiftComments(source: string): Promise<Comment[]> {
-  parser ??= loadParser()
-  const tree = (await parser).parse(source)
-  if (tree === null) throw new Error('The Swift parser returned no syntax tree.')
+  await takeSlot()
   try {
-    return tree.rootNode
-      .descendantsOfType(commentTypes)
-      .filter((node) => !insideString(node))
-      .map((node) => ({
-        line: node.startPosition.row + 1,
-        text: node.text,
-        start: node.startIndex,
-        end: node.endIndex,
-        removeStart: node.startIndex,
-        removeEnd: node.endIndex,
-      }))
+    return await parseInWorker(source)
   } finally {
-    tree.delete()
+    freeSlot()
   }
 }
