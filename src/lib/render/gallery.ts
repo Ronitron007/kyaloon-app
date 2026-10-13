@@ -464,7 +464,7 @@ const COST: StoryGroup = {
   ],
 }
 
-export const VALUE_SAMPLE: Record<Status, Value> = {
+const VALUE_SAMPLE: Record<Status, Value> = {
   ok: { display: '1200 mg', num: 1200, unit: 'mg', status: 'ok' },
   warn: { display: '100% of the adult male RDA', num: 100, unit: '%', status: 'warn' },
   bad: { display: '440 mg a day', num: 440, unit: 'mg', status: 'bad' },

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { ProjectedComponentSchema } from './contract/projected-page-schema'
 import { FIXTURES } from './fixtures'
 import { GALLERY, storyGroup } from './gallery'
+import { canRender, RENDERABLE_KINDS } from './kinds'
 import { groupForFullView, groupLabel, groupTint } from './tags'
 
 describe('the fixtures', () => {
@@ -83,5 +85,12 @@ describe('tags', () => {
   it('names and tints a group, falling back to the raw name and stone', () => {
     expect([groupLabel('form'), groupLabel('mystery'), groupLabel('constructor')]).toEqual(['Format', 'mystery', 'constructor'])
     expect([groupTint('safety'), groupTint('use_case'), groupTint('diet')]).toEqual(['brand', 'amber', 'stone'])
+  })
+})
+
+describe('the renderable kinds', () => {
+  it('lists every component kind of the contract, and nothing else', () => {
+    expect([...RENDERABLE_KINDS].sort()).toEqual(ProjectedComponentSchema.options.map((o) => o.shape.kind.value).sort())
+    expect([canRender('gate'), canRender('hologram'), canRender('constructor')]).toEqual([true, false, false])
   })
 })

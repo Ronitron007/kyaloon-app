@@ -26,8 +26,6 @@ export const FIXTURES = {
   pure: loadFixture(pureJson),
 }
 
-export type FixtureName = keyof typeof FIXTURES
-
 type Kind = ProjectedComponent['kind']
 type Hit<K extends Kind> = { universal: UniversalId; component: ComponentOf<K> }
 

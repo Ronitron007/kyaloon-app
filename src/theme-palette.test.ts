@@ -44,6 +44,18 @@ const EXTRA: Array<[string, string]> = [
   ['--color-score-red-ink', '#B42625'],
   ['--color-mention', '#D8F3DC'],
   ['--color-code', '#F4F0E5'],
+  ['--color-brand', '#1B4332'],
+  ['--color-brand-light', '#2D6A4F'],
+  ['--color-brand-lighter', '#D8F3DC'],
+  ['--color-gold', '#D4A853'],
+  ['--color-gold-bright', '#F5D547'],
+  ['--color-ink-warm', '#1A1612'],
+  ['--color-muted-soft', '#6B7280'],
+  ['--color-track', '#E5E7EB'],
+  ['--color-surface-warm', '#FAFAF5'],
+  ['--color-cream', '#F8F5EF'],
+  ['--color-paper', '#FFFFFF'],
+  ['--font-bulletin', 'ui-serif'],
 ]
 
 describe('global.css', () => {
@@ -51,7 +63,7 @@ describe('global.css', () => {
     for (const [name, value] of LIGHT) expect(declares(name, value), name).toBe(true)
   })
 
-  it('defines the score, mention, and code colors', () => {
+  it('defines the score, mention, code and layout piece tokens', () => {
     for (const [name, value] of EXTRA) expect(declares(name, value), name).toBe(true)
   })
 

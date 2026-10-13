@@ -70,3 +70,19 @@
   --color-mention: #D8F3DC;
   --color-code: #F4F0E5;
 }
+
+/* Layout piece colors and faces, copied from RealDose web globals.css (2026-10-13). */
+@theme static {
+  --color-brand: #1B4332;
+  --color-brand-light: #2D6A4F;
+  --color-brand-lighter: #D8F3DC;
+  --color-gold: #D4A853;
+  --color-gold-bright: #F5D547;
+  --color-ink-warm: #1A1612;
+  --color-muted-soft: #6B7280;
+  --color-track: #E5E7EB;
+  --color-surface-warm: #FAFAF5;
+  --color-cream: #F8F5EF;
+  --color-paper: #FFFFFF;
+  --font-bulletin: ui-serif;
+}

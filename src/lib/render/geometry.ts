@@ -23,8 +23,8 @@ const clamp = (value: number, low: number, high: number): number => Math.min(Mat
 
 export type Hatch = 'gap' | 'held'
 
-export const SPLIT_LABEL_MIN_SHARE = 42
-export const SPLIT_LABEL_MAX_CHARS = 22
+const SPLIT_LABEL_MIN_SHARE = 42
+const SPLIT_LABEL_MAX_CHARS = 22
 
 export type SplitBar = {
   segments: Array<{ share: number; fill: Fill; label: string | null }>
@@ -47,7 +47,7 @@ export function splitBar(c: ComponentOf<'split'>): SplitBar | null {
   }
 }
 
-export const CHAIN_LABEL_MIN_SHARE = 22
+const CHAIN_LABEL_MIN_SHARE = 22
 
 export type ChainWorking = {
   drawn: boolean
@@ -78,8 +78,8 @@ type Mark = ComponentOf<'bands'>['marks'][number]
 export type ZoneKind = 'under' | 'in' | 'over'
 export type Zone = { left: number; width: number; kind: ZoneKind; depth: number }
 
-export const BANDS_LABEL_GAP = 15
-export const OVER_FILLS = ['score-gold', 'score-orange', 'score-red'] as const
+const BANDS_LABEL_GAP = 15
+const OVER_FILLS = ['score-gold', 'score-orange', 'score-red'] as const
 export type OverFill = (typeof OVER_FILLS)[number]
 
 export function overFill(depth: number): OverFill {
@@ -150,7 +150,7 @@ export function markFigure(m: Mark, axisUnit: string): string | null {
   return m.num === null ? null : `${m.num} ${m.unit ?? axisUnit}`
 }
 
-export const ZONE_ORDER: ZoneKind[] = ['under', 'in', 'over']
+const ZONE_ORDER: ZoneKind[] = ['under', 'in', 'over']
 
 export type BandsLegend = {
   zones: Array<{ kind: ZoneKind; word: string; swatches: OverFill[] }>
@@ -173,7 +173,7 @@ export function bandsLegend(zones: Zone[]): BandsLegend {
   }
 }
 
-export const MARK_POLARITIES = ['at_least', 'at_most'] as const
+const MARK_POLARITIES = ['at_least', 'at_most'] as const
 export const POLARITY_WORD: Record<Mark['polarity'], string> = { at_least: 'at least', at_most: 'at most' }
 
 export function markGroups(marks: Mark[]): Array<{ polarity: Mark['polarity']; marks: Mark[] }> {
