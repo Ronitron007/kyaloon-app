@@ -1,0 +1,49 @@
+{
+  "repo": "Ronitron007/RealDose",
+  "ref": "origin/staging",
+  "commit": "d09aceaa94e7acb61ea29778438b83455aed99fd",
+  "files": [
+    {
+      "upstream": "packages/shared/src/projection/projected-page-schema.ts",
+      "local": "src/lib/render/contract/projected-page-schema.ts",
+      "transform": "strip-comments",
+      "upstream_sha256": "6f4536999df79af6f6142e1c227c09f19a3226aca46976e113fa62f617ccdfc6",
+      "local_sha256": "c41837018e6f146bcc8069d900e25226775544acdca715bcc16b4258c0b6a2f2"
+    },
+    {
+      "upstream": "packages/shared/src/projection/universals.ts",
+      "local": "src/lib/render/contract/universals.ts",
+      "transform": "strip-comments",
+      "upstream_sha256": "24b1ea8f8b508bec559ef53c0f9dd45e80f4b8b638f6497e5fac78d30f31f4a8",
+      "local_sha256": "12e270ff03ae3028843b60141c0822618e868a62ecc65c55e17bd3ca454b82bc"
+    },
+    {
+      "upstream": "web/mocks/fixtures/eval/a3e84280.json",
+      "local": "src/lib/render/fixtures/magnesium.json",
+      "transform": "copy",
+      "upstream_sha256": "84c3cfa9543adcfd8c8fe6ef9201ce079ea565bf3448a8565359e226c3b5f8b9",
+      "local_sha256": "84c3cfa9543adcfd8c8fe6ef9201ce079ea565bf3448a8565359e226c3b5f8b9"
+    },
+    {
+      "upstream": "web/mocks/fixtures/eval/whey-protein-eval-myprotein-impact-whey-protein-01-kg-unflavoured.json",
+      "local": "src/lib/render/fixtures/whey.json",
+      "transform": "copy",
+      "upstream_sha256": "4981b0191d454f9602dba30554a81f77bb516c4592a92f6aa352bd406f7d3263",
+      "local_sha256": "4981b0191d454f9602dba30554a81f77bb516c4592a92f6aa352bd406f7d3263"
+    },
+    {
+      "upstream": "web/mocks/fixtures/eval/magnesium-eval-carbamide-forte-magnesium-supplement-with-5x-strength-formulated-with-magnesium-.json",
+      "local": "src/lib/render/fixtures/legacy.json",
+      "transform": "copy",
+      "upstream_sha256": "a4ec299f9859a24aca6824359147fc9f05b70a44ceeb864b6d2b0bccd4e4d32c",
+      "local_sha256": "a4ec299f9859a24aca6824359147fc9f05b70a44ceeb864b6d2b0bccd4e4d32c"
+    },
+    {
+      "upstream": "web/mocks/fixtures/eval/magnesium-eval-pure-encapsulations-magnesium-glycinate-supplement-180-capsules.json",
+      "local": "src/lib/render/fixtures/pure.json",
+      "transform": "copy",
+      "upstream_sha256": "925073562808ef690a7055317137f68932eef48be4abb22d7f0e000de44ed8df",
+      "local_sha256": "925073562808ef690a7055317137f68932eef48be4abb22d7f0e000de44ed8df"
+    }
+  ]
+}

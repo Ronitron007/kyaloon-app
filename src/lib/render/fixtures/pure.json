@@ -1,0 +1,753 @@
+{
+  "meta": {
+    "source_eval": "magnesium-eval-pure-encapsulations-magnesium-glycinate-supplement-180-capsules-2026-08-30T15-56-51.json",
+    "product_name": "Pure Encapsulations Magnesium (Glycinate) Supplement 180 Capsules",
+    "brand": "Pure Encapsulations",
+    "category": "magnesium",
+    "final_score": 5.9,
+    "ran_at": "2026-08-30T15:52:06.130Z",
+    "pack_file": "data/v3/packs/magnesium/pack-2026-08-27T19-25-59-157Z.json",
+    "layout_file": "data/v3/layouts/magnesium/layout-2026-08-30T08-52-57-412Z.json",
+    "layout_mode": "authored",
+    "note": null,
+    "generated_from": "rohan/display-components-v1 · pipeline/src/compose/project-envelope.ts"
+  },
+  "page": {
+    "category": "magnesium",
+    "pack_file": "data/packs/magnesium/pack-2026-08-30T08-52-57-412Z.json",
+    "layout_id": "magnesium-v1",
+    "score_one_liner": "A clean, clearly labelled glycinate whose top dose of 4 capsules passes the safe daily limit with no warning.",
+    "criteria": [
+      {
+        "universal": "dosage",
+        "weight": 0.3,
+        "level": 5,
+        "components": [
+          {
+            "kind": "meter",
+            "id": "meter",
+            "status_authored": true,
+            "level": 5,
+            "assessed": true,
+            "reference": null
+          },
+          {
+            "kind": "beadset",
+            "id": "dose_at_a_glance",
+            "header": "Magnesium per serving and per day",
+            "mode": "fixed",
+            "status_authored": true,
+            "beads": [
+              {
+                "label": "Elemental per serving",
+                "value": {
+                  "display": "120 mg per capsule",
+                  "num": 120,
+                  "unit": "mg",
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "Elemental per day",
+                "value": {
+                  "display": "up to 480 mg a day",
+                  "num": 480,
+                  "unit": "mg",
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "Servings per day",
+                "value": {
+                  "display": "1 to 4 capsules a day",
+                  "num": 4,
+                  "unit": null,
+                  "status": "warn"
+                }
+              },
+              {
+                "label": "% of ICMR RDA",
+                "value": {
+                  "display": "not stated; pack shows a US 29%",
+                  "num": null,
+                  "unit": null,
+                  "status": "unknown"
+                }
+              },
+              {
+                "label": "Basis on the pack",
+                "value": {
+                  "display": "elemental magnesium",
+                  "num": null,
+                  "unit": null,
+                  "status": "ok"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "bands",
+            "id": "elemental_dose_axis",
+            "header": "Daily elemental magnesium",
+            "status_authored": true,
+            "unit": "mg",
+            "basis": "elemental",
+            "mode": "linear",
+            "marks": [
+              {
+                "label": "EFSA supplement ceiling",
+                "polarity": "at_most",
+                "num": 250,
+                "unit": "mg",
+                "source": "EFSA and the Scientific Committee on Food, 250 mg/day for supplemental magnesium in adults, retained in the 2025 EFSA upper-limit summary"
+              },
+              {
+                "label": "Sleep-onset trials, low end",
+                "polarity": "at_least",
+                "num": 320,
+                "unit": "mg",
+                "source": "Sleep-onset latency meta-analysis, 320-729 mg/day elemental in 151 older adults with insomnia (PMC8053283, 2021)"
+              },
+              {
+                "label": "ICMR-NIN upper limit",
+                "polarity": "at_most",
+                "num": 350,
+                "unit": "mg",
+                "source": "ICMR-NIN 2020 tolerable upper limit for adults, pregnancy and lactation, 350 mg/day, stated for non-dietary pharmacological doses"
+              },
+              {
+                "label": "FSSAI one-RDA cap, women",
+                "polarity": "at_most",
+                "num": 370,
+                "unit": "mg",
+                "source": "ICMR-NIN 2020 RDA 370 mg/day for adult women, with the FSSAI 2022 Regulations capping a supplement at one RDA per serving"
+              },
+              {
+                "label": "FSSAI one-RDA cap, men",
+                "polarity": "at_most",
+                "num": 440,
+                "unit": "mg",
+                "source": "ICMR-NIN 2020 RDA 440 mg/day for adult men, with the FSSAI 2022 Regulations capping a supplement at one RDA per serving"
+              }
+            ],
+            "pin": {
+              "display": "up to 480 mg a day",
+              "num": 480,
+              "unit": "mg",
+              "status": "bad"
+            }
+          },
+          {
+            "kind": "notes",
+            "id": "dosage_notes",
+            "status_authored": true,
+            "finding": {
+              "one_liner": "Each capsule gives 120 mg of magnesium, but only the blood-pressure promise has trials at this dose; the brain and bone promises have none for this form.",
+              "facts": [
+                "One capsule gives 120 mg of magnesium; the label allows 1 to 4 capsules a day, so 120 mg to 480 mg.",
+                "Blood-pressure trials used 82 mg to 637 mg a day, so this sits inside that range; the adult daily supplement limit is 350 mg."
+              ]
+            },
+            "our_gap": [
+              {
+                "missing": "The weight of the magnesium glycinate salt itself is not printed — only the elemental magnesium inside it.",
+                "impact": "The muscle-soreness trials measured the salt by weight, so we cannot tell whether this pack reaches that dose, and we did not guess."
+              }
+            ],
+            "category_context": [
+              "Compare magnesium products on the elemental magnesium per day, not on the compound weight printed on the front of the pack.",
+              "Indian adult reference intakes are 440 mg a day for men and 370 mg a day for women, counted from food and supplements together.",
+              "Add up the magnesium in every supplement, antacid and laxative you take, because the daily limit covers all of them together."
+            ]
+          }
+        ]
+      },
+      {
+        "universal": "form",
+        "weight": 0.15,
+        "level": 6,
+        "components": [
+          {
+            "kind": "meter",
+            "id": "meter",
+            "status_authored": true,
+            "level": 6,
+            "assessed": true,
+            "reference": null
+          },
+          {
+            "kind": "beadset",
+            "id": "form_at_a_glance",
+            "header": "The magnesium form on the label",
+            "mode": "fixed",
+            "status_authored": true,
+            "beads": [
+              {
+                "label": "Main salt or chelate",
+                "value": {
+                  "display": "magnesium glycinate",
+                  "num": null,
+                  "unit": null,
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "Ligand named",
+                "value": {
+                  "display": "yes — glycine",
+                  "num": null,
+                  "unit": null,
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "Salts in the blend",
+                "value": {
+                  "display": "1 salt",
+                  "num": 1,
+                  "unit": null,
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "Evidence for this form",
+                "value": {
+                  "display": "stands in for other salts",
+                  "num": null,
+                  "unit": null,
+                  "status": "warn"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "repeat",
+            "id": "per_salt_breakdown",
+            "header": "Each salt in this product",
+            "status_authored": true,
+            "members": [
+              {
+                "key": "magnesium_glycinate",
+                "label": "Magnesium glycinate",
+                "value": {
+                  "display": "magnesium glycinate",
+                  "num": null,
+                  "unit": null,
+                  "status": "ok"
+                },
+                "child": {
+                  "kind": "beadset",
+                  "id": "salt_member",
+                  "header": "Salt",
+                  "mode": "fixed",
+                  "status_authored": true,
+                  "beads": [
+                    {
+                      "label": "Salt",
+                      "value": {
+                        "display": "magnesium glycinate",
+                        "num": null,
+                        "unit": null,
+                        "status": "ok"
+                      }
+                    },
+                    {
+                      "label": "Salt mass",
+                      "value": {
+                        "display": "not printed on the label",
+                        "num": null,
+                        "unit": null,
+                        "status": "unknown"
+                      }
+                    },
+                    {
+                      "label": "Elemental from it",
+                      "value": {
+                        "display": "120 mg per capsule",
+                        "num": 120,
+                        "unit": "mg",
+                        "status": "ok"
+                      }
+                    },
+                    {
+                      "label": "Conversion stated",
+                      "value": {
+                        "display": "no salt weight to convert from",
+                        "num": null,
+                        "unit": null,
+                        "status": "unknown"
+                      }
+                    },
+                    {
+                      "label": "Evidence standing",
+                      "value": {
+                        "display": "sleep and soreness trials only",
+                        "num": null,
+                        "unit": null,
+                        "status": "warn"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "hidden": 0,
+            "list": {
+              "display": "one named salt",
+              "num": 1,
+              "unit": null,
+              "status": "ok"
+            }
+          },
+          {
+            "kind": "notes",
+            "id": "form_notes",
+            "status_authored": true,
+            "finding": {
+              "one_liner": "The form is named properly — magnesium glycinate, not just \"chelate\" — but this salt has no brain or bone trials of its own.",
+              "facts": [
+                "The magnesium is magnesium glycinate, a form FSSAI has notified, in a vegetarian capsule; one capsule is one serving.",
+                "Glycinate has its own sleep and muscle-soreness trials; the brain and bone results cited for magnesium come from other salts."
+              ]
+            },
+            "our_gap": [
+              {
+                "missing": "No salt weight and no batch test result, so we cannot confirm all 120 mg comes from glycinate alone.",
+                "impact": "We judged the form on what the label names — one permitted, notified salt — and assumed nothing further about what is inside it."
+              }
+            ],
+            "category_context": [
+              "A salt name such as oxide, citrate or bisglycinate tells you which studies apply. The word chelate alone names no form.",
+              "Magnesium oxide is absorbed less well than citrate, chloride, lactate and aspartate, but it is the most studied salt of all.",
+              "A branded magnesium form is tested as that finished product. Its results do not carry over to other magnesium salts."
+            ]
+          }
+        ]
+      },
+      {
+        "universal": "formulation_cofactors",
+        "weight": 0.08,
+        "level": 8,
+        "components": [
+          {
+            "kind": "meter",
+            "id": "meter",
+            "status_authored": true,
+            "level": 8,
+            "assessed": true,
+            "reference": null
+          },
+          {
+            "kind": "beadset",
+            "id": "format_at_a_glance",
+            "header": "Format and how it is taken",
+            "mode": "fixed",
+            "status_authored": true,
+            "beads": [
+              {
+                "label": "Format",
+                "value": {
+                  "display": "vegetarian capsule",
+                  "num": null,
+                  "unit": null,
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "Units per serving",
+                "value": {
+                  "display": "1 capsule",
+                  "num": 1,
+                  "unit": null,
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "Servings per day",
+                "value": {
+                  "display": "1 to 4 capsules a day",
+                  "num": 4,
+                  "unit": null,
+                  "status": "warn"
+                }
+              },
+              {
+                "label": "Split through the day",
+                "value": {
+                  "display": "not said; take with food",
+                  "num": null,
+                  "unit": null,
+                  "status": "warn"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "beadset",
+            "id": "partner_actives",
+            "header": "Other actives in the formula",
+            "mode": "enumerated",
+            "status_authored": true,
+            "beads": []
+          },
+          {
+            "kind": "notes",
+            "id": "formulation_notes",
+            "status_authored": true,
+            "finding": {
+              "one_liner": "The single-capsule serving is fully quantified and easy to split through the day, and magnesium is the only active in the formula.",
+              "facts": [
+                "One capsule is one serving and holds 120 mg of magnesium; the maker says take 1 to 4 a day with food.",
+                "Magnesium is the only active — no zinc, vitamin D3 or B vitamins are added."
+              ]
+            },
+            "our_gap": [],
+            "category_context": [
+              "No other supplement is established as required for magnesium to work. Vitamin D and calcium findings point in both directions.",
+              "Protein and fibres such as inulin or resistant starch can improve magnesium uptake; very large mineral doses can reduce it.",
+              "Check how many tablets or capsules make one serving, because a gram-scale compound dose cannot fit into one small unit."
+            ]
+          }
+        ]
+      },
+      {
+        "universal": "additive_profile",
+        "weight": 0.05,
+        "level": 9,
+        "components": [
+          {
+            "kind": "meter",
+            "id": "meter",
+            "status_authored": true,
+            "level": 9,
+            "assessed": true,
+            "reference": null
+          },
+          {
+            "kind": "beadset",
+            "id": "excipients_list",
+            "header": "Excipients declared on the pack",
+            "mode": "enumerated",
+            "status_authored": true,
+            "beads": [
+              {
+                "label": "Vegetarian capsule",
+                "value": {
+                  "display": "vegetarian capsule (cellulose, water)",
+                  "num": null,
+                  "unit": null,
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "Ascorbyl palmitate",
+                "value": {
+                  "display": "ascorbyl palmitate — graded SAFE",
+                  "num": null,
+                  "unit": null,
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "Unclear ingredient line",
+                "value": {
+                  "display": "one line we could not read in full",
+                  "num": null,
+                  "unit": null,
+                  "status": "unknown"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "notes",
+            "id": "additive_notes",
+            "status_authored": true,
+            "finding": {
+              "one_liner": "Apart from the magnesium there is just a plant-based capsule shell and one ingredient our database grades as safe.",
+              "facts": [
+                "Beyond the magnesium the pack lists a vegetarian capsule (cellulose, water) and ascorbyl palmitate, which our database grades SAFE.",
+                "No titanium dioxide or artificial colour is listed; the pack states gluten-free, non-GMO, vegan and hypoallergenic."
+              ]
+            },
+            "our_gap": [
+              {
+                "missing": "Our reader could not read one ingredient line in full, and the capsule shell has no record in our excipient database.",
+                "impact": "We judged the ingredients we could read as they stand, rather than treating an unclear line as a hidden additive."
+              }
+            ],
+            "category_context": [
+              "Tablet aids such as maize starch and sodium starch glycolate are ordinary. Look for a complete list rather than a short one."
+            ]
+          }
+        ]
+      },
+      {
+        "universal": "safety_interactions",
+        "weight": 0.2,
+        "level": 4,
+        "components": [
+          {
+            "kind": "meter",
+            "id": "meter",
+            "status_authored": true,
+            "level": 4,
+            "assessed": true,
+            "reference": null
+          },
+          {
+            "kind": "gate",
+            "id": "ul_gate",
+            "status_authored": true,
+            "rule": "Daily elemental magnesium at the labelled directions must stay at or below the adult supplemental upper limit",
+            "threshold": 350,
+            "unit": "mg",
+            "source": "ICMR-NIN 2020 tolerable upper limit for adults, pregnancy and lactation, 350 mg/day of supplemental magnesium",
+            "outcome": {
+              "display": "480 mg at 4 capsules vs a 350 mg limit",
+              "num": 480,
+              "unit": "mg",
+              "status": "bad"
+            }
+          },
+          {
+            "kind": "beadset",
+            "id": "safety_label_checks",
+            "header": "What the label warns about",
+            "mode": "fixed",
+            "status_authored": true,
+            "beads": [
+              {
+                "label": "Kidney warning",
+                "value": {
+                  "display": "no kidney warning",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "Medicine timing",
+                "value": {
+                  "display": "no timing gap given",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "Loose-stool warning",
+                "value": {
+                  "display": "no loose-stool warning",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "Daily limit stated",
+                "value": {
+                  "display": "no daily ceiling printed",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "Other magnesium sources",
+                "value": {
+                  "display": "not mentioned",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "notes",
+            "id": "safety_notes",
+            "status_authored": true,
+            "finding": {
+              "one_liner": "Four capsules a day — the label's own top dose — passes the 350 mg adult limit, and the pack never prints a ceiling or a kidney warning.",
+              "facts": [
+                "At the label's top dose of 4 capsules a day the magnesium is 480 mg, above the 350 mg adult limit; 2 capsules stays under it.",
+                "The pack prints no daily ceiling, no kidney warning and no medicine-timing gap; it says ask a professional if on any medication."
+              ]
+            },
+            "our_gap": [],
+            "category_context": [
+              "Take magnesium 2 or more hours apart from fluoroquinolone or tetracycline antibiotics, and from oral bisphosphonates.",
+              "Do not start magnesium on your own if you have kidney disease or myasthenia gravis. Ask a doctor before you use it.",
+              "High doses cause diarrhoea, nausea and stomach cramps. Adult supplemental limits are 350 mg a day in India, 250 mg in Europe."
+            ]
+          }
+        ]
+      },
+      {
+        "universal": "communication",
+        "weight": 0.22,
+        "level": 5,
+        "components": [
+          {
+            "kind": "meter",
+            "id": "meter",
+            "status_authored": true,
+            "level": 5,
+            "assessed": true,
+            "reference": null
+          },
+          {
+            "kind": "chain",
+            "id": "elemental_reconciliation",
+            "header": "Salt weight against elemental claim",
+            "status_authored": true,
+            "unit": "mg",
+            "basis": "elemental",
+            "start": {
+              "display": "the label does not print it",
+              "num": null,
+              "unit": null,
+              "status": "unknown"
+            },
+            "rows": [],
+            "declared": {
+              "display": "120 mg declared per capsule",
+              "num": 120,
+              "unit": "mg",
+              "status": "ok"
+            },
+            "total": null,
+            "delta": null,
+            "refusal": "no steps on record for this product"
+          },
+          {
+            "kind": "claimcheck",
+            "id": "claim_check",
+            "header": "What the pack promises",
+            "status_authored": true,
+            "claims": [
+              {
+                "quote": "Supports cardiometabolic, neurocognitive and musculoskeletal health",
+                "verdict": "unsupported",
+                "note": "Blood-pressure trials back the heart half at this dose, but the brain result comes from magnesium L-threonate and the bone result from magnesium citrate. Glycinate was tested on neither.",
+                "source": "The dose rulings for cognition, bone turnover and blood pressure"
+              },
+              {
+                "quote": "For sensitive individuals",
+                "verdict": "cannot_check",
+                "note": "The short ingredient list fits this wording, but nothing in our inputs defines who counts as sensitive or tests the claim.",
+                "source": "The label itself and our excipient database"
+              },
+              {
+                "quote": "Gluten-free, Non-GMO & Hypoallergenic",
+                "verdict": "cannot_check",
+                "note": "The pack names a gluten-free certifier and we hold no certificate to read. These marks also test none of what a mined mineral salt needs, such as heavy metals.",
+                "source": "The purity ruling for this pack; no certificate of analysis is offered"
+              }
+            ]
+          },
+          {
+            "kind": "beadset",
+            "id": "mandatory_statements",
+            "header": "Required Indian label statements",
+            "mode": "fixed",
+            "status_authored": true,
+            "beads": [
+              {
+                "label": "HEALTH SUPPLEMENT",
+                "value": {
+                  "display": "not on the pack",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "NOT FOR MEDICINAL USE",
+                "value": {
+                  "display": "not on the pack",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "Do not exceed line",
+                "value": {
+                  "display": "not on the pack",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "Not a diet substitute",
+                "value": {
+                  "display": "not on the pack",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              },
+              {
+                "label": "Keep from children",
+                "value": {
+                  "display": "yes — printed on the pack",
+                  "num": null,
+                  "unit": null,
+                  "status": "ok"
+                }
+              },
+              {
+                "label": "FSSAI licence number",
+                "value": {
+                  "display": "no licence number shown",
+                  "num": null,
+                  "unit": null,
+                  "status": "bad"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "notes",
+            "id": "communication_notes",
+            "status_authored": true,
+            "finding": {
+              "one_liner": "The magnesium number is stated plainly, but this US pack misses the Indian required lines and promises brain and bone benefits this form lacks trials for.",
+              "facts": [
+                "The label declares 120 mg elemental magnesium per capsule from magnesium glycinate, an FSSAI-notified form; no salt weight is printed.",
+                "It carries US labelling: a 29% US Daily Value, no FSSAI licence number and no HEALTH SUPPLEMENT or NOT FOR MEDICINAL USE line."
+              ]
+            },
+            "our_gap": [
+              {
+                "missing": "With no salt weight printed, the sum that checks a salt weight against its elemental claim has no starting number.",
+                "impact": "We could not run that arithmetic check at all, so the declared 120 mg stands unchecked against the salt it is said to come from."
+              }
+            ],
+            "category_context": [
+              "Every health supplement sold in India must show HEALTH SUPPLEMENT and NOT FOR MEDICINAL USE on the pack.",
+              "A supplement label cannot legally claim to prevent, treat or cure a disease. Read such wording with care.",
+              "Look for both numbers on the pack: the weight of the magnesium compound and the elemental magnesium it delivers."
+            ]
+          }
+        ]
+      }
+    ],
+    "adjustments": [
+      {
+        "sign": 1,
+        "points": 0.5,
+        "one_liner": "The salt, the 120 mg elemental figure and the one-capsule serving read the same on the pack and in the listing, with nothing to reconcile."
+      }
+    ],
+    "cost": {
+      "kind": "cost",
+      "id": "cost_per_elemental",
+      "header": "Cost per 100 mg elemental magnesium",
+      "status_authored": true
+    }
+  }
+}

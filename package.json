@@ -11,6 +11,7 @@
     "prepare": "husky",
     "lint:comments:ts": "node scripts/comment-lint/cli.mts ts",
     "lint:comments:swift": "node scripts/comment-lint/cli.mts swift",
+    "render:sync": "node scripts/render-sync/cli.mts",
     "build:runtime": "node scripts/build-agent-runtime.mjs",
     "test:runtime": "npm run build:runtime && playwright test"
   },
