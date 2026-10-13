@@ -26,6 +26,8 @@
 - Tests: vitest, node environment, files `src/**/*.test.ts`.
 - UI kit (owner decision, 2026-10-02): HeroUI Native with Uniwind (Tailwind 4). Do not add a second component kit. Spec: `docs/superpowers/specs/2026-10-02-04c-component-library-v2.md`.
 - Chat shell: a header, a history drawer on the right (`react-native-drawer-layout`), and one composer field with the send icon inside. The icons are SVG files in `src/components/icons/`. Spec: `docs/superpowers/specs/2026-10-04-chat-shell-drawer-composer.md`.
+- Layout pieces: `src/components/render/` draws a RealDose projected page (meter, beadset, bands, split, chain, gate, claimcheck, repeat, notes, cost) in React Native. Import them from `src/components/render/index.ts`. The pure logic and its tests are in `src/lib/render/`. The source of the behaviour is RealDose web `web/src/components/render/` on `staging`. The dev gallery is the route `kyaloon://render-gallery?group=<id>` in a dev build.
+- Projected page contract: `src/lib/render/contract/` is a mirror of RealDose `packages/shared/src/projection/projected-page-schema.ts` and `universals.ts`, with the comments removed. Never edit it. `src/lib/render/source.lock.json` pins each file and the four eval fixtures to one RealDose commit. To update them, run `npm run render:sync -- --source <RealDose checkout> --ref <ref> --write`.
 - Agent contracts (node 06): `src/agent/contracts/` is a byte-identical mirror of kyaloonAI `src/contracts/`. Never edit it. Import it through `src/agent/agent-contracts.ts`. To update it, run kyaloonAI `pnpm contracts:sync -- --source-ref <release sha> --app <this repo> --write`, then set the same SHA in `AGENT_CONTRACTS_RELEASE` in `.github/workflows/agent-contracts.yml`.
 
 ## Commands
@@ -36,6 +38,7 @@
 - `npx expo prebuild --clean`: generate `ios/` again after a config change.
 - `npx expo install <package>`: add an Expo or React Native package at the SDK 58 version.
 - `npx expo install --check`: check the SDK 58 versions.
+- `npm run render:sync -- --source <RealDose checkout>`: compare the projected page mirror with RealDose `origin/staging`. It exits 1 when the mirror is not in step.
 - `npm run lint:comments:ts` and `npm run lint:comments:swift`: find code comments in the staged files. Add `--all` to check all tracked files. Add `--fix` to remove the comments.
 
 ## Native code and config (CNG)
