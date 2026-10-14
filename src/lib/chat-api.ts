@@ -1,9 +1,11 @@
 import * as Crypto from 'expo-crypto'
 import { isAuthRetryableFetchError, type AuthError, type Session } from '@supabase/supabase-js'
+import type { AgentClient } from '../agent/client'
 import type { ChatHistoryResponse, HistoryResponse } from './chat-types'
 import { apiBase } from './api-base'
 import { appLifecycle } from './app-lifecycle'
 import { supabase } from './supabase'
+import { createAgentBinding, type AgentFactory } from './chat/agent-binding'
 import { createChatAuth, type AuthSource, type AuthSourceResult } from './chat/auth-coordinator'
 import { ChatHttpError } from './chat/direct-http'
 import { createChatSocket } from './chat/socket'
@@ -98,6 +100,7 @@ async function chatGet<T>(path: string, token: string): Promise<T> {
 }
 
 const sessions = new Map<string, ChatTransportSession>()
+const agents = createAgentBinding<AgentClient>()
 
 function sessionKey(userId: string, chatId: string): string {
   return `${userId}::${chatId}`
@@ -132,6 +135,7 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       onAuthFailed: () => { onChatAuthFailed?.() },
       onChatIdChange,
       log: (event, fields) => { console.info(event, fields) },
+      agent: () => agents.current(userId),
     })
   }
   return new ChatSession({
@@ -176,6 +180,7 @@ export const chatApi = {
   },
 
   closeSession: (chatId: string, userId: string): void => {
+    if (agents.holds(userId, chatId)) return
     const key = sessionKey(userId, chatId)
     const session = sessions.get(key)
     if (session) {
@@ -198,4 +203,11 @@ export const chatApi = {
     if (chatTransport.kind === 'invalid') throw misconfigured()
     return chatGet<HistoryResponse>('/chat/history', token)
   },
+}
+
+export const setChatAgentFactory = (factory: AgentFactory<AgentClient> | null): void => agents.setFactory(factory)
+
+export function bindChatAgent(userId: string | null, leaving: boolean): AgentClient | null {
+  if (chatTransport.kind !== 'direct') return null
+  return agents.bind(userId, leaving, (chatId, owner) => { chatApi.preconnect(chatId, owner) })
 }
