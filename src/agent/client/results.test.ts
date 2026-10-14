@@ -407,7 +407,7 @@ describe('buildResultFrame for the control tools (N21-D22, N21-D49)', () => {
     const withPage = admit('RequestHandoffResult', build(HANDOFF, { kind: 'answer', answer, page: BASIC }), HANDOFF)
     const withoutPage = admit('RequestHandoffResult', build(HANDOFF, { kind: 'answer', answer, page: null }), HANDOFF)
     expect(withPage).toEqual({ source: 'phone', tool_use_id: 'tu_handoff', outcome: 'resolved', user_ms: 4200, page: BASIC })
-    expect(withoutPage).toEqual({ source: 'phone', tool_use_id: 'tu_handoff', outcome: 'cancelled', user_ms: 4200 })
+    expect(withoutPage).toMatchObject({ source: 'phone', tool_use_id: 'tu_handoff', outcome: 'resolved', user_ms: 4200, page: { url: UNAVAILABLE_URL } })
   })
 
   it('request_handoff gives each outcome that its kind allows', () => {

@@ -166,7 +166,8 @@ function ladder(call: HeldCall, outcome: AnyOutcome): BuyingPhoneResult[] {
       const { user_ms, host_approved } = outcome.answer
       const answer: RequestHandoffResult = { ...phone, outcome: outcome.answer.outcome, user_ms, ...(host_approved === undefined ? {} : { host_approved }) }
       const withPage: RequestHandoffResult[] = outcome.page === null ? [] : [{ ...answer, page: outcome.page }]
-      return [...withPage, answer, { ...phone, outcome: 'cancelled', user_ms }]
+      const unavailable: RequestHandoffResult[] = answer.outcome === 'resolved' ? [{ ...answer, page: unavailablePage(null) }] : []
+      return [...withPage, ...unavailable, answer, { ...phone, outcome: 'cancelled', user_ms }]
     }
     case 'stop_at_payment': {
       const cancelled: StopAtPaymentResult = { ...phone, outcome: 'cancelled' }
