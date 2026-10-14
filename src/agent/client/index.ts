@@ -13,3 +13,4 @@ export type {
 } from './api'
 export type { SqlPort, SqlValue } from './sql'
 export { AGENT_CONTRACT } from './contract'
+export { createAgentClient, type AgentDeps } from './agentClient'
