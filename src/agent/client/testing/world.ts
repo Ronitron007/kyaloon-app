@@ -421,6 +421,9 @@ export function createWorld(options: WorldOptions = {}): World {
       openChat: (chatId) => {
         if (chatId === RIG_CHAT) shell.wantsChat = true
       },
+      refresh: () => {
+        shell.wantsChat = true
+      },
       log: (event, fields) => {
         if (event === 'agent_client.halted' && shell.alive) faults.push(`process ${id} halted: ${JSON.stringify(fields)}`)
       },
@@ -441,6 +444,13 @@ export function createWorld(options: WorldOptions = {}): World {
       ready: false,
       get live() {
         return link.phoneOpen && proc.alive && proc.link === link
+      },
+      replace() {
+        if (!link.live) return
+        worker.closeSocket(connectionId)
+        link.workerOpen = false
+        link.phoneOpen = false
+        proc.wantsChat = true
       },
       send(text) {
         const frame = parsed(text)
