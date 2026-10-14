@@ -317,7 +317,7 @@ export class DirectChatSession implements ChatTransportSession {
     this.scheduleRenewal(conn)
     const turn = this.turn
     if (turn && turn.triggerSeq === null) turn.echoTexts = textCounts(turn.frame)
-    this.sendJson(conn, buildDirectResumeFrame(this.stableSeq, turn ? turn.id : null))
+    this.sendJson(conn, buildDirectResumeFrame(this.stableSeq, turn ? turn.id : null, null))
   }
 
   private onResumeFrame(conn: Connection, frame: Record<string, unknown>): void {

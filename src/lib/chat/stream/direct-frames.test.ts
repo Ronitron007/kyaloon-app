@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CONTRACT_MAJOR, CONTRACT_NAME, parseContract, type AgentHello } from '../../../agent/agent-contracts'
 import { MESSAGE_TOO_LONG, TOO_MANY_MENTIONS } from '../../mentions/rules'
 import {
   buildDirectChatWsUrl,
@@ -13,6 +14,12 @@ import {
 import type { WorkerContentBlock, WorkerTurnFrame } from './worker-frames'
 
 const CHAT = '11111111-1111-4111-8111-111111111111'
+const TURN = '22222222-2222-4222-8222-222222222222'
+const HELLO: AgentHello = {
+  protocol: 1,
+  contracts: { name: CONTRACT_NAME, major: CONTRACT_MAJOR, hash: `sha256:${'a'.repeat(64)}` },
+  executor_id: '33333333-3333-4333-8333-333333333333',
+}
 
 function userMsg(content: WorkerContentBlock[]): WorkerTurnFrame {
   return { type: 'user_msg', turn_id: 't1', content }
@@ -21,10 +28,17 @@ function userMsg(content: WorkerContentBlock[]): WorkerTurnFrame {
 describe('direct control frames', () => {
   it('parses session_ready and rejects another protocol or a bad field', () => {
     const ready = { type: 'session_ready', protocol: 1, connection_id: 'c1', expires_at: 1_791_000_000 }
-    expect(parseSessionReady(ready)).toEqual(ready)
+    expect(parseSessionReady(ready)).toEqual({ ...ready, advertised: false })
     expect(parseSessionReady({ ...ready, protocol: 2 })).toBeNull()
     expect(parseSessionReady({ ...ready, connection_id: '' })).toBeNull()
     expect(parseSessionReady({ ...ready, expires_at: 1.5 })).toBeNull()
+  })
+
+  it('parseSessionReady keeps advertised true when agent is present and false when absent', () => {
+    const ready = { type: 'session_ready', protocol: 1, connection_id: 'c1', expires_at: 1_791_000_000 }
+    const agent = { protocol: 1, contracts: HELLO.contracts }
+    expect(parseSessionReady({ ...ready, agent })?.advertised).toBe(true)
+    expect(parseSessionReady(ready)?.advertised).toBe(false)
   })
 
   it('parses resume_begin', () => {
@@ -54,8 +68,22 @@ describe('direct socket URL and resume frame', () => {
   })
 
   it('adds turn_id only when a turn is open', () => {
-    expect(buildDirectResumeFrame(42, null)).toEqual({ type: 'resume', last_seq: 42 })
-    expect(buildDirectResumeFrame(42, 't1')).toEqual({ type: 'resume', last_seq: 42, turn_id: 't1' })
+    expect(buildDirectResumeFrame(42, null, null)).toEqual({ type: 'resume', last_seq: 42 })
+    expect(buildDirectResumeFrame(42, 't1', null)).toEqual({ type: 'resume', last_seq: 42, turn_id: 't1' })
+  })
+
+  it('buildDirectResumeFrame with a hello parses as AgentResume', () => {
+    const withTurn = buildDirectResumeFrame(42, TURN, HELLO)
+    const idle = buildDirectResumeFrame(0, null, HELLO)
+    expect(parseContract('AgentResume', withTurn)).toEqual({ ok: true, value: { type: 'resume', last_seq: 42, turn_id: TURN, agent: HELLO } })
+    expect(parseContract('AgentResume', idle)).toEqual({ ok: true, value: { type: 'resume', last_seq: 0, agent: HELLO } })
+  })
+
+  it('buildDirectResumeFrame without a hello is the v1 frame', () => {
+    const frame = buildDirectResumeFrame(42, TURN, null)
+    expect(frame).toEqual({ type: 'resume', last_seq: 42, turn_id: TURN })
+    expect('agent' in frame).toBe(false)
+    expect(parseContract('AgentResume', frame).ok).toBe(false)
   })
 })
 

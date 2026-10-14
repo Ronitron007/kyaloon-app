@@ -1,8 +1,13 @@
+import { CAPABILITY_CONTRACTS } from '../../../agent/agent-contracts'
 import type { ChatMessage, MentionData, ToolUseContent } from '../../chat-types'
 import { uniqueMentions, validMentionItems } from '../../mentions/items'
 import { MAX_MENTIONS } from '../../mentions/rules'
 import { isRenderTool } from '../history-decode'
 import type { ChatStreamEvent } from './events'
+
+const DEVICE_TOOL_NAMES: ReadonlySet<string> = new Set(
+  CAPABILITY_CONTRACTS.filter(contract => contract.role === 'device').map(contract => contract.name),
+)
 
 export type WorkerContentBlock =
   | { type: 'text'; text: string }
@@ -126,7 +131,7 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
     const block = f.block
     if (!block || typeof block !== 'object') return null
     const b = block as Record<string, unknown>
-    if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') {
+    if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string' && !DEVICE_TOOL_NAMES.has(b.name)) {
       return {
         type: 'render',
         tool_use_id: b.id,
