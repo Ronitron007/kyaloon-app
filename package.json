@@ -12,7 +12,8 @@
     "lint:comments:ts": "node scripts/comment-lint/cli.mts ts",
     "lint:comments:swift": "node scripts/comment-lint/cli.mts swift",
     "build:runtime": "node scripts/build-agent-runtime.mjs",
-    "test:runtime": "npm run build:runtime && playwright test"
+    "test:runtime": "npm run build:runtime && playwright test",
+    "lab:worker": "node scripts/agent-lab/worker.mjs"
   },
   "dependencies": {
     "@gorhom/bottom-sheet": "^5.2.14",
