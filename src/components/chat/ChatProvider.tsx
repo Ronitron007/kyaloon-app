@@ -3,7 +3,8 @@ import { router } from 'expo-router'
 import { chatInitKey, leavesSignedInAccount } from '../../lib/auth-user'
 import * as Crypto from 'expo-crypto'
 import { useAuth } from '../../lib/auth-context'
-import { chatApi, setChatAuthFailedHandler } from '../../lib/chat-api'
+import { bindChatAgent, chatApi, setChatAuthFailedHandler } from '../../lib/chat-api'
+import type { AgentControls } from '../../agent/client'
 import {
   clearAccountDeviceState,
   forgetLastActiveChat,
@@ -70,6 +71,7 @@ interface ChatContextType {
   switchConversation: (chatId: string) => Promise<void>
   createConversation: () => void
   endActiveChat: () => void
+  agent: AgentControls | null
 }
 
 const ChatContext = createContext<ChatContextType | null>(null)
@@ -91,6 +93,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [isInitialized, setIsInitialized] = useState(false)
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ChatDraft>>(() => new Map())
+  const [agent, setAgent] = useState<AgentControls | null>(null)
   const draftsRef = useRef(drafts)
   const seenAuthId = useRef<string | null | undefined>(undefined)
   const getTokenRef = useRef(getToken)
@@ -172,6 +175,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const nextId = chatInitKey(user?.id)
     if (seenAuthId.current === undefined) {
       seenAuthId.current = nextId
+      setAgent(bindChatAgent(nextId, false))
       return
     }
     if (seenAuthId.current === nextId) return
@@ -187,7 +191,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setIsHistoryOpen(false)
     draftsRef.current = new Map()
     setDrafts(draftsRef.current)
-    if (leavesSignedInAccount(previousId, nextId)) void clearAccountDeviceState()
+    const leaving = leavesSignedInAccount(previousId, nextId)
+    setAgent(bindChatAgent(nextId, leaving))
+    if (leaving) void clearAccountDeviceState()
   }, [user?.id, authLoading])
 
   useEffect(() => {
@@ -518,6 +524,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     switchConversation,
     createConversation,
     endActiveChat,
+    agent,
   }), [
     chats,
     activeChatId,
@@ -535,6 +542,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     switchConversation,
     createConversation,
     endActiveChat,
+    agent,
   ])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>

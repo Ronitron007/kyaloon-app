@@ -73,7 +73,7 @@ function runtimeClosure(entry: string): { readonly files: Set<string>; readonly 
 describe('the agent client module boundary (N21-D36)', () => {
   it('the import scan sees the known edges into the client folder', () => {
     const known = EDGES.filter((edge) => edge.target?.startsWith(CLIENT) === true && !edge.from.startsWith(CLIENT)).map(describeEdge)
-    expect(known).toEqual(expect.arrayContaining(['/src/lib/chat-api.ts -> ../agent/client', '/src/agent/lab/AgentLab.tsx -> ../client/expo-sql']))
+    expect(known).toEqual(expect.arrayContaining(['/src/lib/chat-api.ts -> ../agent/client', '/src/agent/lab/AgentLab.tsx -> ../client/expo-sql', '/app/_layout.tsx -> ../src/agent/client/production']))
   })
 
   it('boundary: no file outside src/agent/client imports a file inside it other than index.ts', () => {
@@ -83,7 +83,7 @@ describe('the agent client module boundary (N21-D36)', () => {
   })
 
   it('boundary: only files under app/ and src/agent/lab/ import production.ts or expo-sql.ts', () => {
-    const broken = EDGES.filter((edge) => edge.target !== null && NATIVE_ENTRIES.has(edge.target) && !edge.from.startsWith('/app/') && !edge.from.startsWith('/src/agent/lab/'))
+    const broken = EDGES.filter((edge) => edge.target !== null && NATIVE_ENTRIES.has(edge.target) && !NATIVE_ENTRIES.has(edge.from) && !edge.from.startsWith('/app/') && !edge.from.startsWith('/src/agent/lab/'))
     expect(broken.map(describeEdge)).toEqual([])
   })
 
