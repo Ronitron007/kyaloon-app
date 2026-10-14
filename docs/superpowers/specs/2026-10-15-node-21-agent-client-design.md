@@ -1441,6 +1441,14 @@ Owners L, R, S, H and W, accepted by the parent:
 11. Owner W: the per-call rebind in `redispatchPending` stays. Three tests in `W:tests/direct/agent.test.ts` use fake hooks with no task row, and it also covers an open call of an older task. `W:tests/buying/start.test.ts:313-317` now sends the stale Start result from the older socket, because the newer socket of the same executor holds the binding after its resume. The flaky alarm test polls for the alarm (`e6cd299`): the constructor is correct, the alarm fires at once for the pending run, and `getAlarm()` reads null until the claim sets the lease alarm.
 12. Plan change: owner C builds C1 to C5. A separate owner J builds C6 and C7 (the world, the properties, the kill test and the Notion tests) from this document, so the judge of the client is not its author.
 
+Owner C (commits `d0517d7` to `27d5444`), accepted by the parent:
+
+13. `src/agent/client/testing/client-rig.ts` is a shared test rig for the client tests: one temp SQLite file, one fake native, one fake Worker, and one client per process.
+14. `LinkState.sent` maps a submission ID to its tool use ID, because a result error frame names only its `turn_id`.
+15. A pending Start leaves `starts` when `start` resolves, not when the grant handler begins. So a reconnect during the load resends the same `task_start`, and the replayed grant waits on the key queue and resends the stored frame.
+16. A `task_start` that fails its schema returns `refused` with `invalid_frame` and sends nothing. A grant for a settled Start row loads nothing. `cancelStart` returns `unavailable` for a final, missing or `task_final` Start. A task with no native context gives `rejected` `no_running_task` with no native call.
+17. Known limits. A third input under one key with no stored frame makes `storeFrame` refuse, and the client halts. It never runs a second step. The reconcile of a receipt-only control row waits for a UI port with no time limit, so that key stays blocked until node 22 attaches a port. Node 22 implements `AgentUiPort.answer` as a named generic function with a mapped answer table, as `rigPort` in the rig does, because a contextually typed arrow needs a cast.
+
 ## Next implementation step
 
 Owner K writes the test kit and the shared port types, starting with the `node:sqlite` port and its kill switch.
