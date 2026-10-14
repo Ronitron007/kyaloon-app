@@ -9,16 +9,18 @@ import {
   parseContract,
   type DeviceDelivery,
   type PageSnapshot,
+  type StartGrantFacts,
+  type TaskStartGranted,
   type TaskState,
   type TaskStatus,
 } from '../agent-contracts'
 import { AgentBrowserError, type AgentBrowser } from '../browser/agentBrowser'
 import type { AgentClaim, AgentLink } from '../../lib/chat/stream/ChatTransportSession'
 import type { AppLifecycle } from '../../lib/chat/stream/DirectChatSession'
-import type { AgentClient, AgentUiPort, ControlTool, StepView } from './api'
+import type { AgentClient, AgentUiPort, CancelStartOutcome, ControlTool, StartOutcome, StepView } from './api'
 import { AGENT_CONTRACT } from './contract'
 import { openUserLedger, type CallKey, type CallRecord, type Receipt, type Settlement, type StoredFrame, type UserLedger } from './ledger'
-import { OBSERVE_DEADLINE_MS, buildResultFrame, nativeContext, stepOutcomeOf, toStepRequest, type HeldCall, type StepOutcome, type UnknownReason } from './results'
+import { LOAD_DEADLINE_MS, OBSERVE_DEADLINE_MS, buildResultFrame, nativeContext, stepOutcomeOf, toStepRequest, type HeldCall, type StepOutcome, type UnknownReason } from './results'
 import type { SqlPort } from './sql'
 
 export interface AgentDeps {
@@ -47,12 +49,21 @@ type Frame = Readonly<Record<string, unknown>>
 type FrameBuilder = (submissionId: string) => string
 type StepCall = Extract<HeldCall, { name: 'browser_step' }>
 type ControlCall = Extract<HeldCall, { name: ControlTool }>
+type StartCall = Extract<HeldCall, { name: 'start_purchase_task' }>
 type DeviceCall = StepCall | ControlCall
 
 interface CallBase {
   readonly toolUseId: string
   readonly taskId: string
   readonly executorId: string
+}
+
+interface PendingStart {
+  readonly key: CallKey
+  readonly requestId: string
+  readonly text: string
+  readonly task: TaskState
+  readonly settle: (outcome: StartOutcome) => void
 }
 
 interface Answered {
@@ -67,6 +78,26 @@ interface LinkState {
 }
 
 class ClientStopped extends Error {}
+
+const START_CALL_JSON = canonicalJson({ name: 'start_purchase_task', input: {} })
+
+function startReceipt(taskId: string): Receipt {
+  return { taskId, callJson: START_CALL_JSON }
+}
+
+function grantFacts(grant: TaskStartGranted): StartGrantFacts {
+  return { request_id: grant.request_id, executor_id: grant.executor_id, target_id: grant.target_id, settings: grant.settings, contracts: grant.contracts }
+}
+
+function payloadOf(text: string): unknown {
+  const frame = parseContract('BuyingToolResultFrame', JSON.parse(text))
+  return frame.ok ? frame.value.content[0].content[0].json : undefined
+}
+
+function startOutcomeOf(text: string): StartOutcome {
+  const result = parseContract('StartPurchaseTaskResult', payloadOf(text))
+  return result.ok && result.value.status === 'started' ? { kind: 'started' } : { kind: 'cancelled' }
+}
 
 function keyId(key: CallKey): string {
   return JSON.stringify([key.chatId, key.toolUseId])
@@ -136,6 +167,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const steps = new Map<string, StepView>()
   const queues = new Map<string, Promise<unknown>>()
   const asks = new Map<string, AbortController>()
+  const starts = new Map<string, PendingStart>()
   const uiWaiters = new Set<(port: AgentUiPort) => void>()
   const listeners = new Set<() => void>()
 
@@ -211,16 +243,23 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     return task !== undefined && task.task_id === taskId ? task : null
   }
 
+  const startsOf = (key: CallKey): PendingStart[] => [...starts.values()].filter((pending) => keyId(pending.key) === keyId(key))
+
+  const endTask = (taskId: string): void => {
+    for (const pending of [...starts.values()]) if (pending.task.task_id === taskId) pending.settle({ kind: 'cancelled' })
+  }
+
   const setTask = (chatId: string, task: TaskState | null): void => {
     const stored = tasks.get(chatId)
     if (task === null) tasks.delete(chatId)
     else if (stored !== undefined && stored.task_id === task.task_id && task.revision < stored.revision) return
     else tasks.set(chatId, task)
+    if (task !== null && isFinal(task.status)) endTask(task.task_id)
     notify()
   }
 
-  const finish = async (active: UserLedger, key: CallKey, receipt: Receipt, call: HeldCall, build: FrameBuilder): Promise<void> => {
-    if (phase !== 'running') return
+  const finish = async (active: UserLedger, key: CallKey, receipt: Receipt, call: HeldCall, build: FrameBuilder): Promise<boolean> => {
+    if (phase !== 'running') return false
     const submissionId = deps.newId()
     const frame: StoredFrame = { submissionId, text: build(submissionId) }
     await active.storeFrame(key, receipt, frame, deps.now())
@@ -232,6 +271,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       }
     }
     send(key, frame)
+    return true
   }
 
   const runStep = async (active: UserLedger, chatId: string, call: StepCall): Promise<StepOutcome> => {
@@ -312,7 +352,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     const stored: unknown = JSON.parse(record.callJson)
     const name = field(stored, 'name')
     const base: CallBase = { toolUseId: record.key.toolUseId, taskId: record.taskId, executorId: active.executorId }
-    if (name === 'start_purchase_task') return { ...base, name, spec: task.spec, contracts: task.contracts, grant: null }
+    if (name === 'start_purchase_task') return startCall(active, record.key.toolUseId, task, null)
     const call = typeof name === 'string' ? deviceCall(name, field(stored, 'input'), base) : null
     if (call === null) throw new Error('agent ledger holds a call that does not parse')
     return call
@@ -338,15 +378,109 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         await finish(active, key, receipt, call, await recover(active, key, call, 'app_restarted'))
         return
       case 'start_purchase_task':
-        await finish(active, key, receipt, call, (id) => buildResultFrame(call, { kind: 'cancelled' }, id))
+        await finish(active, key, receipt, call, cancelled(call))
         return
       default:
         await finish(active, key, receipt, call, await askControl(active, key, call, true))
     }
   }
 
+  const startCall = (active: UserLedger, toolUseId: string, task: TaskState, grant: StartGrantFacts | null): StartCall => ({
+    name: 'start_purchase_task',
+    toolUseId,
+    taskId: task.task_id,
+    executorId: active.executorId,
+    spec: task.spec,
+    contracts: task.contracts,
+    grant,
+  })
+
+  const cancelled = (call: StartCall): FrameBuilder => (id) => buildResultFrame(call, { kind: 'cancelled' }, id)
+
+  const recoverStart = async (active: UserLedger, key: CallKey, task: TaskState): Promise<void> => {
+    const record = await active.find(key)
+    if (record !== null) {
+      if (record.frame !== null) send(key, record.frame)
+      return
+    }
+    const call = startCall(active, key.toolUseId, task, null)
+    await finish(active, key, startReceipt(task.task_id), call, cancelled(call))
+  }
+
   const reconcileChat = async (active: UserLedger, chatId: string): Promise<void> => {
     for (const record of await active.open(chatId)) void serial(record.key, () => reconcile(active, record.key))
+    const task = tasks.get(chatId)
+    const pending = task?.pending ?? null
+    if (task === undefined || pending === null || task.status !== 'created' || pending.phase !== 'start' || task.start_grant === undefined) return
+    if (task.executor === null || normalizeUuid(task.executor.executor_id) !== active.executorId) return
+    const key = active.key(chatId, pending.tool_use_id)
+    if (startsOf(key).length === 0) void serial(key, () => recoverStart(active, key, task))
+  }
+
+  const loadStart = async (active: UserLedger, task: TaskState, grant: TaskStartGranted): Promise<PageSnapshot | null> => {
+    const context = nativeContext(task, active.executorId, grant)
+    const target = task.spec.targets.find((candidate) => candidate.targetId === grant.target_id)
+    if (context === null || target === undefined) return null
+    return native(async () => {
+      try {
+        await deps.browser.configureTask(context)
+        return (await deps.browser.loadUrl({ task_id: grant.task_id, request_id: grant.request_id, url: target.url, deadline_ms: LOAD_DEADLINE_MS })).page
+      } catch (error) {
+        if (error instanceof AgentBrowserError) return null
+        throw error
+      }
+    })
+  }
+
+  const handleGrant = async (active: UserLedger, pending: PendingStart, grant: TaskStartGranted): Promise<void> => {
+    const key = pending.key
+    const record = await active.find(key)
+    if (record !== null && record.frame !== null) {
+      send(key, record.frame)
+      pending.settle(startOutcomeOf(record.frame.text))
+      return
+    }
+    if (record !== null && record.settled !== null) {
+      deps.log('agent_client.grant_settled', { chat_id: key.chatId, tool_use_id: key.toolUseId })
+      pending.settle({ kind: 'cancelled' })
+      return
+    }
+    const receipt = startReceipt(grant.task_id)
+    if ((await active.claim(key, receipt, deps.now())) !== 'claimed') throw new Error('agent client claim found a Start row before the load')
+    const task = taskOf(key.chatId, grant.task_id) ?? pending.task
+    const page = await loadStart(active, task, grant)
+    const call = startCall(active, key.toolUseId, task, grantFacts(grant))
+    await finish(active, key, receipt, call, (id) => buildResultFrame(call, { kind: 'started', grant, page }, id))
+    pending.settle({ kind: 'started' })
+  }
+
+  const onGrant = (link: AgentLink, raw: Frame): void => {
+    if (phase !== 'running') return
+    const parsed = parseContract('TaskStartGranted', raw)
+    if (!parsed.ok) {
+      deps.log('agent_client.grant_invalid', { chat_id: link.chatId })
+      return
+    }
+    const grant = parsed.value
+    withLedger((active) => {
+      const pending = starts.get(normalizeUuid(grant.request_id))
+      const fields = { chat_id: link.chatId, request_id: grant.request_id }
+      if (pending === undefined) {
+        deps.log('agent_client.grant_unknown', fields)
+        return
+      }
+      const matches =
+        normalizeUuid(grant.executor_id) === active.executorId &&
+        normalizeUuid(grant.connection_id) === normalizeUuid(link.connectionId) &&
+        link.chatId === pending.key.chatId &&
+        grant.task_id === pending.task.task_id &&
+        grant.tool_use_id === pending.key.toolUseId
+      if (!matches) {
+        deps.log('agent_client.grant_mismatch', fields)
+        return
+      }
+      void serial(pending.key, () => handleGrant(active, pending, grant))
+    })
   }
 
   const settleRow = (link: AgentLink, toolUseId: string, submissionId: string, settlement: Settlement): void => {
@@ -376,6 +510,10 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       return
     }
     const error = parsed.value
+    if (error.request_id !== undefined) {
+      starts.get(normalizeUuid(error.request_id))?.settle({ kind: 'refused', code: error.code })
+      return
+    }
     const toolUseId = sentTool(link, error.turn_id)
     const settlement = ERROR_SETTLEMENT[error.code]
     deps.log('agent_client.error', { chat_id: link.chatId, code: error.code, tool_use_id: toolUseId ?? null })
@@ -463,6 +601,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     withLedger((active) => {
       void reconcileChat(active, link.chatId).catch(halt)
     })
+    for (const pending of [...starts.values()]) if (pending.key.chatId === link.chatId) link.send(pending.text)
   }
 
   const onTaskState = (link: AgentLink, raw: Frame): void => {
@@ -491,6 +630,9 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       case 'task_state':
         onTaskState(link, frame)
         return 'consumed'
+      case 'task_start_granted':
+        onGrant(link, frame)
+        return 'consumed'
       case 'turn_end':
         return sentTool(link, frame['turn_id']) === undefined ? 'pass' : 'consumed'
       case 'error':
@@ -511,11 +653,60 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       return { protocol: 1, contracts: AGENT_CONTRACT, executor_id: value.executorId }
     },
     holds: () => false,
-    async start() {
-      return { kind: 'unavailable', reason: 'not_ready' }
+    async start(request) {
+      if (phase !== 'running') return { kind: 'unavailable', reason: 'stopped' }
+      const task = tasks.get(request.chatId)
+      if (task === undefined || task.status !== 'created' || task.pending?.phase !== 'start' || task.pending.tool_use_id !== request.toolUseId) {
+        return { kind: 'unavailable', reason: 'no_open_start' }
+      }
+      const active = ledger
+      const state = links.get(request.chatId)
+      if (active === null || state === undefined || !state.ready || !state.link.live) return { kind: 'unavailable', reason: 'not_ready' }
+      const requestId = normalizeUuid(deps.newId())
+      const parsed = parseContract('TaskStartRequest', {
+        type: 'task_start',
+        request_id: requestId,
+        task_id: task.task_id,
+        tool_use_id: request.toolUseId,
+        executor_id: active.executorId,
+        contracts: AGENT_CONTRACT,
+        target_id: request.targetId,
+        settings: request.settings,
+      })
+      if (!parsed.ok) return { kind: 'refused', code: 'invalid_frame' }
+      const text = JSON.stringify(parsed.value)
+      const key = active.key(request.chatId, request.toolUseId)
+      return new Promise<StartOutcome>((resolve) => {
+        const pending: PendingStart = {
+          key,
+          requestId,
+          text,
+          task,
+          settle: (outcome) => {
+            if (starts.get(requestId) !== pending) return
+            starts.delete(requestId)
+            resolve(outcome)
+          },
+        }
+        starts.set(requestId, pending)
+        state.link.send(text)
+      })
     },
-    async cancelStart() {
-      return 'unavailable'
+    async cancelStart(chatId, toolUseId) {
+      const active = ledger
+      if (phase !== 'running' || active === null) return 'unavailable'
+      const key = active.key(chatId, toolUseId)
+      const outcome = await serial(key, async (): Promise<CancelStartOutcome> => {
+        const record = await active.find(key)
+        if (record !== null && record.frame !== null) return 'already_answered'
+        if (record !== null && record.settled !== null) return 'unavailable'
+        const task = startsOf(key)[0]?.task ?? tasks.get(chatId)
+        if (task === undefined || isFinal(task.status)) return 'unavailable'
+        for (const pending of startsOf(key)) pending.settle({ kind: 'cancelled' })
+        const call = startCall(active, toolUseId, task, null)
+        return (await finish(active, key, startReceipt(record?.taskId ?? task.task_id), call, cancelled(call))) ? 'cancelled' : 'unavailable'
+      })
+      return outcome ?? 'unavailable'
     },
     task: (chatId) => tasks.get(chatId) ?? null,
     lastStep: (chatId) => steps.get(chatId) ?? null,
@@ -542,8 +733,6 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 }
 
 function stepViewOf(call: StepCall, text: string): StepView | null {
-  const frame = parseContract('BuyingToolResultFrame', JSON.parse(text))
-  if (!frame.ok) return null
-  const result = parseContract('StepResult', frame.value.content[0].content[0].json)
+  const result = parseContract('StepResult', payloadOf(text))
   return result.ok ? { toolUseId: call.toolUseId, statusLine: call.input.status_line, results: result.value.results } : null
 }
