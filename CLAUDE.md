@@ -36,6 +36,7 @@
 - `npx expo prebuild --clean`: generate `ios/` again after a config change.
 - `npx expo install <package>`: add an Expo or React Native package at the SDK 58 version.
 - `npx expo install --check`: check the SDK 58 versions.
+- `npm run lab:worker`: start the scripted Worker of the Debug-only agent lab on `ws://localhost:8787`. Sign out, open the lab with `xcrun simctl openurl booted kyaloon://agent-lab`, then type `task`, `step`, `step-drop-ack` or `status` in the Worker terminal.
 - `npm run lint:comments:ts` and `npm run lint:comments:swift`: find code comments in the staged files. Add `--all` to check all tracked files. Add `--fix` to remove the comments.
 
 ## Native code and config (CNG)
