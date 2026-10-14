@@ -97,6 +97,7 @@ async function manual(rig: Rig, process: RigProcess): Promise<{ readonly link: R
   const executorId = (await process.hello()).executor_id
   const link = process.link(rigUuid(700_000))
   process.receive(link, rigResumeComplete(null))
+  await rig.settle()
   process.receive(link, { type: 'task_state', task: rigTask({ executorId, connectionId: link.connectionId }) })
   await rig.settle()
   return { link, executorId }

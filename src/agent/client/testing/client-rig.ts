@@ -8,7 +8,7 @@ import { goldenText } from '../../browser/testSupport'
 import type { AgentClaim, AgentLink } from '../../../lib/chat/stream/ChatTransportSession'
 import type { AppLifecycle } from '../../../lib/chat/stream/DirectChatSession'
 import { createAgentClient } from '../agentClient'
-import type { AgentClient } from '../api'
+import type { AgentClient, AgentUiPort, AnswerFor, ControlRequest, ControlTool } from '../api'
 import { AGENT_CONTRACT } from '../contract'
 import { openUserLedger, type UserLedger } from '../ledger'
 import type { SqlPort } from '../sql'
@@ -92,6 +92,34 @@ export function rigPayload(text: string): unknown {
   return frame.value.content[0].content[0].json
 }
 
+export interface RigAsk {
+  readonly request: ControlRequest
+  readonly signal: AbortSignal
+}
+
+export type RigAnswers = { readonly [T in ControlTool]: (ask: RigAsk) => Promise<AnswerFor<T>> }
+
+export function rigPort(answers: Partial<RigAnswers>): { readonly port: AgentUiPort; readonly asks: RigAsk[] } {
+  const asks: RigAsk[] = []
+  const unexpected = async (ask: RigAsk): Promise<never> => {
+    throw new Error(`the rig port has no answer for ${ask.request.tool}`)
+  }
+  const all: RigAnswers = {
+    confirm_listing: answers.confirm_listing ?? unexpected,
+    request_handoff: answers.request_handoff ?? unexpected,
+    stop_at_payment: answers.stop_at_payment ?? unexpected,
+  }
+  function answer<R extends ControlRequest>(request: R, signal: AbortSignal): Promise<AnswerFor<R['tool']>> {
+    const tool: R['tool'] = request.tool
+    const respond: RigAnswers[R['tool']] = all[tool]
+    const ask = { request, signal }
+    asks.push(ask)
+    return respond(ask)
+  }
+  const port: AgentUiPort = { answer }
+  return { port, asks }
+}
+
 export interface RigLink extends AgentLink {
   live: boolean
   readonly process: number
@@ -145,6 +173,7 @@ export interface Rig {
   release(id?: string): Promise<void>
   heal(): Promise<void>
   drive<T>(promise: Promise<T>): Promise<T>
+  serverGrant(process: RigProcess, link: RigLink): Promise<string>
   serverStart(process: RigProcess, link: RigLink): Promise<string>
   issue(name: DeviceToolName, input: unknown): string
   results(toolUseId: string): RigSend[]
@@ -350,7 +379,7 @@ export function createRig(): Rig {
       }
       throw new Error('the rig did not finish in 50 rounds')
     },
-    serverStart: async (process, link) => {
+    serverGrant: async (process, link) => {
       const hello = await process.hello()
       inbox.push(...worker.createTask(rigSpec()))
       await settle()
@@ -358,6 +387,12 @@ export function createRig(): Rig {
       if (start === undefined) throw new Error('the fake Worker has no pending Start')
       const request = { type: 'task_start', request_id: rigUuid(900_000), task_id: RIG_TASK, tool_use_id: start, executor_id: hello.executor_id, contracts: AGENT_CONTRACT, target_id: 't1', settings: RIG_SETTINGS }
       inbox.push(...worker.receive(link.connectionId, JSON.stringify(request)))
+      await settle()
+      return start
+    },
+    serverStart: async (process, link) => {
+      const hello = await process.hello()
+      const start = await rig.serverGrant(process, link)
       const loaded = parseContract('LoadUrlReply', JSON.parse(goldenText('LoadUrlReply.ok.json')))
       if (!loaded.ok) throw new Error('LoadUrlReply.ok.json fails its schema')
       const payload = { source: 'phone', tool_use_id: start, status: 'started', contracts: AGENT_CONTRACT, settings: RIG_SETTINGS, target_id: 't1', page: loaded.value.page }

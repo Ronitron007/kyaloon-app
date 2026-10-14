@@ -1,6 +1,7 @@
 import {
   BuyingErrorCode,
   ChatErrorCode,
+  FINAL_TASK_STATUSES,
   OBSERVATION_MAX_UNITS,
   canonicalJson,
   decideDeliveryHandling,
@@ -9,13 +10,14 @@ import {
   type DeviceDelivery,
   type PageSnapshot,
   type TaskState,
+  type TaskStatus,
 } from '../agent-contracts'
 import { AgentBrowserError, type AgentBrowser } from '../browser/agentBrowser'
 import type { AgentClaim, AgentLink } from '../../lib/chat/stream/ChatTransportSession'
 import type { AppLifecycle } from '../../lib/chat/stream/DirectChatSession'
-import type { AgentClient, AgentUiPort, StepView } from './api'
+import type { AgentClient, AgentUiPort, ControlTool, StepView } from './api'
 import { AGENT_CONTRACT } from './contract'
-import { openUserLedger, type CallKey, type Receipt, type StoredFrame, type UserLedger } from './ledger'
+import { openUserLedger, type CallKey, type CallRecord, type Receipt, type Settlement, type StoredFrame, type UserLedger } from './ledger'
 import { OBSERVE_DEADLINE_MS, buildResultFrame, nativeContext, stepOutcomeOf, toStepRequest, type HeldCall, type StepOutcome, type UnknownReason } from './results'
 import type { SqlPort } from './sql'
 
@@ -35,9 +37,28 @@ export const HELLO_TIMEOUT_MS = 2000
 const CHAT_CODES: ReadonlySet<string> = new Set(ChatErrorCode.options)
 const BUYING_ONLY: ReadonlySet<string> = new Set(BuyingErrorCode.options.filter((code) => !CHAT_CODES.has(code)))
 
+const ERROR_SETTLEMENT: Partial<Record<BuyingErrorCode, Settlement>> = {
+  result_conflict: 'result_conflict',
+  turn_conflict: 'turn_conflict',
+  tool_pending: 'unknown_call',
+}
+
 type Frame = Readonly<Record<string, unknown>>
 type FrameBuilder = (submissionId: string) => string
 type StepCall = Extract<HeldCall, { name: 'browser_step' }>
+type ControlCall = Extract<HeldCall, { name: ControlTool }>
+type DeviceCall = StepCall | ControlCall
+
+interface CallBase {
+  readonly toolUseId: string
+  readonly taskId: string
+  readonly executorId: string
+}
+
+interface Answered {
+  readonly needsPage: boolean
+  readonly build: (page: PageSnapshot | null) => FrameBuilder
+}
 
 interface LinkState {
   readonly link: AgentLink
@@ -57,14 +78,65 @@ function nameOf(error: unknown): string {
 
 function noop(): void {}
 
+function isFinal(status: TaskStatus): boolean {
+  return FINAL_TASK_STATUSES.includes(status)
+}
+
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? Reflect.get(value, key) : undefined
+}
+
+function deviceCall(name: string, input: unknown, base: CallBase): DeviceCall | null {
+  switch (name) {
+    case 'browser_step': {
+      const parsed = parseContract('BrowserStep', input)
+      return parsed.ok ? { ...base, name, input: parsed.value } : null
+    }
+    case 'confirm_listing': {
+      const parsed = parseContract('ConfirmListingInput', input)
+      return parsed.ok ? { ...base, name, input: parsed.value } : null
+    }
+    case 'request_handoff': {
+      const parsed = parseContract('RequestHandoffInput', input)
+      return parsed.ok ? { ...base, name, input: parsed.value } : null
+    }
+    case 'stop_at_payment': {
+      const parsed = parseContract('StopAtPaymentInput', input)
+      return parsed.ok ? { ...base, name, input: parsed.value } : null
+    }
+    default:
+      return null
+  }
+}
+
+async function askPort(port: AgentUiPort, chatId: string, call: ControlCall, recovered: boolean, signal: AbortSignal): Promise<Answered> {
+  switch (call.name) {
+    case 'confirm_listing': {
+      const answer = await port.answer({ tool: call.name, chatId, toolUseId: call.toolUseId, recovered, input: call.input }, signal)
+      return { needsPage: false, build: (page) => (id) => buildResultFrame(call, { kind: 'answer', answer, page }, id) }
+    }
+    case 'request_handoff': {
+      const answer = await port.answer({ tool: call.name, chatId, toolUseId: call.toolUseId, recovered, input: call.input }, signal)
+      return { needsPage: answer.outcome === 'resolved', build: (page) => (id) => buildResultFrame(call, { kind: 'answer', answer, page }, id) }
+    }
+    case 'stop_at_payment': {
+      const answer = await port.answer({ tool: call.name, chatId, toolUseId: call.toolUseId, recovered, input: call.input }, signal)
+      return { needsPage: answer.outcome === 'confirmation_seen', build: (page) => (id) => buildResultFrame(call, { kind: 'answer', answer, page }, id) }
+    }
+  }
+}
+
 export function createAgentClient(deps: AgentDeps): AgentClient {
   let phase: 'running' | 'halted' | 'stopped' = 'running'
   let ledger: UserLedger | null = null
+  let ui: AgentUiPort | null = null
   let nativeTail: Promise<unknown> = Promise.resolve()
   const links = new Map<string, LinkState>()
   const tasks = new Map<string, TaskState>()
   const steps = new Map<string, StepView>()
   const queues = new Map<string, Promise<unknown>>()
+  const asks = new Map<string, AbortController>()
+  const uiWaiters = new Set<(port: AgentUiPort) => void>()
   const listeners = new Set<() => void>()
 
   const opened: Promise<UserLedger | null> = openUserLedger(deps.sql, deps.userId, deps.newId, deps.now()).then(
@@ -205,6 +277,111 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const recover = async (active: UserLedger, key: CallKey, call: StepCall, reason: UnknownReason): Promise<FrameBuilder> =>
     unknownStep(call, reason, await observePage(active, key.chatId, call.taskId))
 
+  const nextUi = (signal: AbortSignal): Promise<AgentUiPort> =>
+    new Promise<AgentUiPort>((resolve, reject) => {
+      const waiter = (port: AgentUiPort) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(port)
+      }
+      const onAbort = () => {
+        uiWaiters.delete(waiter)
+        reject(new ClientStopped())
+      }
+      uiWaiters.add(waiter)
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+
+  const askControl = async (active: UserLedger, key: CallKey, call: ControlCall, recovered: boolean): Promise<FrameBuilder> => {
+    if (phase !== 'running') throw new ClientStopped()
+    const id = keyId(key)
+    const controller = new AbortController()
+    asks.set(id, controller)
+    let answered: Answered
+    try {
+      answered = await askPort(ui ?? (await nextUi(controller.signal)), key.chatId, call, recovered, controller.signal)
+    } catch {
+      return (submissionId) => buildResultFrame(call, { kind: 'cancelled' }, submissionId)
+    } finally {
+      if (asks.get(id) === controller) asks.delete(id)
+    }
+    const page = answered.needsPage ? await observePage(active, key.chatId, call.taskId) : null
+    return answered.build(page)
+  }
+
+  const callOfRow = (active: UserLedger, record: CallRecord, task: TaskState): HeldCall => {
+    const stored: unknown = JSON.parse(record.callJson)
+    const name = field(stored, 'name')
+    const base: CallBase = { toolUseId: record.key.toolUseId, taskId: record.taskId, executorId: active.executorId }
+    if (name === 'start_purchase_task') return { ...base, name, spec: task.spec, contracts: task.contracts, grant: null }
+    const call = typeof name === 'string' ? deviceCall(name, field(stored, 'input'), base) : null
+    if (call === null) throw new Error('agent ledger holds a call that does not parse')
+    return call
+  }
+
+  const reconcile = async (active: UserLedger, key: CallKey): Promise<void> => {
+    const record = await active.find(key)
+    if (record === null || record.settled !== null) return
+    if (record.frame !== null) {
+      send(key, record.frame)
+      return
+    }
+    const task = tasks.get(key.chatId)
+    if (task === undefined) return
+    if (task.task_id !== record.taskId || isFinal(task.status)) {
+      await active.closeFinal(key, deps.now())
+      return
+    }
+    const receipt: Receipt = { taskId: record.taskId, callJson: record.callJson }
+    const call = callOfRow(active, record, task)
+    switch (call.name) {
+      case 'browser_step':
+        await finish(active, key, receipt, call, await recover(active, key, call, 'app_restarted'))
+        return
+      case 'start_purchase_task':
+        await finish(active, key, receipt, call, (id) => buildResultFrame(call, { kind: 'cancelled' }, id))
+        return
+      default:
+        await finish(active, key, receipt, call, await askControl(active, key, call, true))
+    }
+  }
+
+  const reconcileChat = async (active: UserLedger, chatId: string): Promise<void> => {
+    for (const record of await active.open(chatId)) void serial(record.key, () => reconcile(active, record.key))
+  }
+
+  const settleRow = (link: AgentLink, toolUseId: string, submissionId: string, settlement: Settlement): void => {
+    withLedger((active) => {
+      const key = active.key(link.chatId, toolUseId)
+      void serial(key, async () => {
+        if (await active.settle(key, submissionId, settlement, deps.now())) notify()
+      })
+    })
+  }
+
+  const onAck = (link: AgentLink, raw: Frame): void => {
+    if (phase !== 'running') return
+    const parsed = parseContract('ToolResultAck', raw)
+    if (!parsed.ok) {
+      deps.log('agent_client.ack_invalid', { chat_id: link.chatId })
+      return
+    }
+    settleRow(link, parsed.value.tool_use_id, parsed.value.turn_id, parsed.value.disposition)
+  }
+
+  const onError = (link: AgentLink, raw: Frame): void => {
+    if (phase !== 'running') return
+    const parsed = parseContract('BuyingErrorFrame', raw)
+    if (!parsed.ok) {
+      deps.log('agent_client.error_invalid', { chat_id: link.chatId })
+      return
+    }
+    const error = parsed.value
+    const toolUseId = sentTool(link, error.turn_id)
+    const settlement = ERROR_SETTLEMENT[error.code]
+    deps.log('agent_client.error', { chat_id: link.chatId, code: error.code, tool_use_id: toolUseId ?? null })
+    if (error.turn_id !== undefined && toolUseId !== undefined && settlement !== undefined) settleRow(link, toolUseId, error.turn_id, settlement)
+  }
+
   const handleDelivery = async (active: UserLedger, key: CallKey, delivery: DeviceDelivery, call: StepCall): Promise<void> => {
     const receipt: Receipt = { taskId: delivery.agent.task_id, callJson: canonicalJson({ name: delivery.block.name, input: delivery.block.input }) }
     const record = await active.find(key)
@@ -283,6 +460,9 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     }
     links.set(link.chatId, { link, ready: true, sent })
     setTask(link.chatId, complete.value.task)
+    withLedger((active) => {
+      void reconcileChat(active, link.chatId).catch(halt)
+    })
   }
 
   const onTaskState = (link: AgentLink, raw: Frame): void => {
@@ -305,15 +485,18 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         if (frame['agent'] === undefined) return 'pass'
         if (phase === 'running') onDelivery(link, frame)
         return 'consumed'
+      case 'tool_result_ack':
+        onAck(link, frame)
+        return 'consumed'
       case 'task_state':
         onTaskState(link, frame)
         return 'consumed'
       case 'turn_end':
         return sentTool(link, frame['turn_id']) === undefined ? 'pass' : 'consumed'
       case 'error':
-        return typeof frame['request_id'] === 'string' || (typeof frame['code'] === 'string' && BUYING_ONLY.has(frame['code'])) || sentTool(link, frame['turn_id']) !== undefined
-          ? 'consumed'
-          : 'pass'
+        if (typeof frame['request_id'] !== 'string' && !(typeof frame['code'] === 'string' && BUYING_ONLY.has(frame['code'])) && sentTool(link, frame['turn_id']) === undefined) return 'pass'
+        onError(link, frame)
+        return 'consumed'
       default:
         return 'pass'
     }
@@ -342,8 +525,15 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         listeners.delete(listener)
       }
     },
-    attachUi(_port: AgentUiPort) {
-      return noop
+    attachUi(port) {
+      ui = port
+      for (const waiter of [...uiWaiters]) {
+        uiWaiters.delete(waiter)
+        waiter(port)
+      }
+      return () => {
+        if (ui === port) ui = null
+      }
     },
     async stop() {
       phase = 'stopped'
