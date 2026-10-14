@@ -165,6 +165,13 @@ export class DirectChatSession implements ChatTransportSession {
     void this.connect()
   }
 
+  refreshAgent(): void {
+    const conn = this.conn
+    if (this.closed || this.turn || !conn || conn.hello !== null || conn.phase !== 'ready') return
+    if (!this.deps.agent?.()) return
+    this.replaceConnection(conn, 'agent_hello')
+  }
+
   send(request: ChatTransportSendRequest, onEvent: (event: ChatStreamEvent) => void): Promise<void> {
     if (this.closed) return Promise.reject(new ChatTurnError('closed', 'ChatSession is closed'))
     if (this.turn) return Promise.reject(new Error('ChatSession: send called while a turn is in flight'))

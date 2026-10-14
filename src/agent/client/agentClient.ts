@@ -32,6 +32,7 @@ export interface AgentDeps {
   readonly newId: () => string
   readonly now: () => number
   readonly openChat: (chatId: string) => void
+  readonly refresh: () => void
   readonly log: (event: string, fields: Record<string, unknown>) => void
 }
 

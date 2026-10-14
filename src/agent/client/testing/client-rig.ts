@@ -138,6 +138,7 @@ export interface RigProcess {
   readonly sql: NodeSqlPort
   readonly events: RigEvent[]
   readonly opened: string[]
+  readonly refreshes: number[]
   connect(): Promise<RigLink | null>
   link(connectionId: string, chatId?: string): RigLink
   receive(link: AgentLink, frame: Record<string, unknown>): AgentClaim
@@ -301,6 +302,7 @@ export function createRig(): Rig {
       ports.push(port)
       const events: RigEvent[] = []
       const opened: string[] = []
+      const refreshes: number[] = []
       const base = native.forProcess(id)
       const client = createAgentClient({
         userId: options.userId ?? RIG_USER,
@@ -312,6 +314,9 @@ export function createRig(): Rig {
         openChat: (chatId) => {
           opened.push(chatId)
         },
+        refresh: () => {
+          refreshes.push(clock)
+        },
         log: (event, fields) => {
           events.push({ event, fields })
         },
@@ -322,6 +327,7 @@ export function createRig(): Rig {
         sql: port,
         events,
         opened,
+        refreshes,
         connect: () => connect(process),
         link: (connectionId, chatId = RIG_CHAT) => makeLink(id, connectionId, chatId, false),
         receive: (link, frame) => client.receive(link, frame),

@@ -153,6 +153,61 @@ describe('the agent hello (N21-D28)', () => {
   })
 })
 
+describe('the hello upgrade (AO14)', () => {
+  it('refreshAgent replaces a ready connection that went out with no hello, and the new resume carries the hello', async () => {
+    let current: SessionAgent | null = null
+    const { session } = makeSession({ agent: () => current })
+    session.preconnect(4)
+    await settle()
+    const first = latest()
+    readyAdvertised(first)
+    agentComplete(first, 4, null)
+    current = fakeAgent().agent
+    session.refreshAgent()
+    await settle()
+    const second = latest()
+    expect(second).not.toBe(first)
+    expect(first.closedWith).toEqual({ code: 1000, reason: 'agent_hello' })
+    readyAdvertised(second, 'conn-2')
+    expect(second.frames()).toEqual([{ type: 'resume', last_seq: 4, agent: HELLO }])
+  })
+
+  it('refreshAgent keeps a connection that already sent the hello, a connection with no agent, and an open turn', async () => {
+    const fake = fakeAgent()
+    const withHello = makeSession({ agent: () => fake.agent })
+    withHello.session.preconnect(4)
+    await settle()
+    const helloSocket = latest()
+    readyAdvertised(helloSocket)
+    agentComplete(helloSocket, 4, null)
+    withHello.session.refreshAgent()
+    await settle()
+    expect(latest()).toBe(helloSocket)
+
+    const noAgent = makeSession({ agent: () => null })
+    noAgent.session.preconnect(4)
+    await settle()
+    const plainSocket = latest()
+    plainSocket.ready()
+    complete(plainSocket, 4, null)
+    noAgent.session.refreshAgent()
+    await settle()
+    expect(latest()).toBe(plainSocket)
+
+    let current: SessionAgent | null = null
+    const busy = makeSession({ agent: () => current })
+    startTurn(busy.session)
+    await settle()
+    const turnSocket = latest()
+    turnSocket.ready()
+    complete(turnSocket, 4, null)
+    current = fake.agent
+    busy.session.refreshAgent()
+    await settle()
+    expect(latest()).toBe(turnSocket)
+  })
+})
+
 describe('the agent link and receive-first routing (N21-D28)', () => {
   it('no link exists during resuming, so a replayed tool_use with agent never reaches receive', async () => {
     const fake = fakeAgent()

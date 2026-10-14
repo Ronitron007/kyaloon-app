@@ -5,6 +5,7 @@ import * as SecureStore from 'expo-secure-store'
 import { AgentBrowserModule, AgentBrowserView } from '../../../modules/agent-browser'
 import { useChatContext } from '../../components/chat/ChatProvider'
 import { appLifecycle } from '../../lib/app-lifecycle'
+import { refreshAgentSessions } from '../../lib/chat-api'
 import { createAgentBrowser } from '../browser/agentBrowser'
 import { loadDataStoreId } from '../browser/dataStore'
 import { createAgentClient, type AgentClient } from './index'
@@ -24,6 +25,7 @@ export function createProductionAgent(userId: string, openChat: (chatId: string)
     newId: () => Crypto.randomUUID(),
     now: Date.now,
     openChat,
+    refresh: () => refreshAgentSessions(userId),
     log: (event, fields) => console.info(event, fields),
   })
 }

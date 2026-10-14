@@ -106,6 +106,18 @@ export default function AgentLab() {
       write('refused: a production agent exists. Sign out, or run a build without EXPO_PUBLIC_CHAT_API_URL.')
       return
     }
+    const session = new DirectChatSession({
+      origin: LAB_ORIGIN,
+      chatId: LAB_CHAT_ID,
+      userId: LAB_USER_ID,
+      auth: labAuth(Date.now),
+      createWebSocket: tappedSocket(write),
+      makeTurnId: () => Crypto.randomUUID(),
+      fetchResumeSeq: async () => 0,
+      lifecycle: appLifecycle,
+      log: (event, fields) => write(`${event} ${JSON.stringify(fields)}`),
+      agent: () => client,
+    })
     const client = createAgentClient({
       userId: LAB_USER_ID,
       sql: labSql,
@@ -114,6 +126,7 @@ export default function AgentLab() {
       newId: () => Crypto.randomUUID(),
       now: Date.now,
       openChat: (chatId) => write(`openChat ${chatId}`),
+      refresh: () => session.refreshAgent(),
       log: (event, fields) => write(`${event} ${JSON.stringify(fields)}`),
     })
     clientRef.current = client
@@ -142,18 +155,6 @@ export default function AgentLab() {
       }
     })
 
-    const session = new DirectChatSession({
-      origin: LAB_ORIGIN,
-      chatId: LAB_CHAT_ID,
-      userId: LAB_USER_ID,
-      auth: labAuth(Date.now),
-      createWebSocket: tappedSocket(write),
-      makeTurnId: () => Crypto.randomUUID(),
-      fetchResumeSeq: async () => 0,
-      lifecycle: appLifecycle,
-      log: (event, fields) => write(`${event} ${JSON.stringify(fields)}`),
-      agent: () => client,
-    })
     session.preconnect()
     const poll = setInterval(refreshRows, LEDGER_POLL_MS)
     refreshRows()

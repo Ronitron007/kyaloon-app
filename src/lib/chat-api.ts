@@ -205,6 +205,12 @@ export const chatApi = {
   },
 }
 
+export function refreshAgentSessions(userId: string): void {
+  for (const [key, session] of sessions) {
+    if (key.startsWith(sessionKey(userId, '')) && session instanceof DirectChatSession) session.refreshAgent()
+  }
+}
+
 export const setChatAgentFactory = (factory: AgentFactory<AgentClient> | null): void => agents.setFactory(factory)
 
 export function bindChatAgent(userId: string | null, leaving: boolean): AgentClient | null {
