@@ -1422,7 +1422,14 @@ Each row is a default that the implementation applies. The owner can change it.
 
 ## Implementation reconciliation
 
-Empty until implementation starts.
+Owner K (commits `82f9470`, `093c7c3`, `c8dfa58`), accepted by the parent:
+
+1. The Worker sends `tool_use_start` only for display-effect tools (`W:src/llm/model-step.ts:239`). Device tools are not in that list (`W:src/llm/tool_specs.ts:581-588`). So the device filter of N21-D29 applies to `tool_use` only. The rows of this document and of the context document that say device tools get `tool_use_start` are wrong. Owner S filters `tool_use` and adds no `tool_use_start` filter.
+2. `nodeSqlPort` runs every statement with `prepare().run()`, not `exec`, because `exec` returns no `changes` and `runAsync` of expo-sqlite prepares one statement. The ledger sends one statement per call.
+3. `failNext` of the fake native resolves the error envelope `{"ok":false,"error":code}`, as Swift does (`modules/agent-browser/ios/AgentBrowserModule.swift:59-63`). A rejection would give the code `other`.
+4. The fake native picks a default reply only from goldens with no withheld page and every result `ok`. `answerWith(name)` pins one golden. Several golden requests are identical, so a match by request cannot pick one reply.
+5. The fake Worker runs `validateToolResultForCall` but not `parseContract('BuyingToolResultFrame')` before admission, as `W:src/direct/results.ts:118` does.
+6. The fake Worker keeps two real limits: 60 frames in 60 s per socket and 3 open sockets. The world of C6 moves the clock forward and closes old sockets.
 
 ## Next implementation step
 
