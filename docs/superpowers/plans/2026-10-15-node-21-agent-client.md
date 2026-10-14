@@ -2,7 +2,7 @@
 
 **Goal:** The phone turns one device tool call into exactly one acknowledged `tool_result`. The rule holds across socket drops, token renewals, redispatches, background, take-over and app kills.
 
-**Spec:** `docs/superpowers/specs/2026-10-15-node-21-agent-client-design.md`. The ids N21-D1 to N21-D51 refer to it. Grounding: `docs/superpowers/specs/2026-10-15-node-21-agent-client-context.md`.
+**Spec:** `docs/superpowers/specs/2026-10-15-node-21-agent-client-design.md`. The ids N21-D1 to N21-D52 refer to it. Grounding: `docs/superpowers/specs/2026-10-15-node-21-agent-client-context.md`.
 
 **Base:** `origin/main` at `fdb9f79`. **Branch:** `abhay/node-21-agent-client`. **Worktree:** `/Users/abhaygodara/Documents/Projects/kyaloon-app/.worktrees/abhay/node-21-agent-client`.
 
@@ -63,7 +63,8 @@ pnpm contracts:check
 | S | parallel, after K | `.worktrees/abhay/node-21-session`, branch `abhay/node-21-session` | S1 to S3 |
 | W | parallel, after K | kyaloonAI `.worktrees/abhay/node-21-worker-rebind`, branch `abhay/node-21-worker-rebind` from `abhay/node-14-browser-tools` | W1 |
 | H | parallel, after K | `.worktrees/abhay/node-21-lab`, branch `abhay/node-21-lab` | H1, H2 |
-| C | alone, after L, R, S and H merge | the node 21 worktree | C1 to C7 |
+| C | alone, after L, R, S and H merge | the node 21 worktree | C1 to C5 |
+| J | alone, after C | `.worktrees/abhay/node-21-judge`, branch `abhay/node-21-judge` | C6, C7 |
 | P | alone, after C | the node 21 worktree | P1 to P3 |
 
 The app worktrees above are under `/Users/abhaygodara/Documents/Projects/kyaloon-app/`. The parent cuts each branch from `abhay/node-21-agent-client` after K merges:
@@ -92,7 +93,8 @@ pnpm --dir /Users/abhaygodara/Documents/Projects/kyaloonAI/.worktrees/abhay/node
 | S | `src/lib/chat/stream/direct-frames.ts`, `direct-frames.test.ts`, `worker-frames.ts`, `worker-frames.test.ts`, `DirectChatSession.ts`, `DirectChatSession.agent.test.ts`, `src/lib/chat/agent-binding.ts`, `src/lib/chat/agent-binding.test.ts`, `src/lib/chat-api.ts` |
 | W | kyaloonAI `src/direct/agent.ts`, `src/durable-objects/chat-direct.ts`, `tests/direct/agent.test.ts`, `tests/buying/start.test.ts` |
 | H | `src/agent/client/testing/lab-worker.ts`, `src/agent/client/testing/lab-worker.test.ts`, `scripts/agent-lab/worker.mjs`, the `scripts` block of `package.json`, `src/agent/client/expo-sql.ts`, `src/agent/lab/AgentLab.tsx`, `src/agent/lab/lab-auth.ts`, `src/agent/lab/lab-auth.test.ts`, `app/(dev)/agent-lab.tsx` |
-| C | `src/agent/client/agentClient.ts`, `src/agent/client/index.ts`, `src/agent/client/testing/world.ts`, `src/agent/client/agentClient.*.test.ts`, `src/agent/client/boundary.test.ts` |
+| C | `src/agent/client/agentClient.ts`, `src/agent/client/index.ts`, `src/agent/client/agentClient.{delivery,reconcile,ack,start,control,session,socket}.test.ts`, `src/agent/client/boundary.test.ts` |
+| J | `src/agent/client/testing/world.ts`, `src/agent/client/agentClient.property.test.ts`, `src/agent/client/agentClient.kill.test.ts`, `src/agent/client/agentClient.notion.test.ts` |
 | P | `src/agent/client/production.ts`, `app/_layout.tsx`, `src/components/chat/ChatProvider.tsx`, `src/agent/lab/AgentLab.tsx`, `.env.example`, `CLAUDE.md` |
 
 **Merge order and the parent gate.**

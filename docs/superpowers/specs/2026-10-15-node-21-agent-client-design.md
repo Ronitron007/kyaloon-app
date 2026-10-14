@@ -90,6 +90,7 @@ The section "Owner decisions" lists the decisions that the owner can change. Eac
 | N21-D49 | `stop_at_payment` with `confirmation_seen` falls back to `user_says_ordered` when the page proof fails, then to `cancelled`. | This document |
 | N21-D50 | The Worker fix is one function, `rebindOnResume`, called before `handleDirectResume` reads the task snapshot. | Synthesis, C1 and C3 |
 | N21-D51 | A delivery for a settled row does nothing but write a log line. It never stores, never sends, and never halts the client. | Parent review |
+| N21-D52 | `hello()` resolves within `HELLO_TIMEOUT_MS` (2000 ms). When the ledger is not open by then, it returns null. | Reconciliation item 9 |
 
 ## Problem
 
@@ -1430,6 +1431,15 @@ Owner K (commits `82f9470`, `093c7c3`, `c8dfa58`), accepted by the parent:
 4. The fake native picks a default reply only from goldens with no withheld page and every result `ok`. `answerWith(name)` pins one golden. Several golden requests are identical, so a match by request cannot pick one reply.
 5. The fake Worker runs `validateToolResultForCall` but not `parseContract('BuyingToolResultFrame')` before admission, as `W:src/direct/results.ts:118` does.
 6. The fake Worker keeps two real limits: 60 frames in 60 s per socket and 3 open sockets. The world of C6 moves the clock forward and closes old sockets.
+
+Owners L, R, S, H and W, accepted by the parent:
+
+7. Owner L: `CallKey` uses a real `Symbol` brand, so `key()` builds a key with no cast. A row that does not parse throws `LedgerCorrupt`. `chatsToOpen` reads `received_at > now - RECENT_CHAT_MS`. The executor ID is stored through `normalizeUuid`. `forget()` does not clear the owed map, because the client is stopped by then.
+8. Owner R and the parent: a `request_handoff` answer `resolved` with no observed page sends `resolved` with the unavailable page (`e4a3cb8`). The contract needs some page for `resolved` (C:3268). Before this fix the ladder fell to `cancelled`, and the model read a cancel that the user did not make.
+9. Owner S: `helloOf` turns a rejected `hello()` into null, so the chat sends the v1 resume. A `hello()` that never settles still blocks the connect. So the client bounds `hello()` with `HELLO_TIMEOUT_MS = 2000`: when the ledger is not open in time, `hello()` returns null and the chat stays plain until its next connect (N21-D52).
+10. Owner H: `step-drop-ack` drops the result frame before the fake Worker reads it, so the call stays open and the next resume redispatches it. The release bundle check must use `LC_ALL=C grep -rla`, because a plain `grep -rl` finds nothing in the Hermes `.hbc` file under a UTF-8 locale.
+11. Owner W: the per-call rebind in `redispatchPending` stays. Three tests in `W:tests/direct/agent.test.ts` use fake hooks with no task row, and it also covers an open call of an older task. `W:tests/buying/start.test.ts:313-317` now sends the stale Start result from the older socket, because the newer socket of the same executor holds the binding after its resume. The flaky alarm test polls for the alarm (`e6cd299`): the constructor is correct, the alarm fires at once for the pending run, and `getAlarm()` reads null until the claim sets the lease alarm.
+12. Plan change: owner C builds C1 to C5. A separate owner J builds C6 and C7 (the world, the properties, the kill test and the Notion tests) from this document, so the judge of the client is not its author.
 
 ## Next implementation step
 
