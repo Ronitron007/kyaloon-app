@@ -1,3 +1,4 @@
+import type { AgentHello } from '../../../agent/agent-contracts'
 import type { ChatMessage } from '../../chat-types'
 import type { ChatStreamEvent } from './events'
 
@@ -17,4 +18,19 @@ export interface ChatTransportSession {
   readonly isClosed: boolean
   readonly inFlight: boolean
   readonly confirmedSeq: number
+}
+
+export type AgentClaim = 'consumed' | 'pass'
+
+export interface AgentLink {
+  readonly chatId: string
+  readonly connectionId: string
+  readonly live: boolean
+  send(text: string): boolean
+}
+
+export interface SessionAgent {
+  hello(): Promise<AgentHello | null>
+  holds(chatId: string): boolean
+  receive(link: AgentLink, frame: Readonly<Record<string, unknown>>): AgentClaim
 }
