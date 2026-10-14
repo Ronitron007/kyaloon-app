@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest'
+import { createAgentBinding, type AgentFactory, type BoundAgent } from './agent-binding'
+
+interface FakeAgent extends BoundAgent {
+  readonly stops: Array<{ readonly forget: boolean }>
+  readonly held: Set<string>
+  readonly openChat: (chatId: string) => void
+}
+
+function fakeFactory() {
+  const made: FakeAgent[] = []
+  const factory: AgentFactory<FakeAgent> = (userId, openChat) => {
+    const stops: Array<{ readonly forget: boolean }> = []
+    const held = new Set<string>()
+    const agent: FakeAgent = {
+      userId,
+      stops,
+      held,
+      openChat,
+      hello: async () => null,
+      holds: chatId => held.has(chatId),
+      receive: () => 'pass',
+      stop: async options => { stops.push(options) },
+    }
+    made.push(agent)
+    return agent
+  }
+  return { factory, made }
+}
+
+const ignoreOpen = (): void => {}
+
+function boundWith() {
+  const binding = createAgentBinding<FakeAgent>()
+  const fake = fakeFactory()
+  binding.setFactory(fake.factory)
+  return { binding, ...fake }
+}
+
+describe('createAgentBinding (N21-D32)', () => {
+  it('bind creates one agent per user and returns the same one on a repeat', () => {
+    const { binding, made } = boundWith()
+    const first = binding.bind('user-1', false, ignoreOpen)
+    const again = binding.bind('user-1', false, ignoreOpen)
+    expect(first?.userId).toBe('user-1')
+    expect(again).toBe(first)
+    expect(made).toHaveLength(1)
+    expect(first?.stops).toEqual([])
+  })
+
+  it('bind for another user stops the old agent with forget equal to leaving', () => {
+    const { binding } = boundWith()
+    const first = binding.bind('user-1', false, ignoreOpen)
+    const second = binding.bind('user-2', true, ignoreOpen)
+    expect(first?.stops).toEqual([{ forget: true }])
+    expect(second?.userId).toBe('user-2')
+    const third = binding.bind('user-3', false, ignoreOpen)
+    expect(second?.stops).toEqual([{ forget: false }])
+    expect(third?.userId).toBe('user-3')
+  })
+
+  it('bind with leaving for the same user stops the agent and makes a new one', () => {
+    const { binding, made } = boundWith()
+    const first = binding.bind('user-1', false, ignoreOpen)
+    const next = binding.bind('user-1', true, ignoreOpen)
+    expect(first?.stops).toEqual([{ forget: true }])
+    expect(next).not.toBe(first)
+    expect(made).toHaveLength(2)
+  })
+
+  it('bind with a null user stops the agent and returns null', () => {
+    const { binding } = boundWith()
+    const first = binding.bind('user-1', false, ignoreOpen)
+    expect(binding.bind(null, true, ignoreOpen)).toBeNull()
+    expect(first?.stops).toEqual([{ forget: true }])
+    expect(binding.current('user-1')).toBeNull()
+  })
+
+  it('bind with no factory returns null', () => {
+    const binding = createAgentBinding<FakeAgent>()
+    expect(binding.bind('user-1', false, ignoreOpen)).toBeNull()
+    expect(binding.current('user-1')).toBeNull()
+    const fake = fakeFactory()
+    binding.setFactory(fake.factory)
+    binding.setFactory(null)
+    expect(binding.bind('user-1', false, ignoreOpen)).toBeNull()
+    expect(fake.made).toEqual([])
+  })
+
+  it('current returns null for another user', () => {
+    const { binding } = boundWith()
+    const agent = binding.bind('user-1', false, ignoreOpen)
+    expect(binding.current('user-1')).toBe(agent)
+    expect(binding.current('user-2')).toBeNull()
+  })
+
+  it('holds delegates to the agent of that user only', () => {
+    const { binding } = boundWith()
+    const agent = binding.bind('user-1', false, ignoreOpen)
+    agent?.held.add('chat-1')
+    expect(binding.holds('user-1', 'chat-1')).toBe(true)
+    expect(binding.holds('user-1', 'chat-2')).toBe(false)
+    expect(binding.holds('user-2', 'chat-1')).toBe(false)
+  })
+
+  it('openChat passes the user of the agent', () => {
+    const { binding } = boundWith()
+    const opened: Array<[string, string]> = []
+    const agent = binding.bind('user-1', false, (chatId, userId) => { opened.push([chatId, userId]) })
+    agent?.openChat('chat-9')
+    expect(opened).toEqual([['chat-9', 'user-1']])
+  })
+})
