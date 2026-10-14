@@ -2,6 +2,7 @@ import {
   BuyingErrorCode,
   ChatErrorCode,
   FINAL_TASK_STATUSES,
+  HEARTBEAT_INTERVAL_MS,
   OBSERVATION_MAX_UNITS,
   canonicalJson,
   decideDeliveryHandling,
@@ -58,6 +59,11 @@ interface CallBase {
   readonly executorId: string
 }
 
+interface OpenAsk {
+  readonly controller: AbortController
+  readonly taskId: string
+}
+
 interface PendingStart {
   readonly key: CallKey
   readonly requestId: string
@@ -78,6 +84,10 @@ interface LinkState {
 }
 
 class ClientStopped extends Error {}
+
+const ABORTED: unique symbol = Symbol('aborted')
+
+type Built = FrameBuilder | typeof ABORTED
 
 const START_CALL_JSON = canonicalJson({ name: 'start_purchase_task', input: {} })
 
@@ -108,6 +118,16 @@ function nameOf(error: unknown): string {
 }
 
 function noop(): void {}
+
+function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise<T | null>((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms)
+    void promise.then((value) => {
+      clearTimeout(timer)
+      resolve(value)
+    })
+  })
+}
 
 function isFinal(status: TaskStatus): boolean {
   return FINAL_TASK_STATUSES.includes(status)
@@ -161,12 +181,14 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   let phase: 'running' | 'halted' | 'stopped' = 'running'
   let ledger: UserLedger | null = null
   let ui: AgentUiPort | null = null
+  let heartbeat: ReturnType<typeof setInterval> | null = null
   let nativeTail: Promise<unknown> = Promise.resolve()
   const links = new Map<string, LinkState>()
   const tasks = new Map<string, TaskState>()
   const steps = new Map<string, StepView>()
+  const recovering = new Set<string>()
   const queues = new Map<string, Promise<unknown>>()
-  const asks = new Map<string, AbortController>()
+  const asks = new Map<string, OpenAsk>()
   const starts = new Map<string, PendingStart>()
   const uiWaiters = new Set<(port: AgentUiPort) => void>()
   const listeners = new Set<() => void>()
@@ -174,6 +196,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const opened: Promise<UserLedger | null> = openUserLedger(deps.sql, deps.userId, deps.newId, deps.now()).then(
     (value) => {
       ledger = value
+      for (const chatId of value.chatsToOpen) recovering.add(chatId)
       return value
     },
     (error: unknown) => {
@@ -186,11 +209,55 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     for (const listener of [...listeners]) listener()
   }
 
+  const liveTaskOfMine = (chatId: string): boolean => {
+    const task = tasks.get(chatId)
+    return ledger !== null && task !== undefined && !isFinal(task.status) && task.executor !== null && normalizeUuid(task.executor.executor_id) === ledger.executorId
+  }
+
+  const sendHeartbeat = (chatId: string): void => {
+    const task = tasks.get(chatId)
+    const state = links.get(chatId)
+    if (phase !== 'running' || task === undefined || state === undefined || !state.ready || !state.link.live || !liveTaskOfMine(chatId)) return
+    state.link.send(JSON.stringify({ type: 'heartbeat', task_id: task.task_id }))
+  }
+
+  const stopHeartbeat = (): void => {
+    if (heartbeat !== null) clearInterval(heartbeat)
+    heartbeat = null
+  }
+
+  const restartHeartbeat = (): void => {
+    if (phase !== 'running' || !deps.lifecycle.isForeground() || ![...tasks.keys()].some(liveTaskOfMine)) {
+      stopHeartbeat()
+      return
+    }
+    if (heartbeat !== null) return
+    heartbeat = setInterval(() => {
+      for (const chatId of [...tasks.keys()]) sendHeartbeat(chatId)
+    }, HEARTBEAT_INTERVAL_MS)
+  }
+
+  const shutdown = (): void => {
+    stopHeartbeat()
+    for (const ask of asks.values()) ask.controller.abort()
+    for (const pending of [...starts.values()]) pending.settle({ kind: 'unavailable', reason: 'stopped' })
+  }
+
   const halt = (error: unknown): void => {
     if (phase !== 'running') return
     phase = 'halted'
+    shutdown()
     deps.log('agent_client.halted', { error: nameOf(error) })
   }
+
+  const unsubscribe = deps.lifecycle.subscribe(() => restartHeartbeat())
+
+  void opened
+    .then((value) => {
+      if (value === null || phase !== 'running') return
+      for (const chatId of value.chatsToOpen) deps.openChat(chatId)
+    })
+    .catch(halt)
 
   const withLedger = (work: (value: UserLedger) => void): void => {
     void opened
@@ -216,14 +283,17 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     return next
   }
 
-  const native = <T>(work: () => Promise<T>): Promise<T> => {
-    const result = nativeTail.then(() => {
-      if (phase !== 'running') throw new ClientStopped()
-      return work()
-    })
+  const mutex = <T>(work: () => Promise<T>): Promise<T> => {
+    const result = nativeTail.then(work)
     nativeTail = result.then(noop, noop)
     return result
   }
+
+  const native = <T>(work: () => Promise<T>): Promise<T> =>
+    mutex(() => {
+      if (phase !== 'running') throw new ClientStopped()
+      return work()
+    })
 
   const send = (key: CallKey, frame: StoredFrame): void => {
     if (phase !== 'running') return
@@ -246,6 +316,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const startsOf = (key: CallKey): PendingStart[] => [...starts.values()].filter((pending) => keyId(pending.key) === keyId(key))
 
   const endTask = (taskId: string): void => {
+    for (const ask of asks.values()) if (ask.taskId === taskId) ask.controller.abort()
     for (const pending of [...starts.values()]) if (pending.task.task_id === taskId) pending.settle({ kind: 'cancelled' })
   }
 
@@ -256,10 +327,11 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     else tasks.set(chatId, task)
     if (task !== null && isFinal(task.status)) endTask(task.task_id)
     notify()
+    restartHeartbeat()
   }
 
-  const finish = async (active: UserLedger, key: CallKey, receipt: Receipt, call: HeldCall, build: FrameBuilder): Promise<boolean> => {
-    if (phase !== 'running') return false
+  const finish = async (active: UserLedger, key: CallKey, receipt: Receipt, call: HeldCall, build: Built): Promise<boolean> => {
+    if (build === ABORTED || phase !== 'running') return false
     const submissionId = deps.newId()
     const frame: StoredFrame = { submissionId, text: build(submissionId) }
     await active.storeFrame(key, receipt, frame, deps.now())
@@ -309,13 +381,9 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const unknownStep = (call: StepCall, reason: UnknownReason, page: PageSnapshot | null): FrameBuilder => (id) => buildResultFrame(call, { kind: 'unknown', reason, page }, id)
 
-  const perform = async (active: UserLedger, key: CallKey, call: StepCall): Promise<FrameBuilder> => {
-    const outcome = await runStep(active, key.chatId, call)
-    return (id) => buildResultFrame(call, outcome, id)
-  }
+  const cancelled = (call: ControlCall | StartCall): FrameBuilder => (id) => buildResultFrame(call, { kind: 'cancelled' }, id)
 
-  const recover = async (active: UserLedger, key: CallKey, call: StepCall, reason: UnknownReason): Promise<FrameBuilder> =>
-    unknownStep(call, reason, await observePage(active, key.chatId, call.taskId))
+  const unknownFor = (call: DeviceCall): FrameBuilder => (call.name === 'browser_step' ? unknownStep(call, 'recovery_without_receipt', null) : cancelled(call))
 
   const nextUi = (signal: AbortSignal): Promise<AgentUiPort> =>
     new Promise<AgentUiPort>((resolve, reject) => {
@@ -331,21 +399,33 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       signal.addEventListener('abort', onAbort, { once: true })
     })
 
-  const askControl = async (active: UserLedger, key: CallKey, call: ControlCall, recovered: boolean): Promise<FrameBuilder> => {
+  const askControl = async (active: UserLedger, key: CallKey, call: ControlCall, recovered: boolean): Promise<Built> => {
     if (phase !== 'running') throw new ClientStopped()
     const id = keyId(key)
     const controller = new AbortController()
-    asks.set(id, controller)
+    asks.set(id, { controller, taskId: call.taskId })
     let answered: Answered
     try {
       answered = await askPort(ui ?? (await nextUi(controller.signal)), key.chatId, call, recovered, controller.signal)
     } catch {
-      return (submissionId) => buildResultFrame(call, { kind: 'cancelled' }, submissionId)
+      return controller.signal.aborted ? ABORTED : cancelled(call)
     } finally {
-      if (asks.get(id) === controller) asks.delete(id)
+      if (asks.get(id)?.controller === controller) asks.delete(id)
     }
+    if (controller.signal.aborted) return ABORTED
     const page = answered.needsPage ? await observePage(active, key.chatId, call.taskId) : null
     return answered.build(page)
+  }
+
+  const perform = async (active: UserLedger, key: CallKey, call: DeviceCall): Promise<Built> => {
+    if (call.name !== 'browser_step') return askControl(active, key, call, false)
+    const outcome = await runStep(active, key.chatId, call)
+    return (id) => buildResultFrame(call, outcome, id)
+  }
+
+  const recover = async (active: UserLedger, key: CallKey, call: DeviceCall, reason: UnknownReason): Promise<Built> => {
+    if (call.name !== 'browser_step') return askControl(active, key, call, true)
+    return unknownStep(call, reason, await observePage(active, key.chatId, call.taskId))
   }
 
   const callOfRow = (active: UserLedger, record: CallRecord, task: TaskState): HeldCall => {
@@ -394,8 +474,6 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     contracts: task.contracts,
     grant,
   })
-
-  const cancelled = (call: StartCall): FrameBuilder => (id) => buildResultFrame(call, { kind: 'cancelled' }, id)
 
   const recoverStart = async (active: UserLedger, key: CallKey, task: TaskState): Promise<void> => {
     const record = await active.find(key)
@@ -520,7 +598,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     if (error.turn_id !== undefined && toolUseId !== undefined && settlement !== undefined) settleRow(link, toolUseId, error.turn_id, settlement)
   }
 
-  const handleDelivery = async (active: UserLedger, key: CallKey, delivery: DeviceDelivery, call: StepCall): Promise<void> => {
+  const handleDelivery = async (active: UserLedger, key: CallKey, delivery: DeviceDelivery, call: DeviceCall): Promise<void> => {
     const receipt: Receipt = { taskId: delivery.agent.task_id, callJson: canonicalJson({ name: delivery.block.name, input: delivery.block.input }) }
     const record = await active.find(key)
     if (record !== null && record.settled !== null) {
@@ -539,7 +617,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       case 'conflict':
         await active.recordConflict(key, receipt.callJson)
         if (record?.frame) send(key, record.frame)
-        else await finish(active, key, receipt, call, unknownStep(call, 'recovery_without_receipt', null))
+        else await finish(active, key, receipt, call, unknownFor(call))
         return
       case 'execute':
         if ((await active.claim(key, receipt, deps.now())) !== 'claimed') throw new Error('agent client claim found a row on the execute path')
@@ -572,16 +650,11 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         deps.log('agent_client.delivery_dropped', fields)
         return
       }
-      if (delivery.block.name !== 'browser_step') {
-        deps.log('agent_client.delivery_unhandled', fields)
-        return
-      }
-      const input = parseContract('BrowserStep', delivery.block.input)
-      if (!input.ok) {
+      const call = deviceCall(delivery.block.name, delivery.block.input, { toolUseId: delivery.block.id, taskId: delivery.agent.task_id, executorId: active.executorId })
+      if (call === null) {
         deps.log('agent_client.delivery_invalid', fields)
         return
       }
-      const call: StepCall = { name: 'browser_step', toolUseId: delivery.block.id, taskId: delivery.agent.task_id, executorId: active.executorId, input: input.value }
       const key = active.key(link.chatId, delivery.block.id)
       void serial(key, () => handleDelivery(active, key, delivery, call))
     })
@@ -591,7 +664,9 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     if (phase !== 'running') return
     const complete = parseContract('AgentResumeComplete', raw)
     const prior = links.get(link.chatId)
-    const sent = prior !== undefined && prior.link.connectionId === link.connectionId ? prior.sent : new Map<string, string>()
+    const same = prior !== undefined && prior.link.connectionId === link.connectionId
+    const sent = same ? prior.sent : new Map<string, string>()
+    recovering.delete(link.chatId)
     if (!complete.ok || complete.value.agent.status !== 'ready') {
       links.set(link.chatId, { link, ready: false, sent })
       return
@@ -602,6 +677,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       void reconcileChat(active, link.chatId).catch(halt)
     })
     for (const pending of [...starts.values()]) if (pending.key.chatId === link.chatId) link.send(pending.text)
+    if (!same && deps.lifecycle.isForeground()) sendHeartbeat(link.chatId)
   }
 
   const onTaskState = (link: AgentLink, raw: Frame): void => {
@@ -633,6 +709,9 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       case 'task_start_granted':
         onGrant(link, frame)
         return 'consumed'
+      case 'cancel_step':
+        deps.log('agent_client.cancel_step', { chat_id: link.chatId, tool_use_id: frame['tool_use_id'] })
+        return 'consumed'
       case 'turn_end':
         return sentTool(link, frame['turn_id']) === undefined ? 'pass' : 'consumed'
       case 'error':
@@ -648,11 +727,11 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     userId: deps.userId,
     receive,
     async hello() {
-      const value = await opened
+      const value = await within(opened, HELLO_TIMEOUT_MS)
       if (value === null || phase !== 'running') return null
       return { protocol: 1, contracts: AGENT_CONTRACT, executor_id: value.executorId }
     },
-    holds: () => false,
+    holds: (chatId) => phase === 'running' && (recovering.has(chatId) || ledger?.owes(chatId) === true || liveTaskOfMine(chatId)),
     async start(request) {
       if (phase !== 'running') return { kind: 'unavailable', reason: 'stopped' }
       const task = tasks.get(request.chatId)
@@ -726,8 +805,24 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         if (ui === port) ui = null
       }
     },
-    async stop() {
-      phase = 'stopped'
+    async stop(options) {
+      if (phase !== 'stopped') {
+        const live = [...tasks.entries()].flatMap(([chatId, task]) => (liveTaskOfMine(chatId) ? [task.task_id] : []))
+        phase = 'stopped'
+        unsubscribe()
+        shutdown()
+        for (const taskId of live) {
+          void mutex(() => deps.browser.clearTask({ task_id: taskId })).catch((error: unknown) => deps.log('agent_client.clear_failed', { task_id: taskId, error: nameOf(error) }))
+        }
+      }
+      if (!options.forget) return
+      const value = await opened
+      if (value === null) return
+      try {
+        await value.forget()
+      } catch (error) {
+        deps.log('agent_client.forget_failed', { error: nameOf(error) })
+      }
     },
   }
 }

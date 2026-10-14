@@ -110,6 +110,17 @@ describe('frames that end no chat turn (constraint 14)', () => {
     expect(process.receive(link, { type: 'error', code: 'tool_pending', message: 'Answer the open question first.', turn_id: rigUuid(555_001) })).toBe('pass')
   })
 
+  it('a cancel_step frame is consumed and changes nothing', async () => {
+    const rig = track(createRig())
+    const { process, link } = await wired(rig)
+    const id = rig.issue('browser_step', CLICK)
+    await rig.settle()
+    expect(process.receive(link, { type: 'cancel_step', task_id: rig.worker.taskState()?.task_id, tool_use_id: id })).toBe('consumed')
+    await rig.heal()
+    expect([rig.native.steps(id), rig.worker.dispositions(id)]).toEqual([1, ['accepted']])
+    expect(process.events.map((event) => event.event)).toContain('agent_client.cancel_step')
+  })
+
   it('a turn_end with a sent submission ID is consumed', async () => {
     const rig = track(createRig())
     const { process, link, submission } = await unacked(rig)
