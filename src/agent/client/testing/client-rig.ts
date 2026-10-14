@@ -124,6 +124,7 @@ export interface RigLink extends AgentLink {
   live: boolean
   readonly process: number
   readonly sent: string[]
+  readonly replaced: string[]
 }
 
 export interface RigEvent {
@@ -226,12 +227,17 @@ export function createRig(): Rig {
 
   const makeLink = (process: number, connectionId: string, chatId: string, routed: boolean): RigLink => {
     const sent: string[] = []
+    const replaced: string[] = []
     const link: RigLink = {
       chatId,
       connectionId,
       process,
       sent,
+      replaced,
       live: true,
+      replace(reason) {
+        replaced.push(reason)
+      },
       send(text) {
         if (!link.live) return false
         sent.push(text)

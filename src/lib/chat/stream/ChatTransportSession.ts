@@ -27,6 +27,7 @@ export interface AgentLink {
   readonly connectionId: string
   readonly live: boolean
   send(text: string): boolean
+  replace(reason: string): void
 }
 
 export interface SessionAgent {

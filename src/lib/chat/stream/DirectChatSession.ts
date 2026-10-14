@@ -741,7 +741,13 @@ export class DirectChatSession implements ChatTransportSession {
   private linkFor(conn: Connection, connectionId: string): AgentLink {
     const chatId = (): string => this.chatId
     const live = (): boolean => this.conn === conn && conn.phase === 'ready' && conn.socket?.readyState === SOCKET_OPEN
+    const replace = (reason: string): void => {
+      if (this.closed || this.conn !== conn) return
+      this.log('chat_direct.agent_replace', { reason })
+      this.replaceConnection(conn, reason)
+    }
     return {
+      replace,
       get chatId() { return chatId() },
       connectionId,
       get live() { return live() },
