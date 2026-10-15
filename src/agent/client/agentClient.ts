@@ -834,8 +834,10 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         const record = await active.find(key)
         if (record !== null && record.frame !== null) return 'already_answered'
         if (record !== null && record.settled !== null) return 'unavailable'
-        const task = startsOf(key)[0]?.task ?? tasks.get(chatId)
-        if (task === undefined || isFinal(task.status)) return 'unavailable'
+        const snapshot = tasks.get(chatId)
+        const open = startsOf(key).length > 0 || (snapshot?.pending?.phase === 'start' && snapshot.pending.tool_use_id === toolUseId)
+        const task = startsOf(key)[0]?.task ?? snapshot
+        if (!open || task === undefined || isFinal(task.status)) return 'unavailable'
         for (const pending of startsOf(key)) pending.settle({ kind: 'cancelled' })
         const call = startCall(active, toolUseId, task, null)
         return (await finish(active, key, startReceipt(record?.taskId ?? task.task_id), call, cancelled(call))) ? 'cancelled' : 'unavailable'

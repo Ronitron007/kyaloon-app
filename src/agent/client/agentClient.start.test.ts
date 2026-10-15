@@ -164,6 +164,16 @@ describe('the Start (N21-D24)', () => {
     expect(await process.client.cancelStart(RIG_CHAT, start)).toBe('already_answered')
   })
 
+  it('a stale Cancel for a call that is not the open Start returns unavailable and stores nothing, so the Worker does not close the socket', async () => {
+    const rig = track(createRig())
+    const { process, link, start } = await created(rig)
+    const device = rig.issue('browser_step', { status_line: 'Open the product', actions: [{ type: 'click', ref: 3 }] })
+    expect([await process.client.cancelStart(RIG_CHAT, 'tu_404_0'), await process.client.cancelStart(RIG_CHAT, device)]).toEqual(['unavailable', 'unavailable'])
+    await rig.settle()
+    expect([await row(process, 'tu_404_0'), await row(process, device), rig.results('tu_404_0'), rig.results(device), link.live]).toEqual([null, null, [], [], true])
+    expect(await process.client.cancelStart(RIG_CHAT, start)).toBe('cancelled')
+  })
+
   it('cancel before the grant, then a late grant, loads nothing', async () => {
     const rig = track(createRig())
     const { process, start } = await created(rig)
