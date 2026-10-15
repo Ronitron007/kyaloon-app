@@ -531,7 +531,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     }
     const task = tasks.get(key.chatId)
     if (task === undefined) return
-    if (task.task_id !== record.taskId || isFinal(task.status)) {
+    if (closedTask(key.chatId, record.taskId)) {
       await active.closeFinal(key, deps.now())
       return
     }

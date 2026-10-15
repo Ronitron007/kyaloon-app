@@ -16,6 +16,7 @@ import {
 } from './testing/client-rig'
 
 const CLICK: JsonObject = { status_line: 'Open the product', actions: [{ type: 'click', ref: 3 }] }
+const OTHER_EXECUTOR = '99999999-9999-4999-8999-999999999999'
 const HANDOFF: JsonObject = { status_line: 'Log in to continue', kind: 'login', reason: 'The store asks for a login.' }
 
 const rigs: Rig[] = []
@@ -152,6 +153,18 @@ describe('the ready-link reconcile (N21-D23, N21-D14)', () => {
     await rig.heal()
     expect([(await row(second, id))?.['settled'], (await row(second, id))?.['frame_json']]).toEqual(['task_final', null])
     expect([rig.results(id), nativeOps(rig, 2)]).toEqual([[], []])
+  })
+
+  it('a receipt-only row of a live task that another executor runs settles task_final and sends nothing', async () => {
+    const rig = track(createRig())
+    const seed = await rig.seed()
+    await seed.claim(seed.key(RIG_CHAT, 'tu_1_0'), { taskId: RIG_TASK, callJson: canonicalJson({ name: 'browser_step', input: CLICK }) }, rig.now())
+    const process = rig.process()
+    const link = process.link(rigUuid(700_000))
+    process.receive(link, rigResumeComplete(rigTask({ executorId: OTHER_EXECUTOR, connectionId: link.connectionId })))
+    await rig.heal()
+    expect([(await row(process, 'tu_1_0'))?.['settled'], (await row(process, 'tu_1_0'))?.['frame_json']]).toEqual(['task_final', null])
+    expect([resultTexts(link), nativeOps(rig, 1)]).toEqual([[], []])
   })
 
   it('a receipt-only row with a null task snapshot stays open', async () => {
