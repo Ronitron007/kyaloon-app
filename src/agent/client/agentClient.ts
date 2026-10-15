@@ -557,11 +557,19 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     if (!startsOf(key).some((start) => start.requestId === normalizeUuid(grant.request_id))) void serial(key, () => recoverStart(active, key, task))
   }
 
-  const loadStart = async (active: UserLedger, task: TaskState, grant: TaskStartGranted): Promise<PageSnapshot | null> => {
+  const closedStart = (active: UserLedger, chatId: string, taskId: string): boolean => {
+    const task = tasks.get(chatId)
+    if (task === undefined) return false
+    const foreign = task.executor !== null && normalizeUuid(task.executor.executor_id) !== active.executorId
+    return task.task_id !== taskId || task.status !== 'created' || foreign
+  }
+
+  const loadStart = async (active: UserLedger, chatId: string, task: TaskState, grant: TaskStartGranted): Promise<PageSnapshot | null | typeof CLOSED> => {
     const context = nativeContext(task, active.executorId, grant)
     const target = task.spec.targets.find((candidate) => candidate.targetId === grant.target_id)
     if (context === null || target === undefined) return null
-    return native(async () => {
+    return native(async (): Promise<PageSnapshot | null | typeof CLOSED> => {
+      if (closedStart(active, chatId, grant.task_id)) return CLOSED
       try {
         await deps.browser.configureTask(context)
         return (await deps.browser.loadUrl({ task_id: grant.task_id, request_id: grant.request_id, url: target.url, deadline_ms: LOAD_DEADLINE_MS })).page
@@ -592,10 +600,10 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     const receipt = startReceipt(grant.task_id)
     if ((await active.claim(key, receipt, deps.now())) !== 'claimed') throw new Error('agent client claim found a Start row before the load')
     const task = taskOf(key.chatId, grant.task_id) ?? pending.task
-    const page = await loadStart(active, task, grant)
+    const page = await loadStart(active, key.chatId, task, grant)
     const call = startCall(active, key.toolUseId, task, grantFacts(grant))
-    await finish(active, key, receipt, call, (id) => buildResultFrame(call, { kind: 'started', grant, page }, id))
-    pending.settle({ kind: 'started' })
+    const sent = await finish(active, key, receipt, call, page === CLOSED ? CLOSED : (id) => buildResultFrame(call, { kind: 'started', grant, page }, id))
+    pending.settle(sent ? { kind: 'started' } : { kind: 'cancelled' })
   }
 
   const onGrant = (link: AgentLink, raw: Frame): void => {
