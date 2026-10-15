@@ -3,7 +3,7 @@
 **Date:** 2026-10-15
 **Branch:** `abhay/node-21-agent-client`, cut from `origin/main` at `fdb9f79`.
 **Repos:** kyaloon-app (the main design) and kyaloonAI (the rebind fix on PR #43, branch `abhay/node-14-browser-tools` at `bf0305a`).
-**Inputs:** the node 21 Notion page (`.audit/node-21-notion.md`), the frame (`.audit/frame.md`), the arena (`.audit/arena/`), and the context document `docs/superpowers/specs/2026-10-15-node-21-agent-client-context.md`.
+**Inputs:** the node 21 Notion page, the design arena, the review verdict and the decision log in `docs/superpowers/trails/2026-10-15-node-21/`, and the context document `docs/superpowers/specs/2026-10-15-node-21-agent-client-context.md`.
 **Plan:** `docs/superpowers/plans/2026-10-15-node-21-agent-client.md`.
 
 Citation rules. A plain path is in the app worktree. A path that starts with `W:` is in the Worker worktree `kyaloonAI/.worktrees/abhay/node-14-browser-tools`. `C:N` is line N of `src/agent/contracts/agent-contracts.ts`. `DCS:N` is line N of `src/lib/chat/stream/DirectChatSession.ts`. This document checks each citation against the two worktrees. Where the arena files and the code disagree, this document follows the code.
@@ -522,7 +522,7 @@ linkFor(conn):
 | Cold launch | The auth effect returns at the first observation (`ChatProvider.tsx:173-176`). | The first observation binds the agent too (call site 2). | The auth effect (`:170`) runs in the same effect flush as the init effect (`:130`), before the render that `setIsInitialized(true)` causes (`:136`, `:163`). So the preconnect effect (`:219-222`) runs after the bind, and its `connect` reads the agent. |
 | Turn-less frames | Dropped (DCS:386-388). Replay kept only with a turn (DCS:342). | The link exists from the ready `resume_complete`. Each frame of a ready connection goes to `receive` first. | Replay arrives in phase `resuming`, before the link exists. So replay never reaches the agent (constraint 7). |
 | Non-turn send | `send()` refuses a second frame (DCS:165). | `link.send(text)` on the current ready connection. It returns false on a stale link. | No turn, no echo, no timer. A stale link cannot send, so a result never goes out on an older socket (gap 3). |
-| Device `tool_use` during an open turn | Becomes a render card (`worker-frames.ts:125-138`). | The agent consumes it before `forwardContent`. `workerFrameToEvent` also returns null for device names in `tool_use_start` and `tool_use`. | `tool_use_start` goes to every socket (`W:src/llm/model-step.ts:241`), so the name filter matters on sockets that the task does not bind. |
+| Device `tool_use` during an open turn | Becomes a render card (`worker-frames.ts:125-138`). | The agent consumes it before `forwardContent`. `workerFrameToEvent` also returns null for device names in `tool_use`. | The Worker sends `tool_use_start` for display tools only (reconciliation item 1). |
 | Error frames without `turn_id` | End the open turn (DCS:443-446). | The agent consumes an error with `request_id`, with a buying-only code, or with a `turn_id` that it sent on this link. | Heartbeat errors (`W:src/durable-objects/chat-direct.ts:193`) and Start errors (`W:src/buying/start-grant.ts:126-132`) never touch the chat turn. |
 | Keep-alive | An idle socket never reconnects. | `wanted()` at each reconnect point. A held chat retries without a limit at 5 s while in the foreground. | The task chat reconnects whatever chat the UI shows. |
 | UI shows another chat | `switchConversation` keeps the old session (`ChatProvider.tsx:451-470`). `endActiveChat` closes it (`:487`). | `closeSession` skips a held chat. After a relaunch the agent opens each recovering chat through `openChat`. | One socket per chat (constraint 19), owned by the registry. |
@@ -1448,6 +1448,22 @@ Owner C (commits `d0517d7` to `27d5444`), accepted by the parent:
 15. A pending Start leaves `starts` when `start` resolves, not when the grant handler begins. So a reconnect during the load resends the same `task_start`, and the replayed grant waits on the key queue and resends the stored frame.
 16. A `task_start` that fails its schema returns `refused` with `invalid_frame` and sends nothing. A grant for a settled Start row loads nothing. `cancelStart` returns `unavailable` for a final, missing or `task_final` Start. A task with no native context gives `rejected` `no_running_task` with no native call.
 17. Known limits. A third input under one key with no stored frame makes `storeFrame` refuse, and the client halts. It never runs a second step. The reconcile of a receipt-only control row waits for a UI port with no time limit, so that key stays blocked until node 22 attaches a port. Node 22 implements `AgentUiPort.answer` as a named generic function with a mapped answer table, as `rigPort` in the rig does, because a contextually typed arrow needs a cast.
+
+Review fix round (the verdict is in `docs/superpowers/trails/2026-10-15-node-21/interrogate-verdict.md`), accepted by the parent:
+
+18. AO1. A final task, or a task of another executor, gets no native call and no UI ask. The check runs again inside the native mutex, just before the call. The row settles `task_final`.
+19. AO2. When the phone `[last]` section pushes a valid native page over the unit cap, the builder renders the page again and cuts content, then landmarks, then `[read]` lines, so every native status survives. No Swift change.
+20. AO3. The client claims an error frame only when it has `request_id`, names a submission sent on this link, or has no `turn_id` and a buying-only code. Other errors go to the chat turn.
+21. AO4. The prune deletes every row older than `LOCAL_RECORD_RETENTION_MS`, settled or not. Only rows younger than `RECENT_CHAT_MS` reopen or hold a chat. A ready connection with no agreement clears `recovering` (AO15).
+22. AO5 and R1. `hello()` returns null at once while no UI port is attached. The client calls `deps.refresh()` once each time the hello turns available. The session then gives each hello-less ready connection the hello (`refreshAgent`, AO14).
+23. AO6. A delivery for this executor and connection with another contract hash gets `rejected` `contract_mismatch`, or `cancelled` for a control tool.
+24. AO7 and J1. The chat stays held while a Start is pending. A refusal, the Start deadline (`START_TIMEOUT_MS`) and a final-task cancel go through the key queue. A user `start()` after a restart no longer blocks the recovery of a granted Start with no row.
+25. AO8. `cancelStart` acts only for the open Start of the chat.
+26. AO9 and AO10. `receive` catches, halts and returns `pass`. `halt` notifies the UI and replaces each ready link, so the next resume carries no hello.
+27. AO11. One ack timer per link. A result or an owed row with no settle after `ACK_TIMEOUT_MS` (20 s) on a live link calls `link.replace('ack_timeout')`.
+28. AO12. Schema v1 drops the `settled IN (...)` list and the partial index. A failed migration rolls back. The port does not cache a rejected open. `secure_delete` is on, and `forget()` checkpoints the WAL.
+29. AO13. Each account has its own agent browser data store (`agent_browser_data_store_id.user.<userId>`). Sign-out forgets the key. The agent lab uses its own store and mounts no view while it is blocked. Follow-up: the native module has no call that removes a `WKWebsiteDataStore`, so the store of a signed-out account stays on disk.
+30. AO16 and AO17. A held chat with no turn never redirects to sign-in, and the foreground replace never drops a connection with an open turn. The background view takes no touches and is hidden from accessibility. `closeSession` on a held chat aborts its open turn. The lab Worker listens on `127.0.0.1`.
 
 ## Next implementation step
 
