@@ -207,6 +207,65 @@ describe('the hello upgrade (AO14)', () => {
     await settle()
     expect(latest()).toBe(turnSocket)
   })
+
+  it('a refreshAgent call that lands while the connection is still connecting replaces that connection once it is ready, and the new resume carries the hello', async () => {
+    let attached = false
+    const fake = fakeAgent({ hello: async () => (attached ? HELLO : null) })
+    const { session } = makeSession({ agent: () => fake.agent })
+    session.preconnect(4)
+    await settle()
+    const first = latest()
+    attached = true
+    session.refreshAgent()
+    await settle()
+    expect(latest()).toBe(first)
+    readyAdvertised(first)
+    expect(first.frames()).toEqual([{ type: 'resume', last_seq: 4 }])
+    complete(first, 4, null)
+    await settle()
+    const second = latest()
+    expect(second).not.toBe(first)
+    expect(first.closedWith).toEqual({ code: 1000, reason: 'agent_hello' })
+    readyAdvertised(second, 'conn-2')
+    expect(second.frames()).toEqual([{ type: 'resume', last_seq: 4, agent: HELLO }])
+  })
+
+  it('a refreshAgent call that lands during an open turn replaces the connection when the turn ends', async () => {
+    let attached = false
+    const fake = fakeAgent({ hello: async () => (attached ? HELLO : null) })
+    const { session } = makeSession({ agent: () => fake.agent })
+    const { outcome } = startTurn(session, 'hi', 4)
+    await settle()
+    const first = latest()
+    readyAdvertised(first)
+    complete(first, 4, { turn_id: 'turn-1', status: 'not_found' })
+    attached = true
+    session.refreshAgent()
+    await settle()
+    expect(latest()).toBe(first)
+    first.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 6, resume_seq: 6 })
+    expect(await outcome).toBe('resolved')
+    await settle()
+    const second = latest()
+    expect(second).not.toBe(first)
+    expect(first.closedWith).toEqual({ code: 1000, reason: 'agent_hello' })
+    readyAdvertised(second, 'conn-2')
+    expect(second.frames()).toEqual([{ type: 'resume', last_seq: 6, agent: HELLO }])
+  })
+
+  it('a refreshAgent call during the handshake of a connection that already sent the hello replaces nothing', async () => {
+    const fake = fakeAgent()
+    const { session } = makeSession({ agent: () => fake.agent })
+    session.preconnect(4)
+    await settle()
+    const socket = latest()
+    session.refreshAgent()
+    readyAdvertised(socket)
+    expect(socket.frames()).toEqual([{ type: 'resume', last_seq: 4, agent: HELLO }])
+    agentComplete(socket, 4, null)
+    await settle()
+    expect([latest(), socket.closedWith]).toEqual([socket, null])
+  })
 })
 
 describe('the agent link and receive-first routing (N21-D28)', () => {

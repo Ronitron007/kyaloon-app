@@ -139,6 +139,7 @@ export class DirectChatSession implements ChatTransportSession {
   private foreground: boolean
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectDue = false
+  private refreshDue = false
 
   constructor(deps: DirectChatSessionDeps) {
     this.deps = deps
@@ -166,10 +167,8 @@ export class DirectChatSession implements ChatTransportSession {
   }
 
   refreshAgent(): void {
-    const conn = this.conn
-    if (this.closed || this.turn || !conn || conn.hello !== null || conn.phase !== 'ready') return
-    if (!this.deps.agent?.()) return
-    this.replaceConnection(conn, 'agent_hello')
+    this.refreshDue = true
+    this.applyRefresh()
   }
 
   send(request: ChatTransportSendRequest, onEvent: (event: ChatStreamEvent) => void): Promise<void> {
@@ -390,7 +389,10 @@ export class DirectChatSession implements ChatTransportSession {
     })
     const replay = conn.replay
     conn.replay = []
-    if (!turn) return
+    if (!turn) {
+      this.applyRefresh()
+      return
+    }
     if (conn.rebuildAfter !== null) turn.onEvent({ type: 'rebuild', after_seq: conn.rebuildAfter })
     if (status === 'not_found') {
       if (replay.length > 0) this.log('chat_direct.replay_not_for_turn', { frames: replay.length })
@@ -719,6 +721,7 @@ export class DirectChatSession implements ChatTransportSession {
     if (this.turn === turn) this.turn = null
     this.clearTimer(turn.timer)
     turn.timer = null
+    this.applyRefresh()
     if (this.wanted()) return
     this.clearReconnectTimer()
     this.reconnectDue = false
@@ -735,6 +738,14 @@ export class DirectChatSession implements ChatTransportSession {
     if (!turn) return
     this.endTurn(turn)
     turn.reject(error)
+  }
+
+  private applyRefresh(): void {
+    const conn = this.conn
+    if (!this.refreshDue || this.closed || this.turn || !conn || conn.phase !== 'ready') return
+    this.refreshDue = false
+    if (conn.hello !== null || !this.deps.agent?.()) return
+    this.replaceConnection(conn, 'agent_hello')
   }
 
   private wanted(): boolean {
