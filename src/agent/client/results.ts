@@ -17,7 +17,6 @@ import {
   type ConfirmListingResult,
   type ContractId,
   type NativeTaskContext,
-  type ObservationDoc,
   type ObservationLast,
   type PageSnapshot,
   type PersistedCall,
@@ -39,11 +38,11 @@ import {
 import type { AgentBrowserErrorCode } from '../browser/agentBrowser'
 import type { AnswerFor, ControlTool } from './api'
 
-export const STEP_DEADLINE_MS = 30_000
+const STEP_DEADLINE_MS = 30_000
 export const LOAD_DEADLINE_MS = 30_000
 export const OBSERVE_DEADLINE_MS = 10_000
 
-interface CallBase {
+export interface CallBase {
   readonly toolUseId: string
   readonly taskId: string
   readonly executorId: string
@@ -72,11 +71,11 @@ export type StepOutcome =
   | { readonly kind: 'unknown'; readonly reason: UnknownReason; readonly page: PageSnapshot | null }
   | { readonly kind: 'rejected'; readonly reason: StepRejectReason }
 
-export type ControlOutcome<T extends ControlTool> =
+type ControlOutcome<T extends ControlTool> =
   | { readonly kind: 'answer'; readonly answer: AnswerFor<T>; readonly page: PageSnapshot | null }
   | { readonly kind: 'cancelled' }
 
-export type StartOutcomeData =
+type StartOutcomeData =
   | { readonly kind: 'started'; readonly grant: TaskStartGranted; readonly page: PageSnapshot | null }
   | { readonly kind: 'cancelled' }
 
@@ -87,7 +86,6 @@ export type OutcomeFor<N extends HeldCall['name']> = N extends 'browser_step'
     : N extends ControlTool
       ? ControlOutcome<N>
       : never
-
 
 export function toStepRequest(call: Extract<HeldCall, { name: 'browser_step' }>, spec: TaskSpec): StepRequest | null {
   const actions: unknown[] = []

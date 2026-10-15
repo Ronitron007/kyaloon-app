@@ -10,7 +10,7 @@ import type { AppLifecycle } from '../../../lib/chat/stream/DirectChatSession'
 import { createAgentClient } from '../agentClient'
 import type { AgentClient, AnswerFor, ControlTool, StartOutcome } from '../api'
 import type { SqlPort } from '../sql'
-import { RIG_CHAT, RIG_SETTINGS, RIG_START_MS, RIG_USER, rigPort, rigSpec, rigUuid, type RigAsk } from './client-rig'
+import { RIG_CHAT, RIG_SETTINGS, RIG_START_MS, RIG_USER, rigPort, rigSpec, rigUuids, type RigAsk } from './client-rig'
 import { createFakeNative, type FakeNative } from './fake-native'
 import { createFakeWorker, type DeviceToolName, type FakeWorker, type WorkerOut } from './fake-worker'
 import { createSharedLog, type SharedLog } from './log'
@@ -211,19 +211,13 @@ function worldTaskId(n: number): string {
   return `${TASK_PREFIX}${CROCKFORD.charAt(Math.floor(n / 32) % 32)}${CROCKFORD.charAt(n % 32)}`
 }
 
-function sequence(start: number): () => string {
-  let next = start
-  return () => rigUuid(next++)
-}
-
 function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? Reflect.get(value, key) : undefined
 }
 
 function parsed(text: string): unknown {
   try {
-    const value: unknown = JSON.parse(text)
-    return value
+    return JSON.parse(text)
   } catch {
     return undefined
   }
@@ -265,8 +259,8 @@ export function createWorld(options: WorldOptions = {}): World {
   const log = createSharedLog()
   const native = createFakeNative(log)
   let clock = RIG_START_MS
-  const worker = createFakeWorker({ chatId: RIG_CHAT, newId: sequence(100_000), now: () => clock })
-  const clientIds = sequence(1)
+  const worker = createFakeWorker({ chatId: RIG_CHAT, newId: rigUuids(100_000), now: () => clock })
+  const clientIds = rigUuids(1)
   const procs: Proc[] = []
   const links = new Map<string, { readonly link: WorldLink; readonly proc: Proc }>()
   const inbox: WorkerOut[] = []

@@ -8,6 +8,7 @@ import {
   decideDeliveryHandling,
   normalizeUuid,
   parseContract,
+  type ContractResult,
   type DeviceDelivery,
   type PageSnapshot,
   type StartGrantFacts,
@@ -21,7 +22,7 @@ import type { AppLifecycle } from '../../lib/chat/stream/DirectChatSession'
 import type { AgentClient, AgentUiPort, CancelStartOutcome, ControlTool, StartOutcome, StepView } from './api'
 import { AGENT_CONTRACT } from './contract'
 import { RECENT_CHAT_MS, openUserLedger, type CallKey, type CallRecord, type Receipt, type Settlement, type StoredFrame, type UserLedger } from './ledger'
-import { LOAD_DEADLINE_MS, OBSERVE_DEADLINE_MS, buildResultFrame, nativeContext, stepOutcomeOf, toStepRequest, type HeldCall, type StepOutcome, type UnknownReason } from './results'
+import { LOAD_DEADLINE_MS, OBSERVE_DEADLINE_MS, buildResultFrame, nativeContext, stepOutcomeOf, toStepRequest, type CallBase, type HeldCall, type StepOutcome, type UnknownReason } from './results'
 import type { SqlPort } from './sql'
 
 export interface AgentDeps {
@@ -55,12 +56,6 @@ type StepCall = Extract<HeldCall, { name: 'browser_step' }>
 type ControlCall = Extract<HeldCall, { name: ControlTool }>
 type StartCall = Extract<HeldCall, { name: 'start_purchase_task' }>
 type DeviceCall = StepCall | ControlCall
-
-interface CallBase {
-  readonly toolUseId: string
-  readonly taskId: string
-  readonly executorId: string
-}
 
 interface OpenAsk {
   readonly controller: AbortController
@@ -141,24 +136,20 @@ function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? Reflect.get(value, key) : undefined
 }
 
+function withInput<N extends DeviceCall['name'], I>(base: CallBase, name: N, parsed: ContractResult<I>): (CallBase & { readonly name: N; readonly input: I }) | null {
+  return parsed.ok ? { ...base, name, input: parsed.value } : null
+}
+
 function deviceCall(name: string, input: unknown, base: CallBase): DeviceCall | null {
   switch (name) {
-    case 'browser_step': {
-      const parsed = parseContract('BrowserStep', input)
-      return parsed.ok ? { ...base, name, input: parsed.value } : null
-    }
-    case 'confirm_listing': {
-      const parsed = parseContract('ConfirmListingInput', input)
-      return parsed.ok ? { ...base, name, input: parsed.value } : null
-    }
-    case 'request_handoff': {
-      const parsed = parseContract('RequestHandoffInput', input)
-      return parsed.ok ? { ...base, name, input: parsed.value } : null
-    }
-    case 'stop_at_payment': {
-      const parsed = parseContract('StopAtPaymentInput', input)
-      return parsed.ok ? { ...base, name, input: parsed.value } : null
-    }
+    case 'browser_step':
+      return withInput(base, name, parseContract('BrowserStep', input))
+    case 'confirm_listing':
+      return withInput(base, name, parseContract('ConfirmListingInput', input))
+    case 'request_handoff':
+      return withInput(base, name, parseContract('RequestHandoffInput', input))
+    case 'stop_at_payment':
+      return withInput(base, name, parseContract('StopAtPaymentInput', input))
     default:
       return null
   }
@@ -393,12 +384,10 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     const submissionId = deps.newId()
     const frame: StoredFrame = { submissionId, text: build(submissionId) }
     await active.storeFrame(key, receipt, frame, deps.now())
-    if (call.name === 'browser_step') {
-      const view = stepViewOf(call, frame.text)
-      if (view !== null) {
-        steps.set(key.chatId, view)
-        notify()
-      }
+    const view = call.name === 'browser_step' ? stepViewOf(call, frame.text) : null
+    if (view !== null) {
+      steps.set(key.chatId, view)
+      notify()
     }
     send(key, frame)
     return true
@@ -718,6 +707,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   }
 
   const onDelivery = (link: AgentLink, raw: Frame): void => {
+    if (phase !== 'running') return
     const parsed = parseContract('DeviceDelivery', raw)
     if (!parsed.ok) {
       deps.log('agent_client.delivery_invalid', { chat_id: link.chatId })
@@ -789,7 +779,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         return 'pass'
       case 'tool_use':
         if (frame['agent'] === undefined) return 'pass'
-        if (phase === 'running') onDelivery(link, frame)
+        onDelivery(link, frame)
         return 'consumed'
       case 'tool_result_ack':
         onAck(link, frame)

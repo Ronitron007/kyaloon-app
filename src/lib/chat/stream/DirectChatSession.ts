@@ -377,7 +377,7 @@ export class DirectChatSession implements ChatTransportSession {
     conn.phase = 'ready'
     if (conn.agent && conn.connectionId !== null) {
       conn.link = this.linkFor(conn, conn.connectionId)
-      conn.agent?.receive(conn.link, raw)
+      conn.agent.receive(conn.link, raw)
     }
     this.stableSeq = complete.resume_seq
     this.cycle = freshCycle()

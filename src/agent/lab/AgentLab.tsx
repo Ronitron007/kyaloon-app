@@ -16,7 +16,7 @@ import { expoSqlPort } from '../client/expo-sql'
 import { labAuth } from './lab-auth'
 import { LAB_LEDGER_SQL, autoStart, describeLedgerRows, labUiPort, loggedBrowser, openStart } from './lab-driver'
 
-export const AGENT_LAB_TITLE = 'Kyaloon agent lab'
+const AGENT_LAB_TITLE = 'Kyaloon agent lab'
 
 const LAB_TAG = '[agent-lab]'
 const LAB_ORIGIN = 'http://localhost:8787'

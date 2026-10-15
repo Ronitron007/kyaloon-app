@@ -1,9 +1,9 @@
 import { AckDisposition, LOCAL_RECORD_RETENTION_MS, Uuid, normalizeUuid, type ToolResultAck } from '../agent-contracts'
 import type { SqlPort } from './sql'
 
-export const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 1
 
-export const MIGRATION_1: readonly string[] = [
+const MIGRATION_1: readonly string[] = [
   `CREATE TABLE agent_executor (
      user_id TEXT PRIMARY KEY NOT NULL,
      executor_id TEXT NOT NULL UNIQUE,

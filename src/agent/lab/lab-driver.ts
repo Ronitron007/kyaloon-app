@@ -13,7 +13,7 @@ export const LAB_ANSWERS: LabAnswers = {
   stop_at_payment: { tool: 'stop_at_payment', outcome: 'user_says_not_ordered' },
 }
 
-export function labSettings(spec: TaskSpec): TaskSettings {
+function labSettings(spec: TaskSpec): TaskSettings {
   return { max_total_inr: spec.caps.max_total_inr, auto_pick_address: false, auto_apply_coupon: false }
 }
 

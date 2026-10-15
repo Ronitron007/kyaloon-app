@@ -20,7 +20,7 @@ import { nodeSqlPort, type NodeSqlPort } from './sql-node'
 export const RIG_CHAT = '5b1c7e0a-8d2f-4c3b-9a1e-0f6d2c4b8a10'
 export const RIG_USER = 'user-1'
 export const RIG_TASK = 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E2F'
-export const RIG_TARGET_URL = 'https://blinkit.com/prn/whey/prid/1'
+const RIG_TARGET_URL = 'https://blinkit.com/prn/whey/prid/1'
 export const RIG_SETTINGS: TaskSettings = { max_total_inr: 3000, auto_pick_address: false, auto_apply_coupon: false }
 export const RIG_START_MS = 1_760_000_000_000
 
@@ -28,7 +28,7 @@ export function rigUuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 }
 
-function sequence(start: number): () => string {
+export function rigUuids(start: number): () => string {
   let next = start
   return () => rigUuid(next++)
 }
@@ -210,8 +210,8 @@ export function createRig(): Rig {
   const log = createSharedLog()
   const native = createFakeNative(log)
   let clock = RIG_START_MS
-  const worker = createFakeWorker({ chatId: RIG_CHAT, newId: sequence(100_000), now: () => clock })
-  const clientIds = sequence(1)
+  const worker = createFakeWorker({ chatId: RIG_CHAT, newId: rigUuids(100_000), now: () => clock })
+  const clientIds = rigUuids(1)
   const ports: NodeSqlPort[] = []
   const routes = new Map<string, Route>()
   const inbox: WorkerOut[] = []
