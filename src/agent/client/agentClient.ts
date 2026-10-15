@@ -355,8 +355,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const closedTask = (chatId: string, taskId: string): boolean => {
     const task = tasks.get(chatId)
-    if (task === undefined) return false
-    return task.task_id !== taskId || isFinal(task.status) || task.executor === null || normalizeUuid(task.executor.executor_id) !== ledger?.executorId
+    return task !== undefined && (task.task_id !== taskId || !liveTaskOfMine(chatId))
   }
 
   const taskOf = (chatId: string, taskId: string): TaskState | null => {
