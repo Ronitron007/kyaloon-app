@@ -3,7 +3,8 @@ import { router } from 'expo-router'
 import { chatInitKey, leavesSignedInAccount } from '../../lib/auth-user'
 import * as Crypto from 'expo-crypto'
 import { useAuth } from '../../lib/auth-context'
-import { chatApi, setChatAuthFailedHandler } from '../../lib/chat-api'
+import { bindChatAgent, chatApi, setChatAuthFailedHandler, setChatRunListener } from '../../lib/chat-api'
+import type { AgentClient, AgentControls } from '../../agent/client'
 import {
   clearAccountDeviceState,
   forgetLastActiveChat,
@@ -23,7 +24,7 @@ import type {
 import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
 import { entryFromHistory } from '../../lib/chat/history-entry'
-import { makeEmptyEntry, reduceEntry } from '../../lib/chat/reduce-entry'
+import { makeEmptyEntry, reduceEntry, reduceRunEvent } from '../../lib/chat/reduce-entry'
 import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
 import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
@@ -52,6 +53,8 @@ async function resyncOn409(
   }
 }
 
+type ChatAgent = AgentControls & Pick<AgentClient, 'userId'>
+
 interface ChatContextType {
   chats: Map<string, ChatEntry>
   activeChatId: string | null
@@ -70,6 +73,7 @@ interface ChatContextType {
   switchConversation: (chatId: string) => Promise<void>
   createConversation: () => void
   endActiveChat: () => void
+  agent: ChatAgent | null
 }
 
 const ChatContext = createContext<ChatContextType | null>(null)
@@ -91,6 +95,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [isInitialized, setIsInitialized] = useState(false)
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ChatDraft>>(() => new Map())
+  const [agent, setAgent] = useState<ChatAgent | null>(null)
   const draftsRef = useRef(drafts)
   const seenAuthId = useRef<string | null | undefined>(undefined)
   const getTokenRef = useRef(getToken)
@@ -105,6 +110,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setChatAuthFailedHandler(() => { router.replace('/sign-in') })
     return () => setChatAuthFailedHandler(null)
+  }, [])
+
+  useEffect(() => {
+    setChatRunListener((chatId, event, runId) => { setChats(prev => reduceRunEvent(prev, chatId, event, runId)) })
+    return () => setChatRunListener(null)
   }, [])
 
   useEffect(() => { void removeLegacyDeviceProfile() }, [])
@@ -172,6 +182,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const nextId = chatInitKey(user?.id)
     if (seenAuthId.current === undefined) {
       seenAuthId.current = nextId
+      setAgent(bindChatAgent(nextId, false))
       return
     }
     if (seenAuthId.current === nextId) return
@@ -187,7 +198,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setIsHistoryOpen(false)
     draftsRef.current = new Map()
     setDrafts(draftsRef.current)
-    if (leavesSignedInAccount(previousId, nextId)) void clearAccountDeviceState()
+    const leaving = leavesSignedInAccount(previousId, nextId)
+    setAgent(bindChatAgent(nextId, leaving))
+    if (leaving) void clearAccountDeviceState(previousId ?? null)
   }, [user?.id, authLoading])
 
   useEffect(() => {
@@ -518,6 +531,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     switchConversation,
     createConversation,
     endActiveChat,
+    agent,
   }), [
     chats,
     activeChatId,
@@ -535,6 +549,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     switchConversation,
     createConversation,
     endActiveChat,
+    agent,
   ])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>

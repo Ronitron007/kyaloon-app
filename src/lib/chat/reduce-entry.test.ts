@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatEntry, ChatMessage } from '../chat-types'
-import { makeEmptyEntry, reduceEntry } from './reduce-entry'
+import { makeEmptyEntry, reduceEntry, reduceRunEvent } from './reduce-entry'
 
 const T = 'turn-now'
 
@@ -65,5 +65,14 @@ describe('no duplicate rows', () => {
     let entry = reduceEntry(withMessages([localUser]), { type: 'text', text: 'Hel', append: true, seq: 5 }, T)
     entry = reduceEntry(entry, { type: 'text', text: 'Hello', seq: 5 }, T)
     expect(entry.messages.filter(message => message.role === 'assistant').map(message => message.content)).toEqual(['Hello'])
+  })
+})
+
+describe('reduceRunEvent (N21-D53)', () => {
+  it('adds the text of a run to a loaded chat under the run turn_id, and leaves a chat that is not loaded alone', () => {
+    const chats = new Map([['chat-1', withMessages([history])]])
+    const next = reduceRunEvent(chats, 'chat-1', { type: 'text', text: 'Opening the product.', seq: 21 }, 'run-7')
+    expect(next.get('chat-1')?.messages.map(message => [message.content, message.turn_id])).toEqual([['old answer', undefined], ['Opening the product.', 'run-7']])
+    expect(reduceRunEvent(chats, 'chat-2', { type: 'text', text: 'Opening the product.', seq: 21 }, 'run-7')).toBe(chats)
   })
 })

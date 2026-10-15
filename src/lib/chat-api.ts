@@ -1,21 +1,32 @@
 import * as Crypto from 'expo-crypto'
 import { isAuthRetryableFetchError, type AuthError, type Session } from '@supabase/supabase-js'
+import type { AgentClient } from '../agent/client'
 import type { ChatHistoryResponse, HistoryResponse } from './chat-types'
 import { apiBase } from './api-base'
 import { appLifecycle } from './app-lifecycle'
 import { supabase } from './supabase'
+import { createAgentBinding, type AgentFactory } from './chat/agent-binding'
 import { createChatAuth, type AuthSource, type AuthSourceResult } from './chat/auth-coordinator'
 import { ChatHttpError } from './chat/direct-http'
 import { createChatSocket } from './chat/socket'
 import { resolveChatTransport } from './chat/transport-config'
 import { ChatSession } from './chat/stream/ChatSession'
 import type { ChatTransportSession } from './chat/stream/ChatTransportSession'
+import type { RunEvent } from './chat/stream/events'
 import { ChatTurnError, DirectChatSession } from './chat/stream/DirectChatSession'
 
 let onChatAuthFailed: (() => void) | null = null
 
 export function setChatAuthFailedHandler(handler: (() => void) | null): void {
   onChatAuthFailed = handler
+}
+
+type RunListener = (chatId: string, event: RunEvent, runId: string) => void
+
+let onChatRunEvent: RunListener | null = null
+
+export function setChatRunListener(listener: RunListener | null): void {
+  onChatRunEvent = listener
 }
 
 const chatTransport = resolveChatTransport({
@@ -98,6 +109,7 @@ async function chatGet<T>(path: string, token: string): Promise<T> {
 }
 
 const sessions = new Map<string, ChatTransportSession>()
+const agents = createAgentBinding<AgentClient>()
 
 function sessionKey(userId: string, chatId: string): string {
   return `${userId}::${chatId}`
@@ -132,6 +144,8 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       onAuthFailed: () => { onChatAuthFailed?.() },
       onChatIdChange,
       log: (event, fields) => { console.info(event, fields) },
+      agent: () => agents.current(userId),
+      onRunEvent: (id, event, runId) => { onChatRunEvent?.(id, event, runId) },
     })
   }
   return new ChatSession({
@@ -160,6 +174,7 @@ export const chatApi = {
     const key = sessionKey(userId, chatId)
     const cached = sessions.get(key)
     if (cached && !cached.isClosed) {
+      agents.retain(userId, chatId)
       if (cached instanceof ChatSession) cached.setAuthToken(authToken)
       return cached
     }
@@ -178,10 +193,7 @@ export const chatApi = {
   closeSession: (chatId: string, userId: string): void => {
     const key = sessionKey(userId, chatId)
     const session = sessions.get(key)
-    if (session) {
-      session.close()
-      sessions.delete(key)
-    }
+    if (session && agents.closeSession(userId, chatId, session) === 'closed') sessions.delete(key)
   },
 
   closeAllSessions: (): void => {
@@ -198,4 +210,17 @@ export const chatApi = {
     if (chatTransport.kind === 'invalid') throw misconfigured()
     return chatGet<HistoryResponse>('/chat/history', token)
   },
+}
+
+export function refreshAgentSessions(userId: string): void {
+  for (const [key, session] of sessions) {
+    if (key.startsWith(sessionKey(userId, '')) && session instanceof DirectChatSession) session.refreshAgent()
+  }
+}
+
+export const setChatAgentFactory = (factory: AgentFactory<AgentClient> | null): void => agents.setFactory(factory)
+
+export function bindChatAgent(userId: string | null, leaving: boolean): AgentClient | null {
+  if (chatTransport.kind !== 'direct') return null
+  return agents.bind(userId, leaving, (chatId, owner) => { chatApi.preconnect(chatId, owner) })
 }

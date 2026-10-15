@@ -112,6 +112,78 @@ describe('agent browser client backstop (owner decision, 2026-10-05)', () => {
     }
   })
 
+  it('holds the next native call until a call past its backstop settles in Swift, so Swift never answers busy', async () => {
+    vi.useFakeTimers()
+    try {
+      const calls: string[] = []
+      let stepping = false
+      let finishStep: (text: string) => void = () => {}
+      const native: AgentBrowserNative = {
+        ...stuckNative(async () => '{"ok":true,"value":"agent"}'),
+        step: () => {
+          calls.push('step')
+          stepping = true
+          return new Promise<string>((resolve) => {
+            finishStep = (text) => {
+              stepping = false
+              resolve(text)
+            }
+          })
+        },
+        loadUrl: async () => {
+          calls.push('loadUrl')
+          return stepping ? '{"ok":false,"error":"busy"}' : '{"ok":false,"error":"no_running_task"}'
+        },
+      }
+      const browser = createAgentBrowser(native)
+      const stepped = codeOf(browser.step(step))
+      await vi.advanceTimersByTimeAsync(step.deadline_ms + BACKSTOP_EXTRA_MS)
+      expect(await stepped).toBe('native_unresponsive')
+      const loaded = codeOf(browser.loadUrl({ task_id: step.task_id, request_id: '0b1c7e0a-8d2f-4c3b-9a1e-0f6d2c4b8a1a', url: 'https://blinkit.com/', deadline_ms: 30000 }))
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(calls).toEqual(['step'])
+      finishStep('{"ok":false,"error":"no_running_task"}')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls).toEqual(['step', 'loadUrl'])
+      expect(await loaded).toBe('no_running_task')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives the next call native_unresponsive at its own backstop while Swift never settles a call, and lets cancel through', async () => {
+    vi.useFakeTimers()
+    try {
+      const calls: string[] = []
+      const native: AgentBrowserNative = {
+        ...stuckNative(async () => '{"ok":false,"error":"no_running_task"}'),
+        step: () => {
+          calls.push('step')
+          return new Promise<string>(() => {})
+        },
+        observe: async () => {
+          calls.push('observe')
+          return '{"ok":false,"error":"no_running_task"}'
+        },
+        cancel: async () => {
+          calls.push('cancel')
+          return '{"ok":false,"error":"no_running_task"}'
+        },
+      }
+      const browser = createAgentBrowser(native)
+      const stepped = codeOf(browser.step(step))
+      const observed = codeOf(browser.observe({ task_id: step.task_id, max_chars: 1000, deadline_ms: 5000 }))
+      const cancelled = codeOf(browser.cancel({ task_id: step.task_id, tool_use_id: 'tu_1' }))
+      expect(await cancelled).toBe('no_running_task')
+      await vi.advanceTimersByTimeAsync(5000 + BACKSTOP_EXTRA_MS)
+      expect(await observed).toBe('native_unresponsive')
+      await vi.advanceTimersByTimeAsync(step.deadline_ms)
+      expect([await stepped, calls]).toEqual(['native_unresponsive', ['step', 'cancel']])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('clears the backstop timer when Swift answers', async () => {
     vi.useFakeTimers()
     try {

@@ -1,3 +1,4 @@
+import { userDataStoreKey } from '../agent/browser/dataStore'
 import { readDeviceValue, removeDeviceValue, writeDeviceValue } from './secure-store-adapter'
 
 const LAST_ACTIVE_KEY = 'kyaloon_last_active_chat_id'
@@ -29,8 +30,10 @@ export async function forgetLastActiveChat(): Promise<void> {
   await removeDeviceValue(LAST_ACTIVE_KEY)
 }
 
-export async function clearAccountDeviceState(): Promise<void> {
+export async function clearAccountDeviceState(userId: string | null): Promise<void> {
   await forgetLastActiveChat()
+  const dataStoreKey = userId === null ? null : userDataStoreKey(userId)
+  if (dataStoreKey !== null) await removeDeviceValue(dataStoreKey)
 }
 
 export async function removeLegacyDeviceProfile(): Promise<void> {

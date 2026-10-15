@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { KeyName, parseContract, type ActionType, type NativeAction } from '../agent-contracts'
 import { createAgentBrowser, type AgentBrowserNative } from './agentBrowser'
-import { DATA_STORE_KEY, loadDataStoreId, type KeyStore } from './dataStore'
 import {
   buildLabContext,
   buildLabStep,
@@ -11,6 +10,7 @@ import {
   labActionForm,
   labObserveRequest,
   labTaskId,
+  labViewStore,
   parseLabStep,
   prettyJson,
   recordReplies,
@@ -295,32 +295,10 @@ describe('native signals timing (S1, measured inside Swift)', () => {
   })
 })
 
-describe('data store ID', () => {
-  function memoryStore(initial: string | null): KeyStore & { values: Map<string, string> } {
-    const values = new Map<string, string>()
-    if (initial !== null) values.set(DATA_STORE_KEY, initial)
-    return {
-      values,
-      getItemAsync: async (key) => values.get(key) ?? null,
-      setItemAsync: async (key, value) => {
-        values.set(key, value)
-      },
-    }
-  }
-
-  it('keeps a stored UUID', async () => {
-    const store = memoryStore('0f8fad5b-d9cb-469f-a165-70867728950e')
-    expect(await loadDataStoreId(store, () => executorId)).toBe('0f8fad5b-d9cb-469f-a165-70867728950e')
-  })
-
-  it('makes and stores a UUID when none is stored', async () => {
-    const store = memoryStore(null)
-    expect(await loadDataStoreId(store, () => executorId)).toBe(executorId)
-    expect(store.values.get(DATA_STORE_KEY)).toBe(executorId)
-  })
-
-  it('replaces a stored value that is not a UUID', async () => {
-    const store = memoryStore('user-123')
-    expect(await loadDataStoreId(store, () => executorId)).toBe(executorId)
+describe('labViewStore', () => {
+  it('mounts no lab view while a production agent exists, so a lab never takes the controller from the production agent', () => {
+    expect(labViewStore({ userId: 'user-1' }, 'store-1')).toBeNull()
+    expect(labViewStore(null, 'store-1')).toBe('store-1')
+    expect(labViewStore(null, null)).toBeNull()
   })
 })

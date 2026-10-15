@@ -12,7 +12,8 @@
     "lint:comments:ts": "node scripts/comment-lint/cli.mts ts",
     "lint:comments:swift": "node scripts/comment-lint/cli.mts swift",
     "build:runtime": "node scripts/build-agent-runtime.mjs",
-    "test:runtime": "npm run build:runtime && playwright test"
+    "test:runtime": "npm run build:runtime && playwright test",
+    "lab:worker": "node scripts/agent-lab/worker.mjs"
   },
   "dependencies": {
     "@gorhom/bottom-sheet": "^5.2.14",
@@ -60,14 +61,18 @@
     "node": ">=22.18"
   },
   "devDependencies": {
+    "@fast-check/vitest": "0.5.0",
     "@playwright/test": "1.64.0",
     "@repomix/tree-sitter-wasms": "0.1.17",
+    "@types/node": "26.6.4",
     "@types/react": "~19.3.0",
     "esbuild": "0.28.2",
+    "fast-check": "4.10.2",
     "husky": "9.1.7",
     "typescript": "~6.0.3",
     "vitest": "^5.0.2",
-    "web-tree-sitter": "0.26.3"
+    "web-tree-sitter": "0.26.3",
+    "ws": "8.22.0"
   },
   "overrides": {
     "react-native": "$react-native",
