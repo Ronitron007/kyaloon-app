@@ -82,8 +82,10 @@ describe('the agent client module boundary (N21-D36)', () => {
     expect(broken.map(describeEdge)).toEqual([])
   })
 
-  it('boundary: only files under app/ and src/agent/lab/ import production.ts or expo-sql.ts', () => {
-    const broken = EDGES.filter((edge) => edge.target !== null && NATIVE_ENTRIES.has(edge.target) && !NATIVE_ENTRIES.has(edge.from) && !edge.from.startsWith('/app/') && !edge.from.startsWith('/src/agent/lab/'))
+  it('boundary: only files under app/ and src/agent/lab/, and tests that mock the native module, import production.ts or expo-sql.ts', () => {
+    const broken = EDGES.filter(
+      (edge) => edge.target !== null && NATIVE_ENTRIES.has(edge.target) && !NATIVE_ENTRIES.has(edge.from) && !isTest(edge.from) && !edge.from.startsWith('/app/') && !edge.from.startsWith('/src/agent/lab/'),
+    )
     expect(broken.map(describeEdge)).toEqual([])
   })
 

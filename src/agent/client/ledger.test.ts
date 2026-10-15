@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -71,17 +71,47 @@ async function row(sql: SqlPort, key: CallKey) {
 }
 
 describe('the call ledger schema (N21-D11, N21-D16)', () => {
-  it('open migrates once and sets user_version 1', async () => {
+  it('open migrates once, sets user_version 1 and adds no index that repeats the primary key prefix', async () => {
     const sql = memory()
     await ledgerOn(sql)
     const again = await ledgerOn(sql)
     expect(again.userId).toBe(USER)
     expect(await sql.all('PRAGMA user_version')).toEqual([{ user_version: 1 }])
-    expect(await sql.all("SELECT name FROM sqlite_schema WHERE name LIKE 'agent_%' ORDER BY name")).toEqual([
-      { name: 'agent_call' },
-      { name: 'agent_call_open' },
-      { name: 'agent_executor' },
-    ])
+    expect(await sql.all("SELECT name FROM sqlite_schema WHERE name LIKE 'agent_%' ORDER BY name")).toEqual([{ name: 'agent_call' }, { name: 'agent_executor' }])
+  })
+
+  it('a migration statement that fails rolls back, so the next open on the same connection migrates', async () => {
+    const path = tempFile()
+    const port = nodeSqlPort(path, createSharedLog(), 1)
+    let fail = true
+    const flaky: SqlPort = {
+      run: (sql, params) => {
+        if (fail && sql.startsWith('CREATE TABLE agent_call ')) {
+          fail = false
+          return Promise.reject(new Error('disk I/O error'))
+        }
+        return port.run(sql, params)
+      },
+      all: (sql, params) => port.all(sql, params),
+    }
+    await expect(ledgerOn(flaky)).rejects.toThrow('disk I/O error')
+    expect(await port.all("SELECT name FROM sqlite_schema WHERE name LIKE 'agent_%'")).toEqual([])
+    const ledger = await ledgerOn(flaky)
+    expect([ledger.userId, await port.all('PRAGMA user_version')]).toEqual([USER, [{ user_version: 1 }]])
+    port.close()
+  })
+
+  it('forget leaves no bytes of a stored frame in the database file or the WAL', async () => {
+    const path = tempFile()
+    const port = nodeSqlPort(path, createSharedLog(), 1)
+    const ledger = await ledgerOn(port)
+    const marker = 'checkout-address-7f3a9c'
+    await ledger.storeFrame(ledger.key(CHAT, 'tu_1'), STEP, { submissionId: uuid(1001), text: `{"type":"tool_result","page":"${marker}"}` }, NOW)
+    const bytes = () => [path, `${path}-wal`].map((file) => (existsSync(file) ? readFileSync(file).includes(marker) : false))
+    expect(bytes().some(Boolean)).toBe(true)
+    await ledger.forget()
+    expect(bytes()).toEqual([false, false])
+    port.close()
   })
 
   it('open refuses user_version 2 with LedgerTooNew', async () => {
@@ -183,8 +213,13 @@ describe('the call ledger schema (N21-D11, N21-D16)', () => {
     await ledger.claim(final, STEP, NOW)
     expect(await ledger.closeFinal(final, NOW)).toBe(true)
     expect((await ledger.find(final))?.settled).toBe('task_final')
-    await ledger.storeFrame(ledger.key(CHAT, 'tu_bogus'), STEP, frame(99), NOW)
-    await expect(sql.run("UPDATE agent_call SET settled = 'bogus', settled_at = 1 WHERE tool_use_id = 'tu_bogus'")).rejects.toThrow(/CHECK constraint failed/)
+  })
+
+  it('a settlement value that a later contract adds passes the CHECK, so a new value needs no table rebuild', async () => {
+    const sql = memory()
+    const ledger = await ledgerOn(sql)
+    await ledger.storeFrame(ledger.key(CHAT, 'tu_new'), STEP, frame(1), NOW)
+    expect(await sql.run("UPDATE agent_call SET settled = 'a_later_disposition', settled_at = 1 WHERE tool_use_id = 'tu_new'")).toEqual({ changes: 1 })
   })
 })
 

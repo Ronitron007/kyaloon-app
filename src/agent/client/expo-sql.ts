@@ -4,8 +4,12 @@ import type { SqlPort } from './sql'
 export function expoSqlPort(databaseName: string): SqlPort {
   let database: Promise<SQLiteDatabase> | null = null
   const open = (): Promise<SQLiteDatabase> => {
-    database ??= openDatabaseAsync(databaseName)
-    return database
+    const opening = database ?? openDatabaseAsync(databaseName)
+    database = opening
+    opening.catch(() => {
+      if (database === opening) database = null
+    })
+    return opening
   }
   return {
     run: async (sql, params = []) => {

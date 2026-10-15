@@ -24,10 +24,8 @@ export const MIGRATION_1: readonly string[] = [
      PRIMARY KEY (user_id, chat_id, tool_use_id),
      CHECK ((frame_json IS NULL) = (submission_id IS NULL)),
      CHECK ((settled IS NULL) = (settled_at IS NULL)),
-     CHECK (settled IS NULL OR settled IN ('accepted', 'duplicate', 'late_recorded', 'rejected', 'result_conflict', 'turn_conflict', 'unknown_call', 'task_final')),
      CHECK (settled IS NULL OR (settled = 'task_final') = (frame_json IS NULL))
    ) STRICT, WITHOUT ROWID`,
-  `CREATE INDEX agent_call_open ON agent_call (user_id, chat_id) WHERE settled IS NULL`,
 ]
 
 const callKeyBrand: unique symbol = Symbol('CallKey')
@@ -140,15 +138,21 @@ export async function openUserLedger(sql: SqlPort, userId: string, newId: () => 
   await sql.run('PRAGMA foreign_keys = ON')
   await sql.run('PRAGMA journal_mode = WAL')
   await sql.run('PRAGMA synchronous = FULL')
+  await sql.run('PRAGMA secure_delete = ON')
   const [versionRow] = await sql.all('PRAGMA user_version')
   const version = versionRow?.user_version
   if (typeof version !== 'number') throw new LedgerCorrupt('agent ledger user_version is not a number')
   if (version > SCHEMA_VERSION) throw new LedgerTooNew(`agent ledger version ${version} is newer than ${SCHEMA_VERSION}`)
   if (version < SCHEMA_VERSION) {
     await sql.run('BEGIN')
-    for (const statement of MIGRATION_1) await sql.run(statement)
-    await sql.run(`PRAGMA user_version = ${SCHEMA_VERSION}`)
-    await sql.run('COMMIT')
+    try {
+      for (const statement of MIGRATION_1) await sql.run(statement)
+      await sql.run(`PRAGMA user_version = ${SCHEMA_VERSION}`)
+      await sql.run('COMMIT')
+    } catch (error) {
+      await sql.run('ROLLBACK').catch(() => undefined)
+      throw error
+    }
   }
   await sql.run('DELETE FROM agent_executor WHERE user_id <> ?', [userId])
   await sql.run('DELETE FROM agent_call WHERE user_id = ? AND settled IS NOT NULL AND settled_at < ?', [userId, now - LOCAL_RECORD_RETENTION_MS])
@@ -238,6 +242,7 @@ export async function openUserLedger(sql: SqlPort, userId: string, newId: () => 
     },
     async forget() {
       await sql.run('DELETE FROM agent_executor WHERE user_id = ?', [userId])
+      await sql.run('PRAGMA wal_checkpoint(TRUNCATE)')
     },
   }
 }
