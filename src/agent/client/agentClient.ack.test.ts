@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JsonObject } from '../agent-contracts'
 import { ACK_TIMEOUT_MS } from './agentClient'
-import { RIG_CHAT, createRig, rigDelivery, rigUuid, type Rig, type RigLink, type RigProcess } from './testing/client-rig'
+import { RIG_CHAT, createRig, rigDelivery, rigResumeComplete, rigTask, rigUuid, type Rig, type RigLink, type RigProcess } from './testing/client-rig'
 
 const CLICK: JsonObject = { status_line: 'Open the product', actions: [{ type: 'click', ref: 3 }] }
 
@@ -19,6 +19,10 @@ afterEach(() => {
 async function row(process: RigProcess, toolUseId: string): Promise<Readonly<Record<string, unknown>> | null> {
   const [found] = await process.sql.all('SELECT frame_json, submission_id, settled FROM agent_call WHERE chat_id = ? AND tool_use_id = ?', [RIG_CHAT, toolUseId])
   return found ?? null
+}
+
+function submissions(link: RigLink): unknown[] {
+  return link.sent.map((text) => JSON.parse(text)).filter((frame) => frame.type === 'tool_result').map((frame) => frame.turn_id)
 }
 
 async function wired(rig: Rig): Promise<{ readonly process: RigProcess; readonly link: RigLink }> {
@@ -99,6 +103,26 @@ describe('acks (N21-D26)', () => {
     expect(rig.worker.dispositions(id)).toEqual(['executor_mismatch', 'accepted'])
     expect([(await row(process, id))?.['settled'], rig.native.steps(id)]).toEqual(['accepted', 1])
   })
+
+  it('a Start row that the Worker answers with executor_mismatch settles, so the chat is not held and no later link resends it', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const pending = { tool_use_id: 'tu_1_0', name: 'start_purchase_task', phase: 'start', expires_at: rig.now() + 600_000 } as const
+    const base = { executorId, settings: null, active_run_id: null, executor: null }
+    const first = process.link(rigUuid(700_000))
+    process.receive(first, rigResumeComplete(rigTask({ ...base, connectionId: first.connectionId, status: 'created', pending })))
+    await rig.settle()
+    expect(await process.client.cancelStart(RIG_CHAT, 'tu_1_0')).toBe('cancelled')
+    const [submission] = submissions(first)
+    expect(process.receive(first, { type: 'error', code: 'executor_mismatch', message: 'This phone does not run this task.', turn_id: submission })).toBe('consumed')
+    await rig.settle()
+    first.live = false
+    const next = process.link(rigUuid(700_001))
+    process.receive(next, rigResumeComplete(rigTask({ ...base, connectionId: next.connectionId, status: 'expired', pending: null, revision: 4 })))
+    await rig.settle()
+    expect([(await row(process, 'tu_1_0'))?.['settled'], process.client.holds(RIG_CHAT), submissions(next)]).toEqual(['executor_mismatch', false, []])
+  })
 })
 
 describe('the ack timer', () => {
@@ -136,6 +160,36 @@ describe('the ack timer', () => {
       expect([rig.worker.dispositions(id), (await row(process, id))?.['settled'], link.replaced]).toEqual([['executor_mismatch'], null, []])
       await vi.advanceTimersByTimeAsync(2 * ACK_TIMEOUT_MS)
       expect(link.replaced).toEqual(['ack_timeout'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a row that each resend leaves owed replaces the link once after ACK_TIMEOUT_MS, and no later ready link replaces again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const process = rig.process()
+      const executorId = (await process.hello()).executor_id
+      let link = process.link(rigUuid(700_000))
+      process.receive(link, rigResumeComplete(rigTask({ executorId, connectionId: link.connectionId })))
+      await rig.settle()
+      process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_1_0', input: CLICK }))
+      await rig.heal()
+      const [submission] = submissions(link)
+      const replaced: string[][] = []
+      for (let round = 1; round <= 3; round += 1) {
+        expect(submissions(link)).toEqual([submission])
+        expect(process.receive(link, { type: 'error', code: 'task_not_running', message: 'This task is not running.', turn_id: submission })).toBe('consumed')
+        await rig.settle()
+        await vi.advanceTimersByTimeAsync(ACK_TIMEOUT_MS)
+        replaced.push([...link.replaced])
+        link.live = false
+        link = process.link(rigUuid(700_000 + round))
+        process.receive(link, rigResumeComplete(rigTask({ executorId, connectionId: link.connectionId, revision: 3 + round })))
+        await rig.settle()
+      }
+      expect(replaced).toEqual([['ack_timeout'], [], []])
     } finally {
       vi.useRealTimers()
     }

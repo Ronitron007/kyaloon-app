@@ -37,9 +37,9 @@ export interface CallKey {
   readonly [callKeyBrand]: true
 }
 
-export type Settlement = ToolResultAck['disposition'] | 'result_conflict' | 'turn_conflict' | 'unknown_call'
+export type Settlement = ToolResultAck['disposition'] | 'result_conflict' | 'turn_conflict' | 'unknown_call' | 'executor_mismatch'
 
-export const SETTLEMENTS = [...AckDisposition.options, 'result_conflict', 'turn_conflict', 'unknown_call'] as const satisfies readonly Settlement[]
+export const SETTLEMENTS = [...AckDisposition.options, 'result_conflict', 'turn_conflict', 'unknown_call', 'executor_mismatch'] as const satisfies readonly Settlement[]
 
 export interface StoredFrame {
   readonly submissionId: string

@@ -50,6 +50,8 @@ const ERROR_SETTLEMENT: Partial<Record<BuyingErrorCode, Settlement>> = {
   tool_pending: 'unknown_call',
 }
 
+const START_ERROR_SETTLEMENT: Partial<Record<BuyingErrorCode, Settlement>> = { ...ERROR_SETTLEMENT, executor_mismatch: 'executor_mismatch' }
+
 type Frame = Readonly<Record<string, unknown>>
 type FrameBuilder = (submissionId: string) => string
 type StepCall = Extract<HeldCall, { name: 'browser_step' }>
@@ -187,6 +189,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const asks = new Map<string, OpenAsk>()
   const starts = new Map<string, PendingStart>()
   const ackTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const timedOut = new Set<string>()
   const requested = new Set<string>()
   const uiWaiters = new Set<(port: AgentUiPort) => void>()
   const listeners = new Set<() => void>()
@@ -330,10 +333,13 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       if (phase !== 'running' || active === null || state === undefined || state.link.connectionId !== connectionId || !state.link.live) return
       const owed = (submissionId: string): boolean => {
         const toolUseId = state.sent.get(submissionId)
-        return toolUseId !== undefined && active.owesCall(active.key(chatId, toolUseId))
+        return !timedOut.has(submissionId) && toolUseId !== undefined && active.owesCall(active.key(chatId, toolUseId))
       }
-      if (watched.some(owed)) state.link.replace('ack_timeout')
-      else if ([...state.sent.keys()].some(owed)) watchAcks(chatId, connectionId)
+      const late = watched.filter(owed)
+      if (late.length > 0) {
+        for (const submissionId of late) timedOut.add(submissionId)
+        state.link.replace('ack_timeout')
+      } else if ([...state.sent.keys()].some(owed)) watchAcks(chatId, connectionId)
     }
     ackTimers.set(connectionId, setTimeout(check, ACK_TIMEOUT_MS))
   }
@@ -668,9 +674,17 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       return
     }
     const toolUseId = sentTool(link, error.turn_id)
-    const settlement = ERROR_SETTLEMENT[error.code]
+    const submissionId = error.turn_id
     deps.log('agent_client.error', { chat_id: link.chatId, code: error.code, tool_use_id: toolUseId ?? null })
-    if (error.turn_id !== undefined && toolUseId !== undefined && settlement !== undefined) settleRow(link, toolUseId, error.turn_id, settlement)
+    if (submissionId === undefined || toolUseId === undefined) return
+    withLedger((active) => {
+      const key = active.key(link.chatId, toolUseId)
+      void serial(key, async () => {
+        const record = await active.find(key)
+        const settlement = record === null ? undefined : (record.callJson === START_CALL_JSON ? START_ERROR_SETTLEMENT : ERROR_SETTLEMENT)[error.code]
+        if (settlement !== undefined && (await active.settle(key, submissionId, settlement, deps.now()))) notify()
+      })
+    })
   }
 
   const handleDelivery = async (active: UserLedger, key: CallKey, delivery: DeviceDelivery, call: DeviceCall, runnable: boolean): Promise<void> => {
@@ -883,7 +897,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         const snapshot = tasks.get(chatId)
         const open = startsOf(key).length > 0 || (snapshot?.pending?.phase === 'start' && snapshot.pending.tool_use_id === toolUseId)
         const task = startsOf(key)[0]?.task ?? snapshot
-        if (!open || task === undefined || isFinal(task.status)) return 'unavailable'
+        if (!open || task === undefined || closedStart(active, chatId, task.task_id)) return 'unavailable'
         for (const pending of startsOf(key)) pending.settle({ kind: 'cancelled' })
         const call = startCall(active, toolUseId, task, null)
         return (await finish(active, key, startReceipt(record?.taskId ?? task.task_id), call, cancelled(call))) ? 'cancelled' : 'unavailable'

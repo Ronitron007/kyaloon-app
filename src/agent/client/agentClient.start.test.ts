@@ -21,6 +21,7 @@ import {
 
 const CHAT_B = '6c2d8f1b-9e3a-4d4c-8b2f-1a7e3d5c9b20'
 const TASK_B = 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E3G'
+const OTHER_EXECUTOR = '99999999-9999-4999-8999-999999999999'
 
 const rigs: Rig[] = []
 
@@ -178,6 +179,27 @@ describe('the Start (N21-D24)', () => {
     await rig.settle()
     expect([await row(process, 'tu_404_0'), await row(process, device), rig.results('tu_404_0'), rig.results(device), link.live]).toEqual([null, null, [], [], true])
     expect(await process.client.cancelStart(RIG_CHAT, start)).toBe('cancelled')
+  })
+
+  it('a Cancel for a Start that the Worker granted to another executor returns unavailable and stores and sends nothing, so it cannot loop on executor_mismatch', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    await process.hello()
+    const link = process.link(rigUuid(700_000))
+    const pending = { tool_use_id: 'tu_1_0', name: 'start_purchase_task', phase: 'start', expires_at: rig.now() + 600_000 } as const
+    const granted = rigTask({
+      executorId: OTHER_EXECUTOR,
+      connectionId: rigUuid(5),
+      status: 'created',
+      active_run_id: null,
+      pending,
+      start_grant: { request_id: rigUuid(6), target_id: 't1', expires_at: rig.now() + 600_000 },
+    })
+    process.receive(link, rigResumeComplete(granted))
+    await rig.settle()
+    expect(await process.client.cancelStart(RIG_CHAT, 'tu_1_0')).toBe('unavailable')
+    await rig.settle()
+    expect([await row(process, 'tu_1_0'), link.sent.filter((text) => JSON.parse(text).type === 'tool_result'), process.client.holds(RIG_CHAT)]).toEqual([null, [], false])
   })
 
   it('cancel before the grant, then a late grant, loads nothing', async () => {
