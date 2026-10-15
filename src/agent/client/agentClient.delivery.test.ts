@@ -432,6 +432,31 @@ describe('a live delivery (N21-D15, N21-D17, N21-D18, N21-D19, N21-D20)', () => 
     expect([asks.length, resultTexts(link), (await row(process, 'tu_9_0'))?.['settled']]).toEqual([0, [], 'task_final'])
   })
 
+  it('a control call whose task turns final while its claim is written asks no UI, sends nothing and settles its row task_final', async () => {
+    const rig = track(createRig())
+    let onClaim: (() => void) | null = null
+    const process = rig.process({
+      wrapSql: (port) => ({
+        run: async (sql, params) => {
+          const out = await port.run(sql, params)
+          if (sql.startsWith('INSERT INTO agent_call') && sql.endsWith('ON CONFLICT DO NOTHING')) onClaim?.()
+          return out
+        },
+        all: (sql, params) => port.all(sql, params),
+      }),
+    })
+    const { port, asks } = rigPort({ confirm_listing: async () => ({ tool: 'confirm_listing', decision: 'user_accepted' }) })
+    process.client.attachUi(port)
+    const { link, executorId } = await manual(rig, process)
+    onClaim = () => {
+      onClaim = null
+      process.receive(link, { type: 'task_state', task: rigTask({ executorId, connectionId: link.connectionId, revision: 4, status: 'abandoned' }) })
+    }
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_9_0', name: 'confirm_listing', input: LISTING }))
+    await rig.heal()
+    expect([asks.length, resultTexts(link), (await row(process, 'tu_9_0'))?.['settled']]).toEqual([0, [], 'task_final'])
+  })
+
   it('a step with an unknown target_id sends rejected invalid_call and makes no native call', async () => {
     const rig = track(createRig())
     await wired(rig)
