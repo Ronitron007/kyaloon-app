@@ -195,6 +195,26 @@ describe('the ack timer', () => {
     }
   })
 
+  it('a result sent while the ack timer of an earlier, acked result runs still gets its own ack deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const { link } = await wired(rig)
+      const acked = rig.issue('browser_step', CLICK)
+      await rig.heal()
+      await vi.advanceTimersByTimeAsync(ACK_TIMEOUT_MS / 2)
+      rig.worker.loseNextAck()
+      rig.issue('browser_step', CLICK)
+      await rig.heal()
+      await vi.advanceTimersByTimeAsync(ACK_TIMEOUT_MS / 2)
+      expect([rig.worker.dispositions(acked), link.replaced]).toEqual([['accepted'], []])
+      await vi.advanceTimersByTimeAsync(ACK_TIMEOUT_MS)
+      expect(link.replaced).toEqual(['ack_timeout'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a dead link gets no replace from the ack timer', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     try {
