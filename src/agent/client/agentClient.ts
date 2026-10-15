@@ -87,8 +87,9 @@ interface LinkState {
 class ClientStopped extends Error {}
 
 const ABORTED: unique symbol = Symbol('aborted')
+const CLOSED: unique symbol = Symbol('closed')
 
-type Built = FrameBuilder | typeof ABORTED
+type Built = FrameBuilder | typeof ABORTED | typeof CLOSED
 
 const START_CALL_JSON = canonicalJson({ name: 'start_purchase_task', input: {} })
 
@@ -326,6 +327,12 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     return state?.link.connectionId === link.connectionId ? state.sent.get(turnId) : undefined
   }
 
+  const closedTask = (chatId: string, taskId: string): boolean => {
+    const task = tasks.get(chatId)
+    if (task === undefined) return false
+    return task.task_id !== taskId || isFinal(task.status) || task.executor === null || normalizeUuid(task.executor.executor_id) !== ledger?.executorId
+  }
+
   const taskOf = (chatId: string, taskId: string): TaskState | null => {
     const task = tasks.get(chatId)
     return task !== undefined && task.task_id === taskId ? task : null
@@ -350,6 +357,10 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const finish = async (active: UserLedger, key: CallKey, receipt: Receipt, call: HeldCall, build: Built): Promise<boolean> => {
     if (build === ABORTED || phase !== 'running') return false
+    if (build === CLOSED) {
+      await active.closeFinal(key, deps.now())
+      return false
+    }
     const submissionId = deps.newId()
     const frame: StoredFrame = { submissionId, text: build(submissionId) }
     await active.storeFrame(key, receipt, frame, deps.now())
@@ -364,14 +375,15 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     return true
   }
 
-  const runStep = async (active: UserLedger, chatId: string, call: StepCall): Promise<StepOutcome> => {
+  const runStep = async (active: UserLedger, chatId: string, call: StepCall): Promise<StepOutcome | typeof CLOSED> => {
     const task = taskOf(chatId, call.taskId)
     if (task === null) return { kind: 'rejected', reason: 'no_running_task' }
     const request = toStepRequest(call, task.spec)
     if (request === null) return { kind: 'rejected', reason: 'invalid_call' }
     const context = nativeContext(task, active.executorId, null)
     if (context === null) return { kind: 'rejected', reason: 'no_running_task' }
-    return native(async (): Promise<StepOutcome> => {
+    return native(async (): Promise<StepOutcome | typeof CLOSED> => {
+      if (closedTask(chatId, call.taskId)) return CLOSED
       try {
         await deps.browser.configureTask(context)
         return { kind: 'reply', reply: await deps.browser.step(request) }
@@ -419,6 +431,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const askControl = async (active: UserLedger, key: CallKey, call: ControlCall, recovered: boolean): Promise<Built> => {
     if (phase !== 'running') throw new ClientStopped()
+    if (closedTask(key.chatId, call.taskId)) return CLOSED
     const id = keyId(key)
     const controller = new AbortController()
     asks.set(id, { controller, taskId: call.taskId })
@@ -438,7 +451,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const perform = async (active: UserLedger, key: CallKey, call: DeviceCall): Promise<Built> => {
     if (call.name !== 'browser_step') return askControl(active, key, call, false)
     const outcome = await runStep(active, key.chatId, call)
-    return (id) => buildResultFrame(call, outcome, id)
+    return outcome === CLOSED ? CLOSED : (id) => buildResultFrame(call, outcome, id)
   }
 
   const recover = async (active: UserLedger, key: CallKey, call: DeviceCall, reason: UnknownReason): Promise<Built> => {
@@ -621,6 +634,12 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     const record = await active.find(key)
     if (record !== null && record.settled !== null) {
       deps.log('agent_client.delivery_settled', { chat_id: key.chatId, tool_use_id: key.toolUseId, settled: record.settled })
+      return
+    }
+    if ((record === null || record.frame === null) && closedTask(key.chatId, delivery.agent.task_id)) {
+      deps.log('agent_client.delivery_closed', { chat_id: key.chatId, tool_use_id: key.toolUseId })
+      if (record === null) await active.claim(key, receipt, deps.now())
+      await active.closeFinal(key, deps.now())
       return
     }
     const decision = decideDeliveryHandling({

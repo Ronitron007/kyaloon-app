@@ -7,6 +7,7 @@ import {
   createRig,
   rigDelivery,
   rigPayload,
+  rigPort,
   rigResumeComplete,
   rigTask,
   rigUuid,
@@ -19,6 +20,7 @@ const examples = import.meta.glob<string>('../contracts/examples/negotiation.jso
 
 const CLICK: JsonObject = { status_line: 'Open the product', actions: [{ type: 'click', ref: 3 }] }
 const SCROLL: JsonObject = { status_line: 'Scroll down', actions: [{ type: 'scroll', direction: 'down' }] }
+const LISTING: JsonObject = { status_line: 'Check the pack size', verdict: 'different_pack', evidence: 'The page shows a 2 kg pack.' }
 const OTHER_EXEC = '1f0e2d3c-4b5a-4968-8778-695a4b3c2d1e'
 
 const rigs: Rig[] = []
@@ -354,6 +356,52 @@ describe('a live delivery (N21-D15, N21-D17, N21-D18, N21-D19, N21-D20)', () => 
     const sent = resultTexts(link)
     expect(sent.map((text) => JSON.parse(text).tool_use_id)).toEqual(['tu_1_0', 'tu_2_0'])
     expect(statuses(sent[1])).toEqual([['outcome_unknown', 'recovery_without_receipt']])
+  })
+
+  it('a live delivery that the client handles after a final task_state runs no native step and settles its row task_final', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const { link, executorId } = await manual(rig, process)
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_9_0', input: CLICK }))
+    process.receive(link, { type: 'task_state', task: rigTask({ executorId, connectionId: link.connectionId, revision: 4, status: 'expired' }) })
+    await rig.heal()
+    expect([nativeOps(rig), resultTexts(link), (await row(process, 'tu_9_0'))?.['settled']]).toEqual([[], [], 'task_final'])
+  })
+
+  it('a live delivery for a task that another executor now runs runs no native step', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const { link, executorId } = await manual(rig, process)
+    process.receive(link, { type: 'task_state', task: rigTask({ executorId: OTHER_EXEC, connectionId: rigUuid(700_005), revision: 4 }) })
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_9_0', input: CLICK }))
+    await rig.heal()
+    expect([nativeOps(rig), resultTexts(link), (await row(process, 'tu_9_0'))?.['settled']]).toEqual([[], [], 'task_final'])
+  })
+
+  it('a step that waits on the native mutex runs no native step when its task turns final meanwhile', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const { link, executorId } = await manual(rig, process)
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_1_0', input: CLICK }))
+    await rig.settle()
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_2_0', input: SCROLL }))
+    await rig.settle()
+    process.receive(link, { type: 'task_state', task: rigTask({ executorId, connectionId: link.connectionId, revision: 4, status: 'expired' }) })
+    await rig.heal()
+    expect(nativeOps(rig)).toEqual([`1:configureTask:${RIG_TASK}`, '1:step:tu_1_0'])
+    expect([resultTexts(link).map((text) => JSON.parse(text).tool_use_id), (await row(process, 'tu_2_0'))?.['settled']]).toEqual([['tu_1_0'], 'task_final'])
+  })
+
+  it('a control call that the client handles after a final task_state asks no UI', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const { port, asks } = rigPort({ confirm_listing: async () => ({ tool: 'confirm_listing', decision: 'user_accepted' }) })
+    process.client.attachUi(port)
+    const { link, executorId } = await manual(rig, process)
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_9_0', name: 'confirm_listing', input: LISTING }))
+    process.receive(link, { type: 'task_state', task: rigTask({ executorId, connectionId: link.connectionId, revision: 4, status: 'expired' }) })
+    await rig.heal()
+    expect([asks.length, resultTexts(link), (await row(process, 'tu_9_0'))?.['settled']]).toEqual([0, [], 'task_final'])
   })
 
   it('a step with an unknown target_id sends rejected invalid_call and makes no native call', async () => {
