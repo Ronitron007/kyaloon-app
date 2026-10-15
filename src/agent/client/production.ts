@@ -1,5 +1,5 @@
 import { createElement, useEffect, useState, type ReactElement } from 'react'
-import { StyleSheet } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { AgentBrowserModule, AgentBrowserView } from '../../../modules/agent-browser'
@@ -53,5 +53,9 @@ export function AgentBrowserHost(): ReactElement | null {
 
   const dataStoreId = mountedDataStoreId(loaded, userId)
   if (dataStoreId === null) return null
-  return createElement(AgentBrowserView, { key: dataStoreId, dataStoreId, style: StyleSheet.absoluteFill })
+  return createElement(
+    View,
+    { pointerEvents: 'none', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', style: StyleSheet.absoluteFill },
+    createElement(AgentBrowserView, { key: dataStoreId, dataStoreId, style: StyleSheet.absoluteFill }),
+  )
 }

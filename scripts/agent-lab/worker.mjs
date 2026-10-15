@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { WebSocketServer } from 'ws'
 
+const HOST = '127.0.0.1'
 const PORT = 8787
 const PATH = '/v1/chat/ws'
 const NOT_OWNER = 4403
@@ -32,7 +33,7 @@ const deliver = (out) => {
   }
 }
 
-const server = new WebSocketServer({ port: PORT, path: PATH })
+const server = new WebSocketServer({ host: HOST, port: PORT, path: PATH })
 
 server.on('connection', (socket, request) => {
   const chatId = new URL(request.url ?? PATH, `ws://localhost:${PORT}`).searchParams.get('chat_id')
@@ -74,7 +75,7 @@ server.on('connection', (socket, request) => {
 })
 
 server.on('listening', () => {
-  console.log(`agent lab worker listening on ws://localhost:${PORT}${PATH}`)
+  console.log(`agent lab worker listening on ws://${HOST}:${PORT}${PATH}`)
   console.log(`commands: ${LAB_COMMANDS.join(', ')}`)
 })
 

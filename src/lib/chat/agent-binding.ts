@@ -1,4 +1,4 @@
-import type { SessionAgent } from './stream/ChatTransportSession'
+import type { ChatTransportSession, SessionAgent } from './stream/ChatTransportSession'
 
 export interface BoundAgent extends SessionAgent {
   readonly userId: string
@@ -11,7 +11,7 @@ export interface AgentBinding<A extends BoundAgent> {
   setFactory(factory: AgentFactory<A> | null): void
   bind(userId: string | null, leaving: boolean, openChat: (chatId: string, userId: string) => void): A | null
   current(userId: string): A | null
-  holds(userId: string, chatId: string): boolean
+  closeSession(userId: string, chatId: string, session: Pick<ChatTransportSession, 'abort' | 'close'>): 'held' | 'closed'
 }
 
 export function createAgentBinding<A extends BoundAgent>(): AgentBinding<A> {
@@ -31,8 +31,13 @@ export function createAgentBinding<A extends BoundAgent>(): AgentBinding<A> {
       return agent
     },
     current,
-    holds(userId, chatId) {
-      return current(userId)?.holds(chatId) === true
+    closeSession(userId, chatId, session) {
+      if (current(userId)?.holds(chatId) === true) {
+        session.abort()
+        return 'held'
+      }
+      session.close()
+      return 'closed'
     },
   }
 }
