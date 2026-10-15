@@ -136,6 +136,29 @@ describe('holds (N21-D31)', () => {
     expect([process.client.holds(RIG_CHAT), process.client.task(RIG_CHAT)]).toEqual([false, null])
   })
 
+  it('a v1 resume_complete clears recovering and keeps the link not ready, so no result, heartbeat or task_start goes out on it', async () => {
+    const rig = track(createRig())
+    const seed = await rig.seed()
+    const receipt = { taskId: RIG_TASK, callJson: canonicalJson({ name: 'browser_step', input: CLICK }) }
+    await seed.claim(seed.key(CHAT_A, 'tu_1_0'), receipt, rig.now())
+    await seed.storeFrame(seed.key(RIG_CHAT, 'tu_2_0'), receipt, { submissionId: rigUuid(600_000), text: frameFor(seed.executorId, 'tu_2_0', rigUuid(600_000)) }, rig.now())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const ready = process.link(rigUuid(700_000))
+    const pending = { tool_use_id: 'tu_3_0', name: 'start_purchase_task', phase: 'start', expires_at: rig.now() + 600_000 } as const
+    process.receive(ready, rigResumeComplete(rigTask({ executorId, connectionId: ready.connectionId, status: 'created', pending })))
+    await rig.heal()
+    void process.client.start({ chatId: RIG_CHAT, toolUseId: 'tu_3_0', targetId: 't1', settings: RIG_SETTINGS })
+    await rig.settle()
+    expect(ready.sent.map((text) => JSON.parse(text).type).sort()).toEqual(['heartbeat', 'task_start', 'tool_result'])
+    const v1 = { type: 'resume_complete', replayed_through: 0, resume_seq: 0, turn: null }
+    const plain = process.link(rigUuid(700_001))
+    const plainA = process.link(rigUuid(700_002), CHAT_A)
+    expect([process.receive(plain, v1), process.receive(plainA, v1)]).toEqual(['pass', 'pass'])
+    await rig.heal()
+    expect([plain.sent, plainA.sent, process.client.holds(CHAT_A)]).toEqual([[], [], false])
+  })
+
   it('holds is false for a live task of another executor', async () => {
     const rig = track(createRig())
     const process = rig.process()
