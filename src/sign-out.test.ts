@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { loadUserDataStore, type KeyStore } from './agent/browser/dataStore'
 import { leavesSignedInAccount } from './lib/auth-user'
 import {
   clearAccountDeviceState,
@@ -55,8 +56,31 @@ describe('last open chat', () => {
 
   it('is gone after the account leaves', async () => {
     await writeLastActiveChat('user-a', 'chat-1')
-    await clearAccountDeviceState()
+    await clearAccountDeviceState('user-a')
     expect(await readLastActiveChat('user-a')).toBeNull()
+  })
+})
+
+describe('the agent browser store of an account (AO13)', () => {
+  const keychainStore: KeyStore = {
+    getItemAsync: async (key) => keychain.get(key) ?? null,
+    setItemAsync: async (key, value) => { keychain.set(key, value) },
+  }
+  let next = 0
+  const newId = () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`
+
+  it('is forgotten when the account leaves, and the next sign-in of that account gets a new store', async () => {
+    const before = await loadUserDataStore(keychainStore, 'user-a', newId)
+    await clearAccountDeviceState('user-a')
+    const after = await loadUserDataStore(keychainStore, 'user-a', newId)
+    expect(after?.id).not.toBe(before?.id)
+  })
+
+  it('stays for the other accounts on the phone', async () => {
+    const other = await loadUserDataStore(keychainStore, 'user-b', newId)
+    await loadUserDataStore(keychainStore, 'user-a', newId)
+    await clearAccountDeviceState('user-a')
+    expect(await loadUserDataStore(keychainStore, 'user-b', newId)).toEqual(other)
   })
 })
 
