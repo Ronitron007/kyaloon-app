@@ -124,7 +124,7 @@ describe('the agent hello (N21-D28)', () => {
     expect(latest().frames()).toEqual([{ type: 'resume', last_seq: 4, turn_id: 'turn-1' }])
   })
 
-  it('a hello that rejects sends the v1 resume', async () => {
+  it('a hello that rejects sends the v1 resume, and the agent still gets the ready resume_complete', async () => {
     const fake = fakeAgent({ hello: () => Promise.reject(new Error('ledger closed')) })
     const { session } = makeSession({ agent: () => fake.agent })
     session.preconnect(4)
@@ -132,7 +132,7 @@ describe('the agent hello (N21-D28)', () => {
     readyAdvertised(latest())
     expect(latest().frames()).toEqual([{ type: 'resume', last_seq: 4 }])
     agentComplete(latest(), 4, null)
-    expect(fake.received).toEqual([])
+    expect(fake.received.map(entry => entry.frame.type)).toEqual(['resume_complete'])
   })
 
   it('a session made before the agent exists reads the agent at its next connect', async () => {
@@ -247,15 +247,37 @@ describe('the agent link and receive-first routing (N21-D28)', () => {
     expect(socket.sent.at(-1)).toBe('{"type":"heartbeat"}')
   })
 
-  it('a session that sent no hello opens no link', async () => {
+  it('a session that sent no hello still opens a link and passes the ready resume_complete to the agent (AO15)', async () => {
     const fake = fakeAgent()
     const { session } = makeSession({ agent: () => fake.agent })
     session.preconnect(4)
     await settle()
-    latest().ready()
-    agentComplete(latest(), 4, null)
-    latest().emit(DELIVERY)
-    expect(fake.received).toEqual([])
+    const socket = latest()
+    socket.ready(NOW_S + 3600, 'conn-3')
+    expect(socket.frames()).toEqual([{ type: 'resume', last_seq: 4 }])
+    complete(socket, 4, null)
+    expect(fake.received.map(entry => entry.frame)).toEqual([{ type: 'resume_complete', replayed_through: 4, resume_seq: 4, turn: null }])
+    const link = linkOf(fake.received)
+    expect([link.chatId, link.connectionId, link.live]).toEqual([CHAT_ID, 'conn-3', true])
+    socket.emit(DELIVERY)
+    expect(fake.received.map(entry => entry.frame.type)).toEqual(['resume_complete', 'tool_use'])
+  })
+
+  it('a hello-less link leaves an ordinary turn to the session when the agent passes (AO15)', async () => {
+    const fake = fakeAgent()
+    const { session } = makeSession({ agent: () => fake.agent })
+    const { events, outcome } = startTurn(session, 'hi', 4)
+    await settle()
+    const socket = latest()
+    socket.ready()
+    complete(socket, 4, { turn_id: 'turn-1', status: 'not_found' })
+    expect(socket.frames().at(-1)).toMatchObject({ type: 'user_msg', turn_id: 'turn-1' })
+    socket.emit({ type: 'turn_begin', turn_id: 'turn-1', seq: 5 })
+    socket.emit({ type: 'block_end', seq: 6, block: { type: 'text', text: 'Hello' } })
+    socket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 6, resume_seq: 6 })
+    expect(await outcome).toBe('resolved')
+    expect(events).toEqual([{ type: 'text', text: 'Hello', seq: 6 }, { type: 'done', version: 6 }])
+    expect(fake.received.map(entry => entry.frame.type)).toEqual(['resume_complete', 'turn_begin', 'block_end', 'turn_end'])
   })
 
   it('a device tool_use during an open turn makes no render event and keeps the turn open', async () => {

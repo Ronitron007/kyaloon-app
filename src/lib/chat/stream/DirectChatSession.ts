@@ -375,7 +375,7 @@ export class DirectChatSession implements ChatTransportSession {
     this.clearTimer(conn.setupTimer)
     conn.setupTimer = null
     conn.phase = 'ready'
-    if (conn.hello && conn.connectionId !== null) {
+    if (conn.agent && conn.connectionId !== null) {
       conn.link = this.linkFor(conn, conn.connectionId)
       conn.agent?.receive(conn.link, raw)
     }
