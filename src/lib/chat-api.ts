@@ -12,12 +12,21 @@ import { createChatSocket } from './chat/socket'
 import { resolveChatTransport } from './chat/transport-config'
 import { ChatSession } from './chat/stream/ChatSession'
 import type { ChatTransportSession } from './chat/stream/ChatTransportSession'
+import type { RunEvent } from './chat/stream/events'
 import { ChatTurnError, DirectChatSession } from './chat/stream/DirectChatSession'
 
 let onChatAuthFailed: (() => void) | null = null
 
 export function setChatAuthFailedHandler(handler: (() => void) | null): void {
   onChatAuthFailed = handler
+}
+
+type RunListener = (chatId: string, event: RunEvent, runId: string) => void
+
+let onChatRunEvent: RunListener | null = null
+
+export function setChatRunListener(listener: RunListener | null): void {
+  onChatRunEvent = listener
 }
 
 const chatTransport = resolveChatTransport({
@@ -136,6 +145,7 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       onChatIdChange,
       log: (event, fields) => { console.info(event, fields) },
       agent: () => agents.current(userId),
+      onRunEvent: (id, event, runId) => { onChatRunEvent?.(id, event, runId) },
     })
   }
   return new ChatSession({

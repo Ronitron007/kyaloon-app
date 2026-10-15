@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CONTRACT_MAJOR, CONTRACT_NAME, type AgentHello } from '../../../agent/agent-contracts'
 import type { AgentClaim, AgentLink, SessionAgent } from './ChatTransportSession'
+import type { RunEvent } from './events'
 import { ChatTurnError } from './DirectChatSession'
 import type { ChatTokenResult } from '../auth-coordinator'
 import { CHAT_ID, FakeSocket, NOW_S, complete, fakeLifecycle, latest, makeSession, settle, startTurn } from './direct-test-kit'
@@ -654,5 +655,59 @@ describe('a held chat never acts for the user without a user action (AO16)', () 
     socket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 5, resume_seq: 5 })
     expect(await outcome).toBe('resolved')
     expect(events).toEqual([{ type: 'done', version: 5 }])
+  })
+})
+
+describe('the frames of a run that no client turn owns (N21-D53)', () => {
+  function runSession(held: boolean) {
+    const fake = fakeAgent()
+    if (held) fake.held.add(CHAT_ID)
+    const events: Array<[string, RunEvent, string]> = []
+    const made = makeSession({ agent: () => fake.agent, onRunEvent: (chatId, event, runId) => { events.push([chatId, event, runId]) } })
+    return { ...made, events }
+  }
+
+  function emitRun(socket: FakeSocket): void {
+    socket.emit({ type: 'turn_begin', turn_id: 'run-7', seq: 20 })
+    socket.emit({ type: 'delta', seq: 21, block: { type: 'text', text: 'Opening ' } })
+    socket.emit({ type: 'block_end', seq: 21, block: { type: 'text', text: 'Opening the product.' } })
+    socket.emit({ type: 'agent_activity', seq: 22, block: { type: 'agent_activity', tool_use_id: 'tu_22_0', name: 'browser_step', label: 'Open the product', status: 'running' } })
+    socket.emit({ type: 'turn_end', turn_id: 'run-7', seq: 23, resume_seq: 23 })
+  }
+
+  it('a held chat with no open turn sends the content frames of the run to the run listener under the run turn_id', async () => {
+    const { session, events } = runSession(true)
+    session.preconnect(4)
+    await settle()
+    readyAdvertised(latest())
+    agentComplete(latest(), 4, null)
+    emitRun(latest())
+    expect(events).toEqual([
+      [CHAT_ID, { type: 'text', text: 'Opening ', append: true, seq: 21 }, 'run-7'],
+      [CHAT_ID, { type: 'text', text: 'Opening the product.', seq: 21 }, 'run-7'],
+      [CHAT_ID, { type: 'agent_activity', tool_use_id: 'tu_22_0', name: 'browser_step', label: 'Open the product', status: 'running', seq: 22 }, 'run-7'],
+      [CHAT_ID, { type: 'done', version: 23 }, 'run-7'],
+    ])
+    expect(session.confirmedSeq).toBe(23)
+  })
+
+  it('a chat that the agent does not hold sends nothing to the run listener', async () => {
+    const { session, events } = runSession(false)
+    session.preconnect(4)
+    await settle()
+    readyAdvertised(latest())
+    agentComplete(latest(), 4, null)
+    emitRun(latest())
+    expect(events).toEqual([])
+  })
+
+  it('a frame of a run that began before this connection goes to the run listener under the connection run id', async () => {
+    const { session, events } = runSession(true)
+    session.preconnect(4)
+    await settle()
+    readyAdvertised(latest(), 'conn-9')
+    agentComplete(latest(), 4, null)
+    latest().emit({ type: 'block_end', seq: 30, block: { type: 'text', text: 'Added to the cart.' } })
+    expect(events).toEqual([[CHAT_ID, { type: 'text', text: 'Added to the cart.', seq: 30 }, 'run-conn-9']])
   })
 })

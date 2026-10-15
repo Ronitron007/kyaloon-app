@@ -2,7 +2,7 @@ import type { AgentStep } from './agent-steps'
 import { applyAgentStep, stepFromAgentActivity, stepFromToolProgress } from './agent-steps'
 import type { ChatEntry, ChatMessage, ToolUseContent } from '../chat-types'
 import { RENDER_TOOL_MAP } from './history-decode'
-import type { ChatStreamEvent, RenderEvent } from './stream/events'
+import type { ChatStreamEvent, RenderEvent, RunEvent } from './stream/events'
 import { TRACE_ENABLED } from '../trace-flag'
 
 let localIdCounter = 0
@@ -239,6 +239,14 @@ export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: st
         }],
       }
   }
+}
+
+export function reduceRunEvent(chats: Map<string, ChatEntry>, chatId: string, event: RunEvent, runId: string): Map<string, ChatEntry> {
+  const entry = chats.get(chatId)
+  if (entry === undefined) return chats
+  const next = new Map(chats)
+  next.set(chatId, reduceEntry(entry, event, runId))
+  return next
 }
 
 export function stepsForTurn(entry: ChatEntry, turnId: string | undefined, historical: AgentStep[]): AgentStep[] {

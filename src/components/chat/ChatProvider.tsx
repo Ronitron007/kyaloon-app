@@ -3,7 +3,7 @@ import { router } from 'expo-router'
 import { chatInitKey, leavesSignedInAccount } from '../../lib/auth-user'
 import * as Crypto from 'expo-crypto'
 import { useAuth } from '../../lib/auth-context'
-import { bindChatAgent, chatApi, setChatAuthFailedHandler } from '../../lib/chat-api'
+import { bindChatAgent, chatApi, setChatAuthFailedHandler, setChatRunListener } from '../../lib/chat-api'
 import type { AgentClient, AgentControls } from '../../agent/client'
 import {
   clearAccountDeviceState,
@@ -24,7 +24,7 @@ import type {
 import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
 import { entryFromHistory } from '../../lib/chat/history-entry'
-import { makeEmptyEntry, reduceEntry } from '../../lib/chat/reduce-entry'
+import { makeEmptyEntry, reduceEntry, reduceRunEvent } from '../../lib/chat/reduce-entry'
 import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
 import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
@@ -110,6 +110,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setChatAuthFailedHandler(() => { router.replace('/sign-in') })
     return () => setChatAuthFailedHandler(null)
+  }, [])
+
+  useEffect(() => {
+    setChatRunListener((chatId, event, runId) => { setChats(prev => reduceRunEvent(prev, chatId, event, runId)) })
+    return () => setChatRunListener(null)
   }, [])
 
   useEffect(() => { void removeLegacyDeviceProfile() }, [])

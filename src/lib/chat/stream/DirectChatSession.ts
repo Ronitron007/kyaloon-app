@@ -15,7 +15,7 @@ import {
   type DirectCloseAction,
   type ResumeCompleteFrame,
 } from './direct-frames'
-import type { ChatStreamEvent } from './events'
+import type { ChatStreamEvent, RunEvent } from './events'
 import { buildWorkerTurnFrame, isOutboundTextEcho, workerFrameToEvent, type WorkerTurnFrame } from './worker-frames'
 
 export type ChatTurnErrorKind = 'retryable' | 'auth' | 'unavailable' | 'invalid' | 'closed' | 'config'
@@ -51,6 +51,7 @@ export interface DirectChatSessionDeps {
   now?: () => number
   log?: (event: string, fields: Record<string, unknown>) => void
   agent?: () => SessionAgent | null
+  onRunEvent?: (chatId: string, event: RunEvent, runId: string) => void
 }
 
 export const SETUP_DEADLINE_MS = 15_000
@@ -87,6 +88,7 @@ interface Connection {
   hello: AgentHello | null
   advertised: boolean
   link: AgentLink | null
+  run: string | null
 }
 
 interface OpenTurn {
@@ -243,6 +245,7 @@ export class DirectChatSession implements ChatTransportSession {
       hello: null,
       advertised: false,
       link: null,
+      run: null,
     }
     this.conn = conn
     const result = await this.deps.auth.token(this.userId)
@@ -330,7 +333,7 @@ export class DirectChatSession implements ChatTransportSession {
       return
     }
     if (conn.phase === 'resuming') this.onResumeFrame(conn, frame)
-    else if (conn.phase === 'ready') this.onLiveFrame(frame)
+    else if (conn.phase === 'ready') this.onLiveFrame(conn, frame)
   }
 
   private onHandshakeFrame(conn: Connection, frame: Record<string, unknown>): void {
@@ -421,9 +424,12 @@ export class DirectChatSession implements ChatTransportSession {
     }
   }
 
-  private onLiveFrame(frame: Record<string, unknown>): void {
+  private onLiveFrame(conn: Connection, frame: Record<string, unknown>): void {
     const turn = this.turn
-    if (!turn) return
+    if (!turn) {
+      this.onRunFrame(conn, frame)
+      return
+    }
     if (frame.type === 'turn_begin') {
       if (frame.turn_id === turn.id && typeof frame.seq === 'number') turn.triggerSeq = frame.seq
       this.armTurnTimer(turn)
@@ -452,6 +458,29 @@ export class DirectChatSession implements ChatTransportSession {
     if (live) this.armTurnTimer(turn)
     if ((event.type === 'text' || event.type === 'reasoning') && seq !== undefined) turn.onEvent({ ...event, seq })
     else turn.onEvent(event)
+  }
+
+  private onRunFrame(conn: Connection, frame: Record<string, unknown>): void {
+    const listener = this.deps.onRunEvent
+    if (!listener || !this.held()) return
+    if (frame.type === 'turn_begin') {
+      if (typeof frame.turn_id === 'string') conn.run = frame.turn_id
+      return
+    }
+    if (frame.type === 'turn_end') {
+      const runId = typeof frame.turn_id === 'string' ? frame.turn_id : conn.run
+      conn.run = null
+      const resumeSeq = terminalResumeSeq(frame)
+      if (resumeSeq !== null) this.stableSeq = resumeSeq
+      if (runId !== null) listener(this.chatId, { type: 'done', version: this.stableSeq }, runId)
+      return
+    }
+    const event = workerFrameToEvent(frame)
+    if (!event || event.type === 'error' || event.type === 'chat_meta' || event.type === 'rebuild') return
+    const runId = conn.run ?? `run-${conn.connectionId ?? 'unknown'}`
+    conn.run = runId
+    const seq = typeof frame.seq === 'number' ? frame.seq : undefined
+    listener(this.chatId, (event.type === 'text' || event.type === 'reasoning') && seq !== undefined ? { ...event, seq } : event, runId)
   }
 
   private onChatMeta(frame: Record<string, unknown>): void {

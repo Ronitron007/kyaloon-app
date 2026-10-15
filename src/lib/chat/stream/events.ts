@@ -10,6 +10,8 @@ export type ChatStreamEvent =
   | DoneEvent
   | ErrorEvent
 
+export type RunEvent = Exclude<ChatStreamEvent, ChatMetaEvent | ErrorEvent | RebuildEvent>
+
 export interface ReasoningEvent {
   type: 'reasoning'
   text: string
