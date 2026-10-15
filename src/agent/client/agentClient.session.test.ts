@@ -159,6 +159,23 @@ describe('holds (N21-D31)', () => {
     expect([plain.sent, plainA.sent, process.client.holds(CHAT_A)]).toEqual([[], [], false])
   })
 
+  it('a step result that finishes while the chat link has no agreement is not sent on that link', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const first = process.link(rigUuid(700_000))
+    process.receive(first, rigResumeComplete(rigTask({ executorId, connectionId: first.connectionId })))
+    await rig.settle()
+    process.receive(first, rigDelivery({ link: first, executorId, toolUseId: 'tu_1_0', input: CLICK }))
+    await rig.settle()
+    expect(rig.native.held()).toBe(1)
+    first.live = false
+    const plain = process.link(rigUuid(700_001))
+    process.receive(plain, { type: 'resume_complete', replayed_through: 0, resume_seq: 0, turn: null })
+    await rig.heal()
+    expect([rig.native.steps('tu_1_0'), plain.sent.filter((text) => JSON.parse(text).type === 'tool_result')]).toEqual([1, []])
+  })
+
   it('holds is false for a live task of another executor', async () => {
     const rig = track(createRig())
     const process = rig.process()
