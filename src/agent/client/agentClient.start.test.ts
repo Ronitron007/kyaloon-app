@@ -278,7 +278,7 @@ describe('the Start (N21-D24)', () => {
     expect([startResult(rig.results(start)[0]?.text).status, (await row(process, start))?.['settled']]).toEqual(['started', 'accepted'])
   })
 
-  it('start resolves unavailable not_ready after START_TIMEOUT_MS with no answer, and a late grant then cancels the Start and loads nothing', async () => {
+  it('start resolves unavailable not_ready after START_TIMEOUT_MS with no answer, and a late grant before expires_at still loads and sends started', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     try {
       const rig = track(createRig())
@@ -295,12 +295,46 @@ describe('the Start (N21-D24)', () => {
       await vi.advanceTimersByTimeAsync(START_TIMEOUT_MS - 1)
       expect([outcome, process.client.holds(RIG_CHAT)]).toEqual([null, true])
       await vi.advanceTimersByTimeAsync(1)
-      expect([outcome, process.client.holds(RIG_CHAT)]).toEqual([{ kind: 'unavailable', reason: 'not_ready' }, false])
-      const grant = { type: 'task_start_granted', request_id: requestIdOf(link.sent[0]), task_id: RIG_TASK, tool_use_id: 'tu_1_0', executor_id: executorId, connection_id: link.connectionId, contracts: AGENT_CONTRACT, target_id: 't1', settings: RIG_SETTINGS, expires_at: rig.now() + 600_000, replayed: false }
+      expect([outcome, process.client.holds(RIG_CHAT)]).toEqual([{ kind: 'unavailable', reason: 'not_ready' }, true])
+      const requestId = requestIdOf(link.sent[0])
+      const grant = { type: 'task_start_granted', request_id: requestId, task_id: RIG_TASK, tool_use_id: 'tu_1_0', executor_id: executorId, connection_id: link.connectionId, contracts: AGENT_CONTRACT, target_id: 't1', settings: RIG_SETTINGS, expires_at: rig.now() + 600_000, replayed: false }
       expect(process.receive(link, grant)).toBe('consumed')
       await rig.heal()
       const results = link.sent.filter((text) => JSON.parse(text).type === 'tool_result')
-      expect([results.map((text) => startResult(text).status), rig.log.entries.filter((entry) => entry.kind === 'native')]).toEqual([['cancelled'], []])
+      expect([results.map((text) => startResult(text).status), rig.native.loads(requestId)]).toEqual([['started'], 1])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a Start keeps one request_id across a timeout, a retry and a reconnect, and stops the resend at expires_at', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const process = rig.process()
+      const executorId = (await process.hello()).executor_id
+      const expiresAt = rig.now() + 2 * START_TIMEOUT_MS + 10_000
+      const pending = { tool_use_id: 'tu_1_0', name: 'start_purchase_task', phase: 'start', expires_at: expiresAt } as const
+      const created = (connectionId: string) => rigTask({ executorId, connectionId, status: 'created', settings: null, active_run_id: null, executor: null, pending })
+      const first = process.link(rigUuid(700_000))
+      process.receive(first, rigResumeComplete(created(first.connectionId)))
+      await rig.settle()
+      const timedOut = startFor(process, 'tu_1_0')
+      await vi.advanceTimersByTimeAsync(START_TIMEOUT_MS)
+      expect(await timedOut).toEqual({ kind: 'unavailable', reason: 'not_ready' })
+      const retried = startFor(process, 'tu_1_0')
+      await vi.advanceTimersByTimeAsync(START_TIMEOUT_MS)
+      expect(await retried).toEqual({ kind: 'unavailable', reason: 'not_ready' })
+      const second = process.link(rigUuid(700_001))
+      process.receive(second, rigResumeComplete(created(second.connectionId)))
+      await rig.settle()
+      const ids = [...first.sent, ...second.sent].filter((text) => JSON.parse(text).type === 'task_start').map(requestIdOf)
+      expect([ids.length, new Set(ids).size, process.client.holds(RIG_CHAT)]).toEqual([3, 1, true])
+      rig.advance(expiresAt - rig.now())
+      const third = process.link(rigUuid(700_002))
+      process.receive(third, rigResumeComplete(created(third.connectionId)))
+      await rig.settle()
+      expect([third.sent.filter((text) => JSON.parse(text).type === 'task_start'), process.client.holds(RIG_CHAT)]).toEqual([[], false])
     } finally {
       vi.useRealTimers()
     }

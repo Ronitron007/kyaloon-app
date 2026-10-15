@@ -64,12 +64,16 @@ interface OpenAsk {
   readonly taskId: string
 }
 
+type StartWaiter = (outcome: StartOutcome) => void
+
 interface PendingStart {
   readonly key: CallKey
   readonly requestId: string
-  readonly text: string
   readonly task: TaskState
+  readonly expiresAt: number
+  readonly waiters: Map<StartWaiter, ReturnType<typeof setTimeout>>
   readonly settle: (outcome: StartOutcome) => void
+  text: string
 }
 
 interface Answered {
@@ -361,6 +365,28 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   }
 
   const startsOf = (key: CallKey): PendingStart[] => [...starts.values()].filter((pending) => keyId(pending.key) === keyId(key))
+
+  const openStart = (key: CallKey, requestId: string, task: TaskState, expiresAt: number, text: string): PendingStart => {
+    const pending: PendingStart = {
+      key,
+      requestId,
+      task,
+      expiresAt,
+      text,
+      waiters: new Map(),
+      settle: (outcome) => {
+        if (starts.get(requestId) !== pending) return
+        starts.delete(requestId)
+        for (const [waiter, deadline] of [...pending.waiters]) {
+          clearTimeout(deadline)
+          waiter(outcome)
+        }
+        pending.waiters.clear()
+      },
+    }
+    starts.set(requestId, pending)
+    return pending
+  }
 
   const settleStart = (pending: PendingStart, outcome: StartOutcome): void => {
     void serial(pending.key, async () => pending.settle(outcome))
@@ -770,7 +796,11 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     withLedger((active) => {
       void reconcileChat(active, link.chatId).catch(halt)
     })
-    for (const pending of [...starts.values()]) if (pending.key.chatId === link.chatId) link.send(pending.text)
+    for (const pending of [...starts.values()]) {
+      if (pending.key.chatId !== link.chatId) continue
+      if (pending.expiresAt > deps.now()) link.send(pending.text)
+      else settleStart(pending, { kind: 'unavailable', reason: 'not_ready' })
+    }
     if (!same && deps.lifecycle.isForeground()) sendHeartbeat(link.chatId)
   }
 
@@ -841,7 +871,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     holds: (chatId) => {
       if (phase !== 'running') return false
       const recent = deps.now() - RECENT_CHAT_MS
-      const starting = [...starts.values()].some((pending) => pending.key.chatId === chatId)
+      const starting = [...starts.values()].some((pending) => pending.key.chatId === chatId && pending.expiresAt > deps.now())
       return starting || (recovering.get(chatId) ?? recent) > recent || ledger?.owes(chatId, deps.now()) === true || liveTaskOfMine(chatId)
     },
     async start(request) {
@@ -853,7 +883,10 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       const active = ledger
       const state = links.get(request.chatId)
       if (active === null || state === undefined || !state.ready || !state.link.live) return { kind: 'unavailable', reason: 'not_ready' }
-      const requestId = normalizeUuid(deps.newId())
+      const key = active.key(request.chatId, request.toolUseId)
+      for (const stale of startsOf(key)) if (stale.task.task_id !== task.task_id || stale.expiresAt <= deps.now()) stale.settle({ kind: 'unavailable', reason: 'not_ready' })
+      const open = startsOf(key)[0]
+      const requestId = open?.requestId ?? normalizeUuid(deps.newId())
       const parsed = parseContract('TaskStartRequest', {
         type: 'task_start',
         request_id: requestId,
@@ -866,23 +899,16 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       })
       if (!parsed.ok) return { kind: 'refused', code: 'invalid_frame' }
       const text = JSON.stringify(parsed.value)
-      const key = active.key(request.chatId, request.toolUseId)
+      const pending = open ?? openStart(key, requestId, task, task.pending.expires_at, text)
+      pending.text = text
+      requested.add(requestId)
       return new Promise<StartOutcome>((resolve) => {
-        const pending: PendingStart = {
-          key,
-          requestId,
-          text,
-          task,
-          settle: (outcome) => {
-            if (starts.get(requestId) !== pending) return
-            clearTimeout(deadline)
-            starts.delete(requestId)
-            resolve(outcome)
-          },
+        const timeout = (): void => {
+          void serial(key, async () => {
+            if (pending.waiters.delete(resolve)) resolve({ kind: 'unavailable', reason: 'not_ready' })
+          })
         }
-        const deadline = setTimeout(() => settleStart(pending, { kind: 'unavailable', reason: 'not_ready' }), START_TIMEOUT_MS)
-        requested.add(requestId)
-        starts.set(requestId, pending)
+        pending.waiters.set(resolve, setTimeout(timeout, START_TIMEOUT_MS))
         state.link.send(text)
       })
     },
