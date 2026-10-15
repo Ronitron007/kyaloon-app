@@ -1409,6 +1409,8 @@ Each row is a default that the implementation applies. The owner can change it.
 | N21-D28 | Retry of a held chat | No limit, 5 s apart, in the foreground only. |
 | Q-a | A kill during a user take-over | The kill ends the take-over. Swift returns to `agent` mode (context question 9). |
 | Q-b | The composer during a live task | Node 22 decides. A user message during a device wait gets `tool_pending` (constraint 26). |
+| N21-D53 | Text and activity lines of a task run on the chat screen (review item 2) | Node 22 owns the display. Node 21 builds no display path. The Start result starts a new run under the submission ID, so no client turn is open. `DirectChatSession` drops its `turn_begin`, `delta`, `block_end` and `agent_activity` frames (`DirectChatSession.ts:421-423`). Recommended mechanism: the session sends each turn-less content frame of a held chat to one chat-level listener, and node 22 renders it. The alternative refetches the chat history on each `task_state` revision. The owner picks the mechanism before node 22 starts. No code in node 21 until then. |
+| N21-D54 | A contract-hash mismatch on a control tool (review item 11) | The app keeps the `cancelled` answer. The control results have no mismatch outcome, and node 21 makes no contract change. The Worker reads `cancelled` as `user_cancelled`. The fix belongs to the Worker (fail the task `contract_mismatch` when the pinned task hash differs from the connection hash) or to the next contract release (a mismatch outcome). |
 
 ## Open questions and risks
 
@@ -1472,6 +1474,21 @@ Second fix-round review (`docs/superpowers/trails/2026-10-15-node-21/fixround-re
 33. F3 (refines item 22). The session keeps a `refreshAgent` request that lands while the connection is still connecting or has an open turn. It applies the request when a connection is ready with no turn, or when the turn ends. A connection that sent the hello is never replaced.
 34. F4 (refines item 29). In Swift, `AgentBrowserController.current` returns the last attached controller only while its view is in a window. The controller holds the view weakly. So a new account's agent can never drive the web view and cookies of the previous account. A step before the new view mounts gets `no_view`.
 35. New tests cover four guards that planted faults showed untested: the final-task check of `handleDelivery` and of `askControl`, the agreement check of `send`, and the re-arm of the ack timer.
+
+Third review round (RealDose `reports/pr-review-2026-10-15-kyaloonAI-43-kyaloon-app-23.md`, the kyaloon-app#23 section), accepted by the parent:
+
+36. Item 1. `expoSqlPort` runs every `run` and `all` through one promise tail. expo-sqlite 58 runs `runAsync` on a concurrent queue and reads the connection-wide change count, so a claim could read `changes = 0` and halt the client.
+37. Item 2. N21-D53. Node 22 owns the display of task-run text. The owner picks the mechanism.
+38. Item 3. `AgentControls.phase()` returns `running`, `halted` or `stopped`. `task()` returns null while the client does not run. The client keeps its snapshots, so `stop` still clears the native task.
+39. Item 4. The binding keeps a held session that the UI closed as released. It closes the session on the first agent change where `holds` is false. `getSession` takes a released session back. An agent stop closes every released session. `BoundAgent` gets `subscribe`. A hold that ends only by the 2-hour window of an owed row closes at the next agent change or at sign-out.
+40. Item 5 (refines item 15). A Start keeps one `request_id` until the `expires_at` of its pending Start. Each ready link resends the request, and the chat stays held. `START_TIMEOUT_MS` answers only that `start()` call with `not_ready`. A retry reuses the `request_id`, and a late grant loads the page and sends `started`. A retry with other settings gets `request_conflict`.
+41. Item 6. Reconcile closes a receipt-only row with `closedTask`, so the executor check matches the live path.
+42. Item 7. Inside the native mutex, `runStep` and `loadStart` treat a chat with no task snapshot as closed.
+43. Item 8. `createAgentBrowser` sends `configureTask`, `loadUrl`, `observe`, `step` and `clearTask` only after the previous of these calls settles in Swift. The backstop of each call covers its wait. `cancel` and `getMode` do not wait.
+44. Item 9. The connection keeps `advertised` from `session_ready`. `refreshAgent` replaces a connection only when the Worker advertises the agent.
+45. Item 10. The browser lab shows only the sign-out text and mounts no view while a production agent exists. Both labs pick their view through `labViewStore`.
+46. Item 11. N21-D54. No app change.
+47. Item 12. The PR body names the launch cost for each signed-in user on the direct transport: a hidden WKWebView, a keychain item and `kyaloon-agent.db`, before node 22 ships any UI.
 
 ## Next implementation step
 
