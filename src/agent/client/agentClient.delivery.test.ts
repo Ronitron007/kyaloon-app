@@ -384,6 +384,18 @@ describe('a live delivery (N21-D15, N21-D17, N21-D18, N21-D19, N21-D20)', () => 
     expect([nativeOps(rig), resultTexts(link), (await row(process, 'tu_9_0'))?.['settled']]).toEqual([[], [], 'task_final'])
   })
 
+  it('a pending redispatch with no receipt for a final task runs no native observe, sends nothing and settles its row task_final', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const link = process.link(rigUuid(700_000))
+    process.receive(link, rigResumeComplete(rigTask({ executorId, connectionId: link.connectionId, status: 'abandoned', pending: null })))
+    await rig.settle()
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_9_0', input: CLICK, pending: true }))
+    await rig.heal()
+    expect([nativeOps(rig), resultTexts(link), (await row(process, 'tu_9_0'))?.['settled']]).toEqual([[], [], 'task_final'])
+  })
+
   it('a live delivery for a task that another executor now runs runs no native step', async () => {
     const rig = track(createRig())
     const process = rig.process()
