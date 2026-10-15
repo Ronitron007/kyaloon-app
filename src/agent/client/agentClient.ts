@@ -716,10 +716,13 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         return 'consumed'
       case 'turn_end':
         return sentTool(link, frame['turn_id']) === undefined ? 'pass' : 'consumed'
-      case 'error':
-        if (typeof frame['request_id'] !== 'string' && !(typeof frame['code'] === 'string' && BUYING_ONLY.has(frame['code'])) && sentTool(link, frame['turn_id']) === undefined) return 'pass'
+      case 'error': {
+        const code = frame['code']
+        const heartbeat = frame['turn_id'] === undefined && typeof code === 'string' && BUYING_ONLY.has(code)
+        if (typeof frame['request_id'] !== 'string' && !heartbeat && sentTool(link, frame['turn_id']) === undefined) return 'pass'
         onError(link, frame)
         return 'consumed'
+      }
       default:
         return 'pass'
     }

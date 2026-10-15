@@ -110,6 +110,14 @@ describe('frames that end no chat turn (constraint 14)', () => {
     expect(process.receive(link, { type: 'error', code: 'tool_pending', message: 'Answer the open question first.', turn_id: rigUuid(555_001) })).toBe('pass')
   })
 
+  it.each(['result_conflict', 'invalid_tool_result'])('an error with code %s that names a chat turn goes to the chat, so an MCQ answer error ends its turn at once', async (code) => {
+    const rig = track(createRig())
+    const { process, link } = await wired(rig)
+    const chatTurn = rigUuid(555_003)
+    expect(process.receive(link, { type: 'error', code, message: 'This answer is not accepted.', turn_id: chatTurn })).toBe('pass')
+    expect(process.receive(link, { type: 'error', code, message: 'This answer is not accepted.' })).toBe('consumed')
+  })
+
   it('a cancel_step frame is consumed and changes nothing', async () => {
     const rig = track(createRig())
     const { process, link } = await wired(rig)
