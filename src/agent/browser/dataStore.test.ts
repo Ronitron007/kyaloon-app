@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  AGENT_LAB_DATA_STORE_KEY,
   BROWSER_LAB_DATA_STORE_KEY,
   loadDataStoreId,
   loadUserDataStore,
@@ -8,6 +7,7 @@ import {
   userDataStoreKey,
   type KeyStore,
 } from './dataStore'
+import { AGENT_LAB_DATA_STORE_KEY } from '../lab/lab-driver'
 
 const STORED = '0f8fad5b-d9cb-469f-a165-70867728950e'
 

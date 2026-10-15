@@ -2,6 +2,8 @@ import type { TaskSettings, TaskSpec, TaskState } from '../agent-contracts'
 import { AgentBrowserError, type AgentBrowser } from '../browser/agentBrowser'
 import type { AgentUiPort, AnswerFor, ControlRequest, ControlTool, StartRequest } from '../client'
 
+export const AGENT_LAB_DATA_STORE_KEY = 'agent_browser_data_store_id.agent_lab'
+
 export const LAB_LEDGER_SQL =
   'SELECT tool_use_id, task_id, submission_id, settled, received_at FROM agent_call WHERE user_id = ? ORDER BY received_at, tool_use_id'
 

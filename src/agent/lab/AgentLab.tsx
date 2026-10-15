@@ -10,11 +10,11 @@ import { createChatSocket } from '../../lib/chat/socket'
 import type { ChatSocketOptions } from '../../lib/chat/stream/ChatSession'
 import { DirectChatSession } from '../../lib/chat/stream/DirectChatSession'
 import { createAgentBrowser } from '../browser/agentBrowser'
-import { AGENT_LAB_DATA_STORE_KEY, loadDataStoreId } from '../browser/dataStore'
+import { loadDataStoreId } from '../browser/dataStore'
 import { createAgentClient, type AgentClient, type StartRequest } from '../client'
 import { expoSqlPort } from '../client/expo-sql'
 import { labAuth } from './lab-auth'
-import { LAB_LEDGER_SQL, autoStart, describeLedgerRows, labUiPort, loggedBrowser, openStart } from './lab-driver'
+import { AGENT_LAB_DATA_STORE_KEY, LAB_LEDGER_SQL, autoStart, describeLedgerRows, labUiPort, loggedBrowser, openStart } from './lab-driver'
 
 const AGENT_LAB_TITLE = 'Kyaloon agent lab'
 

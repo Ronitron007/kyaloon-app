@@ -1,7 +1,5 @@
 export const BROWSER_LAB_DATA_STORE_KEY = 'agent_browser_data_store_id'
 
-export const AGENT_LAB_DATA_STORE_KEY = 'agent_browser_data_store_id.agent_lab'
-
 const USER_KEY_PREFIX = 'agent_browser_data_store_id.user.'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
