@@ -67,7 +67,7 @@ export class LedgerCorrupt extends Error {}
 export interface UserLedger {
   readonly userId: string
   readonly executorId: string
-  readonly chatsToOpen: readonly string[]
+  readonly chatsToOpen: ReadonlyMap<string, number>
   key(chatId: string, toolUseId: string): CallKey
   find(key: CallKey): Promise<CallRecord | null>
   open(chatId: string): Promise<readonly CallRecord[]>
@@ -76,7 +76,7 @@ export interface UserLedger {
   settle(key: CallKey, submissionId: string, settlement: Settlement, now: number): Promise<boolean>
   closeFinal(key: CallKey, now: number): Promise<boolean>
   recordConflict(key: CallKey, callJson: string): Promise<void>
-  owes(chatId: string): boolean
+  owes(chatId: string, now: number): boolean
   forget(): Promise<void>
 }
 
@@ -107,6 +107,12 @@ type Row = Readonly<Record<string, unknown>>
 function text(row: Row, column: string): string {
   const value = row[column]
   if (typeof value !== 'string') throw new LedgerCorrupt(`agent ledger column ${column} is not text`)
+  return value
+}
+
+function integer(row: Row, column: string): number {
+  const value = row[column]
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) throw new LedgerCorrupt(`agent ledger column ${column} is not an integer`)
   return value
 }
 
@@ -155,23 +161,24 @@ export async function openUserLedger(sql: SqlPort, userId: string, newId: () => 
     }
   }
   await sql.run('DELETE FROM agent_executor WHERE user_id <> ?', [userId])
-  await sql.run('DELETE FROM agent_call WHERE user_id = ? AND settled IS NOT NULL AND settled_at < ?', [userId, now - LOCAL_RECORD_RETENTION_MS])
+  const retained = now - LOCAL_RECORD_RETENTION_MS
+  await sql.run('DELETE FROM agent_call WHERE user_id = ? AND (settled_at < ? OR (settled IS NULL AND received_at < ?))', [userId, retained, retained])
   await sql.run('INSERT INTO agent_executor (user_id, executor_id, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING', [userId, normalizeUuid(newId()), now])
   const [executorRow] = await sql.all('SELECT executor_id FROM agent_executor WHERE user_id = ?', [userId])
   const executor = Uuid.safeParse(executorRow?.executor_id)
   if (!executor.success) throw new LedgerCorrupt('agent ledger executor ID is not a UUID')
   const executorId = executor.data
   const chatRows = await sql.all(
-    'SELECT DISTINCT chat_id FROM agent_call WHERE user_id = ? AND (settled IS NULL OR received_at > ?) ORDER BY chat_id',
+    'SELECT chat_id, MAX(received_at) AS received_at FROM agent_call WHERE user_id = ? AND received_at > ? GROUP BY chat_id ORDER BY chat_id',
     [userId, now - RECENT_CHAT_MS],
   )
-  const chatsToOpen = chatRows.map((row) => text(row, 'chat_id'))
-  const owedRows = await sql.all('SELECT chat_id, tool_use_id FROM agent_call WHERE user_id = ? AND frame_json IS NOT NULL AND settled IS NULL', [userId])
-  const owed = new Map<string, Set<string>>()
-  for (const row of owedRows) {
-    const chatId = text(row, 'chat_id')
-    owed.set(chatId, (owed.get(chatId) ?? new Set<string>()).add(text(row, 'tool_use_id')))
+  const chatsToOpen = new Map(chatRows.map((row) => [text(row, 'chat_id'), integer(row, 'received_at')] as const))
+  const owedRows = await sql.all('SELECT chat_id, tool_use_id, received_at FROM agent_call WHERE user_id = ? AND frame_json IS NOT NULL AND settled IS NULL', [userId])
+  const owed = new Map<string, Map<string, number>>()
+  const owe = (chatId: string, toolUseId: string, receivedAt: number): void => {
+    owed.set(chatId, (owed.get(chatId) ?? new Map<string, number>()).set(toolUseId, receivedAt))
   }
+  for (const row of owedRows) owe(text(row, 'chat_id'), text(row, 'tool_use_id'), integer(row, 'received_at'))
 
   const key = (chatId: string, toolUseId: string): CallKey => ({ userId, chatId, toolUseId, [callKeyBrand]: true })
 
@@ -212,7 +219,9 @@ export async function openUserLedger(sql: SqlPort, userId: string, newId: () => 
     async storeFrame(callKey, receipt, frame, at) {
       const { changes } = await sql.run(STORE, [...keyParams(callKey), receipt.taskId, receipt.callJson, at, frame.text, frame.submissionId])
       if (changes === 0) throw new LedgerRefused('agent ledger refused the frame')
-      owed.set(callKey.chatId, (owed.get(callKey.chatId) ?? new Set<string>()).add(callKey.toolUseId))
+      const [row] = await sql.all(`SELECT received_at FROM agent_call WHERE ${KEY_WHERE}`, keyParams(callKey))
+      if (row === undefined) throw new LedgerRefused('agent ledger lost the stored frame')
+      owe(callKey.chatId, callKey.toolUseId, integer(row, 'received_at'))
     },
     async settle(callKey, submissionId, settlement, at) {
       const { changes } = await sql.run(
@@ -237,8 +246,8 @@ export async function openUserLedger(sql: SqlPort, userId: string, newId: () => 
         callJson,
       ])
     },
-    owes(chatId) {
-      return (owed.get(chatId)?.size ?? 0) > 0
+    owes(chatId, at) {
+      return [...(owed.get(chatId)?.values() ?? [])].some((receivedAt) => receivedAt > at - RECENT_CHAT_MS)
     },
     async forget() {
       await sql.run('DELETE FROM agent_executor WHERE user_id = ?', [userId])

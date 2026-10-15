@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { canonicalJson, parseContract, type JsonObject } from '../agent-contracts'
 import { HELLO_TIMEOUT_MS } from './agentClient'
+import { RECENT_CHAT_MS } from './ledger'
 import { buildResultFrame } from './results'
 import { createSharedLog } from './testing/log'
 import { nodeSqlPort, type NodeSqlPort } from './testing/sql-node'
@@ -98,6 +99,39 @@ describe('holds (N21-D31)', () => {
     expect([CHAT_A, CHAT_B, CHAT_C].map((chat) => process.client.holds(chat))).toEqual([false, false, true])
     process.receive(linkC, { type: 'task_state', task: rigTask({ executorId, connectionId: linkC.connectionId, revision: 9, status: 'expired' }) })
     expect(process.client.holds(CHAT_C)).toBe(false)
+  })
+
+  it('a recovering chat and an owed row stop holding their chats 2 hours after the row, so a chat that cannot settle is not held forever', async () => {
+    const rig = track(createRig())
+    const seed = await rig.seed()
+    const receipt = { taskId: RIG_TASK, callJson: canonicalJson({ name: 'browser_step', input: CLICK }) }
+    await seed.claim(seed.key(CHAT_A, 'tu_1_0'), receipt, rig.now())
+    await seed.storeFrame(seed.key(CHAT_B, 'tu_1_0'), receipt, { submissionId: rigUuid(600_000), text: frameFor(seed.executorId, 'tu_1_0', rigUuid(600_000)) }, rig.now())
+    const process = rig.process()
+    await process.hello()
+    const linkB = process.link(rigUuid(700_002), CHAT_B)
+    process.receive(linkB, rigResumeComplete(null))
+    await rig.heal()
+    rig.advance(RECENT_CHAT_MS - 1)
+    expect([CHAT_A, CHAT_B].map((chat) => process.client.holds(chat))).toEqual([true, true])
+    rig.advance(1)
+    expect([CHAT_A, CHAT_B].map((chat) => process.client.holds(chat))).toEqual([false, false])
+  })
+
+  it.each([
+    ['a v1 resume_complete', { type: 'resume_complete', replayed_through: 0, resume_seq: 0, turn: null }],
+    ['a contract_mismatch agreement', rigResumeComplete(null, 'contract_mismatch')],
+  ])('%s clears the task snapshot, so a stale live task no longer holds the chat', async (_name, complete) => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const first = process.link(rigUuid(700_000))
+    process.receive(first, rigResumeComplete(rigTask({ executorId, connectionId: first.connectionId })))
+    await rig.heal()
+    expect([process.client.holds(RIG_CHAT), process.client.task(RIG_CHAT)?.status]).toEqual([true, 'running'])
+    process.receive(process.link(rigUuid(700_001)), complete)
+    await rig.heal()
+    expect([process.client.holds(RIG_CHAT), process.client.task(RIG_CHAT)]).toEqual([false, null])
   })
 
   it('holds is false for a live task of another executor', async () => {

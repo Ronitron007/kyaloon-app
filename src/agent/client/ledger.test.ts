@@ -175,8 +175,8 @@ describe('the call ledger schema (N21-D11, N21-D16)', () => {
     await second.run('PRAGMA foreign_keys = OFF')
     const other = await openUserLedger(second, OTHER_USER, uuids(10), NOW)
     expect(other.executorId).toBe(uuid(10))
-    expect(other.chatsToOpen).toEqual([])
-    expect(other.owes(CHAT)).toBe(false)
+    expect([...other.chatsToOpen]).toEqual([])
+    expect(other.owes(CHAT, NOW)).toBe(false)
     expect(await second.all('SELECT user_id, executor_id FROM agent_executor')).toEqual([{ user_id: OTHER_USER, executor_id: uuid(10) }])
     expect(await second.all('SELECT tool_use_id FROM agent_call')).toEqual([])
     second.close()
@@ -248,7 +248,7 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     const ledger = await ledgerOn(first)
     const key = ledger.key(CHAT, 'tu_start')
     first.killAfterWrites(1)
-    await ledger.storeFrame(key, START, frame(1), NOW + 3)
+    await expect(ledger.storeFrame(key, START, frame(1), NOW + 3)).rejects.toThrow('killed')
     const second = nodeSqlPort(path, createSharedLog(), 2)
     const reopened = await ledgerOn(second)
     expect(await reopened.find(reopened.key(CHAT, 'tu_start'))).toEqual({
@@ -278,7 +278,7 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     await ledger.claim(key, STEP, NOW)
     await expect(ledger.storeFrame(key, { ...STEP, taskId: OTHER_TASK }, frame(1), NOW)).rejects.toBeInstanceOf(LedgerRefused)
     expect(await ledger.find(key)).toMatchObject({ taskId: TASK, frame: null })
-    expect(ledger.owes(CHAT)).toBe(false)
+    expect(ledger.owes(CHAT, NOW)).toBe(false)
   })
 
   it('storeFrame with another call_json throws, unless it equals conflict_json', async () => {
@@ -300,7 +300,7 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     await ledger.closeFinal(key, NOW)
     await expect(ledger.storeFrame(key, STEP, frame(1), NOW)).rejects.toBeInstanceOf(LedgerRefused)
     expect(await ledger.find(key)).toMatchObject({ frame: null, settled: 'task_final' })
-    expect(ledger.owes(CHAT)).toBe(false)
+    expect(ledger.owes(CHAT, NOW)).toBe(false)
   })
 
   it('settle needs the stored submission_id and works once', async () => {
@@ -322,19 +322,19 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     const ledger = await ledgerOn(first)
     const key = ledger.key(CHAT, 'tu_1')
     await ledger.claim(key, STEP, NOW)
-    expect(ledger.owes(CHAT)).toBe(false)
+    expect(ledger.owes(CHAT, NOW)).toBe(false)
     await ledger.storeFrame(key, STEP, frame(1), NOW)
-    expect([ledger.owes(CHAT), ledger.owes(OTHER_CHAT)]).toEqual([true, false])
+    expect([ledger.owes(CHAT, NOW), ledger.owes(OTHER_CHAT, NOW)]).toEqual([true, false])
     expect(await ledger.settle(key, frame(9).submissionId, 'accepted', NOW)).toBe(false)
-    expect(ledger.owes(CHAT)).toBe(true)
+    expect(ledger.owes(CHAT, NOW)).toBe(true)
     first.close()
     const second = nodeSqlPort(path, createSharedLog(), 2)
     const reopened = await ledgerOn(second)
-    expect(reopened.owes(CHAT)).toBe(true)
+    expect(reopened.owes(CHAT, NOW)).toBe(true)
     expect(await reopened.settle(reopened.key(CHAT, 'tu_1'), frame(1).submissionId, 'accepted', NOW)).toBe(true)
-    expect(reopened.owes(CHAT)).toBe(false)
+    expect(reopened.owes(CHAT, NOW)).toBe(false)
     expect(await reopened.settle(reopened.key(CHAT, 'tu_1'), frame(1).submissionId, 'accepted', NOW)).toBe(false)
-    expect(reopened.owes(CHAT)).toBe(false)
+    expect(reopened.owes(CHAT, NOW)).toBe(false)
     second.close()
   })
 
@@ -343,9 +343,9 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     await ledger.storeFrame(ledger.key(CHAT, 'tu_1'), STEP, frame(1), NOW)
     await ledger.storeFrame(ledger.key(CHAT, 'tu_2'), STEP, frame(2), NOW)
     expect(await ledger.settle(ledger.key(CHAT, 'tu_1'), frame(1).submissionId, 'accepted', NOW)).toBe(true)
-    expect(ledger.owes(CHAT)).toBe(true)
+    expect(ledger.owes(CHAT, NOW)).toBe(true)
     expect(await ledger.settle(ledger.key(CHAT, 'tu_2'), frame(2).submissionId, 'accepted', NOW)).toBe(true)
-    expect(ledger.owes(CHAT)).toBe(false)
+    expect(ledger.owes(CHAT, NOW)).toBe(false)
   })
 
   it('closeFinal settles only a receipt-only row', async () => {
@@ -357,7 +357,7 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     await ledger.storeFrame(sent, STEP, frame(2), NOW)
     expect(await ledger.closeFinal(sent, NOW + 1)).toBe(false)
     expect((await ledger.find(sent))?.settled).toBeNull()
-    expect(ledger.owes(CHAT)).toBe(true)
+    expect(ledger.owes(CHAT, NOW)).toBe(true)
     expect(await ledger.closeFinal(bare, NOW + 2)).toBe(true)
     expect(await ledger.closeFinal(bare, NOW + 3)).toBe(false)
     expect((await ledger.find(bare))?.settled).toBe('task_final')
@@ -376,24 +376,27 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     expect((await ledger.find(key))?.conflictJson).toBe(OTHER_STEP.callJson)
   })
 
-  it('the prune deletes settled rows older than 7 days and keeps unsettled rows', async () => {
+  it('the prune deletes settled rows older than 7 days and unsettled rows received more than 7 days ago, so a row that cannot settle does not live forever', async () => {
     const path = tempFile()
     const first = nodeSqlPort(path, createSharedLog(), 1)
     const old = NOW - 30 * DAY_MS
+    const edge = NOW - LOCAL_RECORD_RETENTION_MS
     const ledger = await ledgerOn(first, USER, old)
     await ledger.storeFrame(ledger.key(CHAT, 'tu_old_settled'), STEP, frame(1), old)
-    await ledger.settle(ledger.key(CHAT, 'tu_old_settled'), frame(1).submissionId, 'accepted', NOW - LOCAL_RECORD_RETENTION_MS - 1)
+    await ledger.settle(ledger.key(CHAT, 'tu_old_settled'), frame(1).submissionId, 'accepted', edge - 1)
     await ledger.storeFrame(ledger.key(CHAT, 'tu_edge_settled'), STEP, frame(2), old)
-    await ledger.settle(ledger.key(CHAT, 'tu_edge_settled'), frame(2).submissionId, 'accepted', NOW - LOCAL_RECORD_RETENTION_MS)
-    await ledger.storeFrame(ledger.key(CHAT, 'tu_old_owed'), STEP, frame(3), old)
-    await ledger.claim(ledger.key(CHAT, 'tu_old_receipt'), STEP, old)
+    await ledger.settle(ledger.key(CHAT, 'tu_edge_settled'), frame(2).submissionId, 'accepted', edge)
+    await ledger.storeFrame(ledger.key(CHAT, 'tu_old_owed'), STEP, frame(3), edge - 1)
+    await ledger.claim(ledger.key(CHAT, 'tu_old_receipt'), STEP, edge - 1)
+    await ledger.storeFrame(ledger.key(CHAT, 'tu_edge_owed'), STEP, frame(4), edge)
+    await ledger.claim(ledger.key(CHAT, 'tu_edge_receipt'), STEP, edge)
     first.close()
     const second = nodeSqlPort(path, createSharedLog(), 2)
     await ledgerOn(second)
     expect(await second.all('SELECT tool_use_id FROM agent_call ORDER BY tool_use_id')).toEqual([
+      { tool_use_id: 'tu_edge_owed' },
+      { tool_use_id: 'tu_edge_receipt' },
       { tool_use_id: 'tu_edge_settled' },
-      { tool_use_id: 'tu_old_owed' },
-      { tool_use_id: 'tu_old_receipt' },
     ])
     second.close()
   })
@@ -426,12 +429,13 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     await expect(ledger.claim(ledger.key(CHAT, 'tu_3'), STEP, NOW)).rejects.toThrow(/FOREIGN KEY constraint failed/)
   })
 
-  it('chatsToOpen lists chats with open rows or rows newer than 2 hours', async () => {
+  it('chatsToOpen lists only chats with a row newer than 2 hours, so an old owed row does not reopen its chat at each launch', async () => {
     const path = tempFile()
     const first = nodeSqlPort(path, createSharedLog(), 1)
     const ledger = await ledgerOn(first, USER, NOW - DAY_MS)
-    await ledger.claim(ledger.key('chat-open-receipt', 'tu_1'), STEP, NOW - DAY_MS)
-    await ledger.storeFrame(ledger.key('chat-open-frame', 'tu_1'), STEP, frame(1), NOW - DAY_MS)
+    await ledger.claim(ledger.key('chat-old-receipt', 'tu_1'), STEP, NOW - DAY_MS)
+    await ledger.storeFrame(ledger.key('chat-old-frame', 'tu_1'), STEP, frame(1), NOW - RECENT_CHAT_MS)
+    await ledger.claim(ledger.key('chat-new-receipt', 'tu_1'), STEP, NOW - RECENT_CHAT_MS + 1)
     await ledger.storeFrame(ledger.key('chat-recent', 'tu_1'), STEP, frame(2), NOW - RECENT_CHAT_MS + 1)
     await ledger.settle(ledger.key('chat-recent', 'tu_1'), frame(2).submissionId, 'accepted', NOW - RECENT_CHAT_MS + 2)
     await ledger.storeFrame(ledger.key('chat-stale', 'tu_1'), STEP, frame(3), NOW - RECENT_CHAT_MS - 1)
@@ -441,7 +445,25 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     first.close()
     const second = nodeSqlPort(path, createSharedLog(), 2)
     const reopened = await ledgerOn(second)
-    expect([...reopened.chatsToOpen].sort()).toEqual(['chat-open-frame', 'chat-open-receipt', 'chat-recent'])
+    expect([...reopened.chatsToOpen].sort()).toEqual([
+      ['chat-new-receipt', NOW - RECENT_CHAT_MS + 1],
+      ['chat-recent', NOW - RECENT_CHAT_MS + 1],
+    ])
+    second.close()
+  })
+
+  it('owes turns false 2 hours after the receipt of the owed row, so a frame that cannot settle does not hold its chat forever', async () => {
+    const path = tempFile()
+    const first = nodeSqlPort(path, createSharedLog(), 1)
+    const ledger = await ledgerOn(first, USER, NOW)
+    await ledger.storeFrame(ledger.key(CHAT, 'tu_1'), STEP, frame(1), NOW)
+    await ledger.claim(ledger.key(OTHER_CHAT, 'tu_2'), STEP, NOW)
+    await ledger.storeFrame(ledger.key(OTHER_CHAT, 'tu_2'), STEP, frame(2), NOW + 60_000)
+    const ages = (opened: UserLedger) => [opened.owes(CHAT, NOW + RECENT_CHAT_MS - 1), opened.owes(CHAT, NOW + RECENT_CHAT_MS), opened.owes(OTHER_CHAT, NOW + RECENT_CHAT_MS - 1), opened.owes(OTHER_CHAT, NOW + RECENT_CHAT_MS)]
+    expect(ages(ledger)).toEqual([true, false, true, false])
+    first.close()
+    const second = nodeSqlPort(path, createSharedLog(), 2)
+    expect(ages(await ledgerOn(second, USER, NOW + 1))).toEqual([true, false, true, false])
     second.close()
   })
 
@@ -503,7 +525,7 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     await expect(ledger.closeFinal(key, NOW)).rejects.toThrow('killed')
     await expect(ledger.recordConflict(key, OTHER_STEP.callJson)).rejects.toThrow('killed')
     await expect(ledger.forget()).rejects.toThrow('killed')
-    expect([ledger.owes(CHAT), ledger.owes(OTHER_CHAT)]).toEqual([true, false])
+    expect([ledger.owes(CHAT, NOW), ledger.owes(OTHER_CHAT, NOW)]).toEqual([true, false])
     const dead = memory()
     dead.killAfterWrites(0)
     await expect(ledgerOn(dead)).rejects.toThrow('killed')

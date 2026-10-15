@@ -20,7 +20,7 @@ import type { AgentClaim, AgentLink } from '../../lib/chat/stream/ChatTransportS
 import type { AppLifecycle } from '../../lib/chat/stream/DirectChatSession'
 import type { AgentClient, AgentUiPort, CancelStartOutcome, ControlTool, StartOutcome, StepView } from './api'
 import { AGENT_CONTRACT } from './contract'
-import { openUserLedger, type CallKey, type CallRecord, type Receipt, type Settlement, type StoredFrame, type UserLedger } from './ledger'
+import { RECENT_CHAT_MS, openUserLedger, type CallKey, type CallRecord, type Receipt, type Settlement, type StoredFrame, type UserLedger } from './ledger'
 import { LOAD_DEADLINE_MS, OBSERVE_DEADLINE_MS, buildResultFrame, nativeContext, stepOutcomeOf, toStepRequest, type HeldCall, type StepOutcome, type UnknownReason } from './results'
 import type { SqlPort } from './sql'
 
@@ -187,7 +187,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const links = new Map<string, LinkState>()
   const tasks = new Map<string, TaskState>()
   const steps = new Map<string, StepView>()
-  const recovering = new Set<string>()
+  const recovering = new Map<string, number>()
   const queues = new Map<string, Promise<unknown>>()
   const asks = new Map<string, OpenAsk>()
   const starts = new Map<string, PendingStart>()
@@ -197,7 +197,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const opened: Promise<UserLedger | null> = openUserLedger(deps.sql, deps.userId, deps.newId, deps.now()).then(
     (value) => {
       ledger = value
-      for (const chatId of value.chatsToOpen) recovering.add(chatId)
+      for (const [chatId, receivedAt] of value.chatsToOpen) recovering.set(chatId, receivedAt)
       return value
     },
     (error: unknown) => {
@@ -256,7 +256,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   void opened
     .then((value) => {
       if (value === null || phase !== 'running') return
-      for (const chatId of value.chatsToOpen) deps.openChat(chatId)
+      for (const chatId of value.chatsToOpen.keys()) deps.openChat(chatId)
     })
     .catch(halt)
 
@@ -670,6 +670,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     recovering.delete(link.chatId)
     if (!complete.ok || complete.value.agent.status !== 'ready') {
       links.set(link.chatId, { link, ready: false, sent })
+      if (tasks.has(link.chatId)) setTask(link.chatId, null)
       return
     }
     links.set(link.chatId, { link, ready: true, sent })
@@ -732,7 +733,11 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       if (value === null || phase !== 'running') return null
       return { protocol: 1, contracts: AGENT_CONTRACT, executor_id: value.executorId }
     },
-    holds: (chatId) => phase === 'running' && (recovering.has(chatId) || ledger?.owes(chatId) === true || liveTaskOfMine(chatId)),
+    holds: (chatId) => {
+      if (phase !== 'running') return false
+      const recent = deps.now() - RECENT_CHAT_MS
+      return (recovering.get(chatId) ?? recent) > recent || ledger?.owes(chatId, deps.now()) === true || liveTaskOfMine(chatId)
+    },
     async start(request) {
       if (phase !== 'running') return { kind: 'unavailable', reason: 'stopped' }
       const task = tasks.get(request.chatId)
