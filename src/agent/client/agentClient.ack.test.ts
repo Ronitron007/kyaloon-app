@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JsonObject } from '../agent-contracts'
+import { ACK_TIMEOUT_MS } from './agentClient'
 import { RIG_CHAT, createRig, rigDelivery, rigUuid, type Rig, type RigLink, type RigProcess } from './testing/client-rig'
 
 const CLICK: JsonObject = { status_line: 'Open the product', actions: [{ type: 'click', ref: 3 }] }
@@ -97,6 +98,63 @@ describe('acks (N21-D26)', () => {
     expect(new Set(sent.map((send) => send.text)).size).toBe(1)
     expect(rig.worker.dispositions(id)).toEqual(['executor_mismatch', 'accepted'])
     expect([(await row(process, id))?.['settled'], rig.native.steps(id)]).toEqual(['accepted', 1])
+  })
+})
+
+describe('the ack timer', () => {
+  it('an unacked result on a live link replaces the link after ACK_TIMEOUT_MS, and an acked result replaces nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const { link } = await wired(rig)
+      const acked = rig.issue('browser_step', CLICK)
+      await rig.heal()
+      await vi.advanceTimersByTimeAsync(2 * ACK_TIMEOUT_MS)
+      expect([rig.worker.dispositions(acked), link.replaced]).toEqual([['accepted'], []])
+      rig.worker.loseNextAck()
+      rig.issue('browser_step', CLICK)
+      await rig.heal()
+      await vi.advanceTimersByTimeAsync(ACK_TIMEOUT_MS - 1)
+      expect(link.replaced).toEqual([])
+      await vi.advanceTimersByTimeAsync(ACK_TIMEOUT_MS)
+      expect(link.replaced).toEqual(['ack_timeout'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a result error that leaves the row owed replaces the link after ACK_TIMEOUT_MS, so the next resume resends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const { process, link } = await wired(rig)
+      const id = rig.issue('browser_step', CLICK)
+      await rig.settle()
+      const thief = rig.worker.openSocket()
+      rig.worker.receive(thief.connectionId, JSON.stringify({ type: 'resume', last_seq: 0, agent: await process.hello() }))
+      await rig.release()
+      expect([rig.worker.dispositions(id), (await row(process, id))?.['settled'], link.replaced]).toEqual([['executor_mismatch'], null, []])
+      await vi.advanceTimersByTimeAsync(2 * ACK_TIMEOUT_MS)
+      expect(link.replaced).toEqual(['ack_timeout'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a dead link gets no replace from the ack timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const { link } = await wired(rig)
+      rig.worker.loseNextAck()
+      rig.issue('browser_step', CLICK)
+      await rig.heal()
+      rig.drop(link)
+      await vi.advanceTimersByTimeAsync(2 * ACK_TIMEOUT_MS)
+      expect(link.replaced).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

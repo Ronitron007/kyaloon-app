@@ -348,6 +348,15 @@ describe('the call ledger statements (N21-D12, N21-D13, N21-D14)', () => {
     expect(ledger.owes(CHAT, NOW)).toBe(false)
   })
 
+  it('owesCall is true only for a key whose stored frame has no settlement', async () => {
+    const ledger = await ledgerOn(memory())
+    await ledger.claim(ledger.key(CHAT, 'tu_receipt'), STEP, NOW)
+    await ledger.storeFrame(ledger.key(CHAT, 'tu_1'), STEP, frame(1), NOW)
+    await ledger.storeFrame(ledger.key(CHAT, 'tu_2'), STEP, frame(2), NOW)
+    await ledger.settle(ledger.key(CHAT, 'tu_2'), frame(2).submissionId, 'accepted', NOW)
+    expect(['tu_receipt', 'tu_1', 'tu_2'].map((id) => ledger.owesCall(ledger.key(CHAT, id)))).toEqual([false, true, false])
+  })
+
   it('closeFinal settles only a receipt-only row', async () => {
     const sql = memory()
     const ledger = await ledgerOn(sql)

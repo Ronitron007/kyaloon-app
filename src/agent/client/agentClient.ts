@@ -38,6 +38,7 @@ export interface AgentDeps {
 
 export const HELLO_TIMEOUT_MS = 2000
 export const START_TIMEOUT_MS = 30_000
+export const ACK_TIMEOUT_MS = 20_000
 
 const CHAT_CODES: ReadonlySet<string> = new Set(ChatErrorCode.options)
 const BUYING_ONLY: ReadonlySet<string> = new Set(BuyingErrorCode.options.filter((code) => !CHAT_CODES.has(code)))
@@ -194,6 +195,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const queues = new Map<string, Promise<unknown>>()
   const asks = new Map<string, OpenAsk>()
   const starts = new Map<string, PendingStart>()
+  const ackTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const requested = new Set<string>()
   const uiWaiters = new Set<(port: AgentUiPort) => void>()
   const listeners = new Set<() => void>()
@@ -250,6 +252,8 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const shutdown = (): void => {
     stopHeartbeat()
+    for (const timer of ackTimers.values()) clearTimeout(timer)
+    ackTimers.clear()
     for (const ask of asks.values()) ask.controller.abort()
     for (const pending of [...starts.values()]) pending.settle({ kind: 'unavailable', reason: 'stopped' })
   }
@@ -320,7 +324,27 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     if (phase !== 'running') return
     const state = links.get(key.chatId)
     if (state === undefined || !state.ready || !state.link.live || state.sent.has(frame.submissionId)) return
-    if (state.link.send(frame.text)) state.sent.set(frame.submissionId, key.toolUseId)
+    if (!state.link.send(frame.text)) return
+    state.sent.set(frame.submissionId, key.toolUseId)
+    watchAcks(key.chatId, state.link.connectionId)
+  }
+
+  const watchAcks = (chatId: string, connectionId: string): void => {
+    if (ackTimers.has(connectionId)) return
+    const watched = [...(links.get(chatId)?.sent.keys() ?? [])]
+    const check = (): void => {
+      ackTimers.delete(connectionId)
+      const state = links.get(chatId)
+      const active = ledger
+      if (phase !== 'running' || active === null || state === undefined || state.link.connectionId !== connectionId || !state.link.live) return
+      const owed = (submissionId: string): boolean => {
+        const toolUseId = state.sent.get(submissionId)
+        return toolUseId !== undefined && active.owesCall(active.key(chatId, toolUseId))
+      }
+      if (watched.some(owed)) state.link.replace('ack_timeout')
+      else if ([...state.sent.keys()].some(owed)) watchAcks(chatId, connectionId)
+    }
+    ackTimers.set(connectionId, setTimeout(check, ACK_TIMEOUT_MS))
   }
 
   const sentTool = (link: AgentLink, turnId: unknown): string | undefined => {

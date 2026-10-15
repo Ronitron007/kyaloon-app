@@ -77,6 +77,7 @@ export interface UserLedger {
   closeFinal(key: CallKey, now: number): Promise<boolean>
   recordConflict(key: CallKey, callJson: string): Promise<void>
   owes(chatId: string, now: number): boolean
+  owesCall(key: CallKey): boolean
   forget(): Promise<void>
 }
 
@@ -248,6 +249,9 @@ export async function openUserLedger(sql: SqlPort, userId: string, newId: () => 
     },
     owes(chatId, at) {
       return [...(owed.get(chatId)?.values() ?? [])].some((receivedAt) => receivedAt > at - RECENT_CHAT_MS)
+    },
+    owesCall(callKey) {
+      return owed.get(callKey.chatId)?.has(callKey.toolUseId) === true
     },
     async forget() {
       await sql.run('DELETE FROM agent_executor WHERE user_id = ?', [userId])
