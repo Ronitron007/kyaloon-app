@@ -256,10 +256,8 @@ export const MIGRATION_1: readonly string[] = [
      PRIMARY KEY (user_id, chat_id, tool_use_id),
      CHECK ((frame_json IS NULL) = (submission_id IS NULL)),
      CHECK ((settled IS NULL) = (settled_at IS NULL)),
-     CHECK (settled IS NULL OR settled IN ('accepted', 'duplicate', 'late_recorded', 'rejected', 'result_conflict', 'turn_conflict', 'unknown_call', 'task_final')),
      CHECK (settled IS NULL OR (settled = 'task_final') = (frame_json IS NULL))
    ) STRICT, WITHOUT ROWID`,
-  `CREATE INDEX agent_call_open ON agent_call (user_id, chat_id) WHERE settled IS NULL`,
 ]
 ```
 
@@ -276,7 +274,7 @@ export const MIGRATION_1: readonly string[] = [
 
 Node 06 design section 10.2 lists more fields (`W:docs/superpowers/specs/2026-10-04-node-06-shared-contracts-design.md:593`). The design keeps only the facts that the delivery matrix, the reconcile and the builder read. The executor ID is the executor row. The contract hash is a constant of the build. The call digest is `call_json`. The ack is `settled`.
 
-The `settled` list in the DDL is frozen text. A unit test checks that every `ToolResultAck['disposition']` value (C:806-817) and every value of the TS `Settlement` type passes the `CHECK`. So the TS list and the DDL cannot drift without a red test.
+The DDL holds no list of settlement values, because the contract owns them (reconciliation item 28). The ledger parses each `settled` value at the boundary and throws `LedgerCorrupt` on an unknown one.
 
 ### The ledger statements
 
@@ -284,16 +282,16 @@ Every transition is one statement. The guard makes a repeat a no-op or a refusal
 
 | Transition | Statement | Zero rows changed means |
 |---|---|---|
-| Open | `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = FULL`, then migrate inside `BEGIN` and `COMMIT` with `PRAGMA user_version = 1` | not applicable |
+| Open | `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = FULL`, `PRAGMA secure_delete = ON`, then migrate inside `BEGIN` and `COMMIT` with `PRAGMA user_version = 1`, and `ROLLBACK` when a statement fails | not applicable |
 | Bind | `DELETE FROM agent_executor WHERE user_id <> ?` | No other user. The cascade deletes the calls of another user. |
-| Prune | `DELETE FROM agent_call WHERE user_id = ? AND settled IS NOT NULL AND settled_at < ?` (7 days, C:3414) | Nothing old |
+| Prune | `DELETE FROM agent_call WHERE user_id = ? AND (settled_at < ? OR (settled IS NULL AND received_at < ?))` (7 days, C:3414, reconciliation item 21) | Nothing old |
 | Executor | `INSERT INTO agent_executor (user_id, executor_id, created_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO NOTHING`, then a `SELECT` | The ID exists. Read it. |
 | Claim | `INSERT INTO agent_call (user_id, chat_id, tool_use_id, task_id, call_json, received_at) VALUES (...) ON CONFLICT DO NOTHING` | A receipt exists. Read it. |
 | Store | the upsert below | Refused. The client halts (N21-D15). |
 | Settle | `UPDATE agent_call SET settled = ?, settled_at = ? WHERE <key> AND submission_id = ? AND settled IS NULL` | A stale or repeated answer |
 | Close final | `UPDATE agent_call SET settled = 'task_final', settled_at = ? WHERE <key> AND frame_json IS NULL AND settled IS NULL` | A frame or a settlement exists |
 | Conflict | `UPDATE agent_call SET conflict_json = ? WHERE <key> AND conflict_json IS NULL AND call_json <> ?` | Recorded before, or no conflict |
-| Forget | `DELETE FROM agent_executor WHERE user_id = ?` | The cascade deletes the calls |
+| Forget | `DELETE FROM agent_executor WHERE user_id = ?`, then `PRAGMA wal_checkpoint(TRUNCATE)` | The cascade deletes the calls |
 
 The store upsert (N21-D13):
 
@@ -320,8 +318,8 @@ Access patterns:
 | A delivery arrives | Primary key lookup, then the claim insert |
 | A step ends | One store upsert by primary key |
 | An ack arrives | One guarded update by primary key and `submission_id` |
-| A link becomes ready | The partial index `agent_call_open` for that chat |
-| The app starts | `SELECT DISTINCT chat_id` over open rows or rows newer than 2 hours |
+| A link becomes ready | The primary key prefix `(user_id, chat_id)` with `settled IS NULL` |
+| The app starts | `SELECT DISTINCT chat_id` over rows newer than 2 hours (`RECENT_CHAT_MS`) |
 | Sign-out | One delete of the executor row, with the cascade |
 
 ### Executor ID lifecycle
@@ -556,6 +554,7 @@ export type Settlement =
   | 'result_conflict'
   | 'turn_conflict'
   | 'unknown_call'
+  | 'executor_mismatch'
 
 export interface StoredFrame {
   readonly submissionId: string
@@ -1093,6 +1092,7 @@ onError(link, raw):
   turn_id of a submission sent on this link:
     result_conflict, turn_conflict        -> settle the row as that code
     tool_pending                          -> settle the row as 'unknown_call'     the Worker has no call with this ID
+    executor_mismatch on a Start row      -> settle the row as 'executor_mismatch'  the Start is not ours (item 32)
     executor_mismatch, task_not_running, other -> keep the row owed, the next ready link resends
   no ID, code executor_mismatch or task_not_running -> a heartbeat answer: log, the next task_state decides
 ```
@@ -1464,6 +1464,14 @@ Review fix round (the verdict is in `docs/superpowers/trails/2026-10-15-node-21/
 28. AO12. Schema v1 drops the `settled IN (...)` list and the partial index. A failed migration rolls back. The port does not cache a rejected open. `secure_delete` is on, and `forget()` checkpoints the WAL.
 29. AO13. Each account has its own agent browser data store (`agent_browser_data_store_id.user.<userId>`). Sign-out forgets the key. The agent lab uses its own store and mounts no view while it is blocked. Follow-up: the native module has no call that removes a `WKWebsiteDataStore`, so the store of a signed-out account stays on disk.
 30. AO16 and AO17. A held chat with no turn never redirects to sign-in, and the foreground replace never drops a connection with an open turn. The background view takes no touches and is hidden from accessibility. `closeSession` on a held chat aborts its open turn. The lab Worker listens on `127.0.0.1`.
+
+Second fix-round review (`docs/superpowers/trails/2026-10-15-node-21/fixround-review.md`: 51 planted faults, 44 caught before these fixes), accepted by the parent:
+
+31. F2 (refines item 24). `loadStart` checks the task again inside the native mutex, as `runStep` does. A closed task gets no load, its Start row settles `task_final`, and `start()` resolves `cancelled`.
+32. F1 (refines items 25 and 27). `cancelStart` refuses a Start whose task is not `created`, has another task ID, or names another executor. A Start row that the Worker answers with `executor_mismatch` settles with the new settlement `executor_mismatch`. Device rows stay owed. The ack timer replaces a link at most once for each submission, so no error code drives an endless replace loop.
+33. F3 (refines item 22). The session keeps a `refreshAgent` request that lands while the connection is still connecting or has an open turn. It applies the request when a connection is ready with no turn, or when the turn ends. A connection that sent the hello is never replaced.
+34. F4 (refines item 29). In Swift, `AgentBrowserController.current` returns the last attached controller only while its view is in a window. The controller holds the view weakly. So a new account's agent can never drive the web view and cookies of the previous account. A step before the new view mounts gets `no_view`.
+35. New tests cover four guards that planted faults showed untested: the final-task check of `handleDelivery` and of `askControl`, the agreement check of `send`, and the re-arm of the ack timer.
 
 ## Next implementation step
 
