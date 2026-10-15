@@ -298,7 +298,7 @@ export class DirectChatSession implements ChatTransportSession {
       return
     }
     if (result.kind === 'signed_out') {
-      this.deps.onAuthFailed?.()
+      this.askSignIn()
       this.failTurn(new ChatTurnError('auth', SIGN_IN_TEXT))
       return
     }
@@ -563,7 +563,7 @@ export class DirectChatSession implements ChatTransportSession {
     const turn = this.turn
     if (!this.wanted()) return
     if (this.cycle.refreshUsed) {
-      this.deps.onAuthFailed?.()
+      this.askSignIn()
       this.failTurn(new ChatTurnError('auth', SIGN_IN_TEXT))
       return
     }
@@ -647,7 +647,7 @@ export class DirectChatSession implements ChatTransportSession {
       if (!conn && this.wanted()) void this.connect()
       return
     }
-    if (conn && conn.phase === 'ready' && this.held()) {
+    if (conn && conn.phase === 'ready' && !this.turn && this.held()) {
       this.replaceConnection(conn, 'agent_foreground')
       return
     }
@@ -739,6 +739,10 @@ export class DirectChatSession implements ChatTransportSession {
 
   private wanted(): boolean {
     return this.turn !== null || this.held()
+  }
+
+  private askSignIn(): void {
+    if (this.turn !== null || !this.held()) this.deps.onAuthFailed?.()
   }
 
   private held(): boolean {

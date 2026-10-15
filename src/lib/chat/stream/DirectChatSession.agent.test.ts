@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CONTRACT_MAJOR, CONTRACT_NAME, type AgentHello } from '../../../agent/agent-contracts'
 import type { AgentClaim, AgentLink, SessionAgent } from './ChatTransportSession'
 import { ChatTurnError } from './DirectChatSession'
+import type { ChatTokenResult } from '../auth-coordinator'
 import { CHAT_ID, FakeSocket, NOW_S, complete, fakeLifecycle, latest, makeSession, settle, startTurn } from './direct-test-kit'
 
 beforeEach(() => { vi.useFakeTimers({ now: NOW_S * 1000 }) })
@@ -515,5 +516,72 @@ describe('the keep-alive of a held chat (N21-D28)', () => {
     expect(second?.connectionId).toBe('conn-2')
     expect(second?.live).toBe(true)
     expect(first.live).toBe(false)
+  })
+})
+
+describe('a held chat never acts for the user without a user action (AO16)', () => {
+  it('a held chat with no turn never calls onAuthFailed after a second 4401, and stops reconnecting', async () => {
+    const fake = fakeAgent()
+    fake.held.add(CHAT_ID)
+    const { session, onAuthFailed } = makeSession({ agent: () => fake.agent })
+    session.preconnect(4)
+    await settle()
+    readyAdvertised(latest())
+    agentComplete(latest(), 4, null)
+    latest().serverClose(4401, 'auth_expired')
+    await settle()
+    expect(FakeSocket.all).toHaveLength(2)
+    latest().open()
+    latest().serverClose(4401, 'auth_expired')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onAuthFailed).not.toHaveBeenCalled()
+    expect(FakeSocket.all).toHaveLength(2)
+  })
+
+  it('a held chat with no turn never calls onAuthFailed when the account has no session', async () => {
+    const fake = fakeAgent()
+    fake.held.add(CHAT_ID)
+    const signedOut = async (): Promise<ChatTokenResult> => ({ kind: 'signed_out' })
+    const { session, onAuthFailed } = makeSession({ agent: () => fake.agent, auth: { token: signedOut, forceRefresh: signedOut } })
+    session.preconnect(4)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onAuthFailed).not.toHaveBeenCalled()
+    expect(FakeSocket.all).toHaveLength(0)
+  })
+
+  it('a held chat with an open user turn still asks for sign-in after a second 4401', async () => {
+    const fake = fakeAgent()
+    fake.held.add(CHAT_ID)
+    const { session, onAuthFailed } = makeSession({ agent: () => fake.agent })
+    const { outcome } = startTurn(session, 'hi', 4)
+    await settle()
+    latest().open()
+    latest().serverClose(4401, 'auth_expired')
+    await settle()
+    latest().open()
+    latest().serverClose(4401, 'auth_expired')
+    await settle()
+    expect(kindOf(await outcome)).toBe('auth')
+    expect(onAuthFailed).toHaveBeenCalledTimes(1)
+  })
+
+  it('the foreground keeps the ready connection of a held chat while a user turn is open', async () => {
+    const life = fakeLifecycle()
+    const fake = fakeAgent()
+    fake.held.add(CHAT_ID)
+    const { session } = makeSession({ agent: () => fake.agent, lifecycle: life.lifecycle })
+    const { events, outcome } = startTurn(session, 'hi', 4)
+    await settle()
+    const socket = latest()
+    readyAdvertised(socket)
+    agentComplete(socket, 4, { turn_id: 'turn-1', status: 'not_found' })
+    life.set(false)
+    life.set(true)
+    await settle()
+    expect(socket.closedWith).toBeNull()
+    expect(FakeSocket.all).toHaveLength(1)
+    socket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 5, resume_seq: 5 })
+    expect(await outcome).toBe('resolved')
+    expect(events).toEqual([{ type: 'done', version: 5 }])
   })
 })
