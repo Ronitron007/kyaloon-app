@@ -433,7 +433,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     const context = nativeContext(task, active.executorId, null)
     if (context === null) return { kind: 'rejected', reason: 'no_running_task' }
     return native(async (): Promise<StepOutcome | typeof CLOSED> => {
-      if (closedTask(chatId, call.taskId)) return CLOSED
+      if (!tasks.has(chatId) || closedTask(chatId, call.taskId)) return CLOSED
       try {
         await deps.browser.configureTask(context)
         return { kind: 'reply', reply: await deps.browser.step(request) }
@@ -601,7 +601,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     const target = task.spec.targets.find((candidate) => candidate.targetId === grant.target_id)
     if (context === null || target === undefined) return null
     return native(async (): Promise<PageSnapshot | null | typeof CLOSED> => {
-      if (closedStart(active, chatId, grant.task_id)) return CLOSED
+      if (!tasks.has(chatId) || closedStart(active, chatId, grant.task_id)) return CLOSED
       try {
         await deps.browser.configureTask(context)
         return (await deps.browser.loadUrl({ task_id: grant.task_id, request_id: grant.request_id, url: target.url, deadline_ms: LOAD_DEADLINE_MS })).page

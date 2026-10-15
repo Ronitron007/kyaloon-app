@@ -372,6 +372,32 @@ describe('the Start (N21-D24)', () => {
     ])
   })
 
+  it('a Start load that waits on the native mutex loads nothing when a resume_complete with no task arrives meanwhile', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const linkA = process.link(rigUuid(700_000))
+    process.receive(linkA, rigResumeComplete(rigTask({ executorId, connectionId: linkA.connectionId })))
+    await rig.settle()
+    process.receive(linkA, rigDelivery({ link: linkA, executorId, toolUseId: 'tu_a', input: { status_line: 'Open the product', actions: [{ type: 'click', ref: 3 }] } }))
+    await rig.settle()
+    expect(rig.native.held()).toBe(1)
+    const linkB = process.link(rigUuid(700_100), CHAT_B)
+    const pending = { tool_use_id: 'tu_b', name: 'start_purchase_task', phase: 'start', expires_at: rig.now() + 600_000 } as const
+    process.receive(linkB, rigResumeComplete(rigTask({ executorId, connectionId: linkB.connectionId, task_id: TASK_B, spec: rigSpec(TASK_B), status: 'created', settings: null, active_run_id: null, executor: null, pending })))
+    await rig.settle()
+    const outcome = process.client.start({ chatId: CHAT_B, toolUseId: 'tu_b', targetId: 't1', settings: RIG_SETTINGS })
+    await rig.settle()
+    const requestId = requestIdOf(linkB.sent[0])
+    const grant = { type: 'task_start_granted', request_id: requestId, task_id: TASK_B, tool_use_id: 'tu_b', executor_id: executorId, connection_id: linkB.connectionId, contracts: AGENT_CONTRACT, target_id: 't1', settings: RIG_SETTINGS, expires_at: rig.now() + 600_000, replayed: false }
+    expect(process.receive(linkB, grant)).toBe('consumed')
+    await rig.settle()
+    process.receive(process.link(rigUuid(700_101), CHAT_B), rigResumeComplete(null))
+    await rig.heal()
+    const [startRow] = await process.sql.all('SELECT frame_json, settled FROM agent_call WHERE chat_id = ? AND tool_use_id = ?', [CHAT_B, 'tu_b'])
+    expect([rig.native.loads(requestId), await outcome, startRow]).toEqual([0, { kind: 'cancelled' }, { frame_json: null, settled: 'task_final' }])
+  })
+
   it('a final task_state settles pending starts cancelled', async () => {
     const rig = track(createRig())
     const process = rig.process()

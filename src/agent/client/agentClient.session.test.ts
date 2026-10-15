@@ -342,6 +342,25 @@ describe('stop and fail-stop (N21-D6, N21-D15)', () => {
     expect(rig.log.entries.flatMap((entry) => (entry.kind === 'native' ? [`${entry.op}:${entry.id}`] : []))).toEqual([`configureTask:${RIG_TASK}`, 'step:tu_1_0'])
   })
 
+  it('a step that waits on the native mutex does not run when a resume_complete with no task arrives meanwhile, and its row settles task_final', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const link = process.link(rigUuid(700_000))
+    process.receive(link, rigResumeComplete(rigTask({ executorId, connectionId: link.connectionId })))
+    await rig.settle()
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_1_0', input: CLICK }))
+    await rig.settle()
+    expect(rig.native.held()).toBe(1)
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_2_0', input: CLICK }))
+    await rig.settle()
+    const next = process.link(rigUuid(700_001))
+    process.receive(next, rigResumeComplete(null))
+    await rig.heal()
+    const [waiting] = await process.sql.all('SELECT frame_json, settled FROM agent_call WHERE tool_use_id = ?', ['tu_2_0'])
+    expect([rig.native.steps('tu_2_0'), waiting]).toEqual([0, { frame_json: null, settled: 'task_final' }])
+  })
+
   it.each(['stop', 'halt'] as const)('stop and halt resolve a pending Start as unavailable stopped (%s)', async (how) => {
     const rig = track(createRig())
     const process = rig.process({ wrapSql: (port) => refusing(port, (sql) => sql.endsWith('ON CONFLICT DO NOTHING') && sql.includes('received_at'), () => Promise.reject(new Error('disk I/O error'))) })
