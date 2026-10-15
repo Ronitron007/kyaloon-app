@@ -6,11 +6,15 @@ import AgentBrowserLogic
 #endif
 
 public final class AgentBrowserController {
-  public static var current: AgentBrowserController?
+  public static var current: AgentBrowserController? {
+    guard let attached, attached.container?.window != nil else { return nil }
+    return attached
+  }
   public static var modeListener: ((BrowserMode) -> Void)?
   public static var processListener: ((Bool) -> Void)?
 
   private static var controllers: [UUID: AgentBrowserController] = [:]
+  private static var attached: AgentBrowserController?
 
   public let dataStoreId: UUID
   public let mode = ModeState()
@@ -63,7 +67,7 @@ public final class AgentBrowserController {
     container.addGestureRecognizer(recognizer)
     sceneObserver.watch(container)
     show(driver.activeWebView)
-    AgentBrowserController.current = self
+    AgentBrowserController.attached = self
   }
 
   public func resume() {

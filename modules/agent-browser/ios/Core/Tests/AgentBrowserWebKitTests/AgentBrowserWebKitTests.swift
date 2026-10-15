@@ -75,12 +75,43 @@ final class AgentBrowserWebKitTests: XCTestCase {
     let id = UUID()
     let controller = AgentBrowserController.controller(for: id)
     XCTAssertTrue(controller === AgentBrowserController.controller(for: id))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let first = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
     let second = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+    window.addSubview(second)
     controller.attach(to: first)
     controller.attach(to: second)
     XCTAssertTrue(controller.driver.activeWebView.superview === second)
     XCTAssertTrue(AgentBrowserController.current === controller)
+  }
+
+  func testAControllerWhoseViewLeavesTheWindowIsNotCurrentSoAnotherAccountCannotDriveItsStore() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let view = UIView(frame: window.bounds)
+    window.addSubview(view)
+    let controller = AgentBrowserController.controller(for: UUID())
+    controller.attach(to: view)
+    XCTAssertTrue(AgentBrowserController.current === controller)
+    view.removeFromSuperview()
+    _ = AgentBrowserController.controller(for: UUID())
+    XCTAssertNil(AgentBrowserController.current)
+    window.addSubview(view)
+    XCTAssertTrue(AgentBrowserController.current === controller)
+  }
+
+  func testAnOlderViewThatLeavesTheWindowKeepsTheNewerControllerCurrent() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let older = UIView(frame: window.bounds)
+    let newer = UIView(frame: window.bounds)
+    window.addSubview(older)
+    window.addSubview(newer)
+    AgentBrowserController.controller(for: UUID()).attach(to: older)
+    let controller = AgentBrowserController.controller(for: UUID())
+    controller.attach(to: newer)
+    older.removeFromSuperview()
+    XCTAssertTrue(AgentBrowserController.current === controller)
+    newer.removeFromSuperview()
+    XCTAssertNil(AgentBrowserController.current)
   }
 
   func testTheBridgeAnswersThroughTheRealDriver() {
