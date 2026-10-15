@@ -326,19 +326,35 @@ describe('a live delivery (N21-D15, N21-D17, N21-D18, N21-D19, N21-D20)', () => 
     }
   })
 
-  it('a delivery for another executor, connection or hash is dropped with a log line', async () => {
+  it('a delivery for another executor or connection is dropped with a log line', async () => {
     const rig = track(createRig())
     const process = rig.process()
     const { link, executorId } = await manual(rig, process)
     const frames = [
       rigDelivery({ link, executorId: OTHER_EXEC, toolUseId: 'tu_9_0', input: CLICK }),
       rigDelivery({ link: process.link(rigUuid(700_001)), executorId, toolUseId: 'tu_9_0', input: CLICK }),
-      rigDelivery({ link, executorId, toolUseId: 'tu_9_0', input: CLICK, hash: `sha256:${'b'.repeat(64)}` }),
     ]
-    expect(frames.map((frame) => process.receive(link, frame))).toEqual(['consumed', 'consumed', 'consumed'])
+    expect(frames.map((frame) => process.receive(link, frame))).toEqual(['consumed', 'consumed'])
     await rig.heal()
     expect([nativeOps(rig), link.sent, await row(process, 'tu_9_0')]).toEqual([[], [], null])
-    expect(process.events.filter((event) => event.event === 'agent_client.delivery_dropped').map((event) => event.fields['tool_use_id'])).toEqual(['tu_9_0', 'tu_9_0', 'tu_9_0'])
+    expect(process.events.filter((event) => event.event === 'agent_client.delivery_dropped').map((event) => event.fields['tool_use_id'])).toEqual(['tu_9_0', 'tu_9_0'])
+  })
+
+  it('a delivery for this executor and connection with another contract hash gets rejected contract_mismatch, or cancelled for a control tool, so the Worker wait ends', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const { port, asks } = rigPort({ confirm_listing: async () => ({ tool: 'confirm_listing', decision: 'user_accepted' }) })
+    process.client.attachUi(port)
+    const { link, executorId } = await manual(rig, process)
+    const hash = `sha256:${'b'.repeat(64)}`
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_8_0', input: CLICK, hash }))
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_9_0', name: 'confirm_listing', input: LISTING, hash }))
+    await rig.heal()
+    const sent = resultTexts(link)
+    expect([nativeOps(rig), asks.length, sent.map((text) => JSON.parse(text).tool_use_id)]).toEqual([[], 0, ['tu_8_0', 'tu_9_0']])
+    const step = stepPayload(sent[0] ?? '')
+    expect([step.rejected, step.results, Reflect.get(Object(rigPayload(sent[1] ?? '')), 'decision')]).toEqual([{ reason: 'contract_mismatch' }, [], 'cancelled'])
+    expect([(await row(process, 'tu_8_0'))?.['frame_json'], (await row(process, 'tu_9_0'))?.['frame_json']]).toEqual(sent)
   })
 
   it('a recovery observe of key B waits for the step of key A', async () => {

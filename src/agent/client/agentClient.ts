@@ -415,6 +415,9 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const unknownFor = (call: DeviceCall): FrameBuilder => (call.name === 'browser_step' ? unknownStep(call, 'recovery_without_receipt', null) : cancelled(call))
 
+  const mismatchFor = (call: DeviceCall): FrameBuilder =>
+    call.name === 'browser_step' ? (id) => buildResultFrame(call, { kind: 'rejected', reason: 'contract_mismatch' }, id) : cancelled(call)
+
   const nextUi = (signal: AbortSignal): Promise<AgentUiPort> =>
     new Promise<AgentUiPort>((resolve, reject) => {
       const waiter = (port: AgentUiPort) => {
@@ -629,7 +632,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     if (error.turn_id !== undefined && toolUseId !== undefined && settlement !== undefined) settleRow(link, toolUseId, error.turn_id, settlement)
   }
 
-  const handleDelivery = async (active: UserLedger, key: CallKey, delivery: DeviceDelivery, call: DeviceCall): Promise<void> => {
+  const handleDelivery = async (active: UserLedger, key: CallKey, delivery: DeviceDelivery, call: DeviceCall, runnable: boolean): Promise<void> => {
     const receipt: Receipt = { taskId: delivery.agent.task_id, callJson: canonicalJson({ name: delivery.block.name, input: delivery.block.input }) }
     const record = await active.find(key)
     if (record !== null && record.settled !== null) {
@@ -658,11 +661,11 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         return
       case 'execute':
         if ((await active.claim(key, receipt, deps.now())) !== 'claimed') throw new Error('agent client claim found a row on the execute path')
-        await finish(active, key, receipt, call, await perform(active, key, call))
+        await finish(active, key, receipt, call, runnable ? await perform(active, key, call) : mismatchFor(call))
         return
       case 'observe_unknown':
         if (record === null) await active.claim(key, receipt, deps.now())
-        await finish(active, key, receipt, call, await recover(active, key, call, decision.reason ?? 'app_restarted'))
+        await finish(active, key, receipt, call, runnable ? await recover(active, key, call, decision.reason ?? 'app_restarted') : mismatchFor(call))
         return
       case 'attach':
       case 'display_only':
@@ -679,10 +682,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     const delivery = parsed.value
     withLedger((active) => {
       const fields = { chat_id: link.chatId, tool_use_id: delivery.block.id }
-      const foreign =
-        normalizeUuid(delivery.agent.executor_id) !== active.executorId ||
-        normalizeUuid(delivery.agent.connection_id) !== normalizeUuid(link.connectionId) ||
-        delivery.agent.contracts.hash !== AGENT_CONTRACT.hash
+      const foreign = normalizeUuid(delivery.agent.executor_id) !== active.executorId || normalizeUuid(delivery.agent.connection_id) !== normalizeUuid(link.connectionId)
       if (foreign) {
         deps.log('agent_client.delivery_dropped', fields)
         return
@@ -693,7 +693,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         return
       }
       const key = active.key(link.chatId, delivery.block.id)
-      void serial(key, () => handleDelivery(active, key, delivery, call))
+      void serial(key, () => handleDelivery(active, key, delivery, call, delivery.agent.contracts.hash === AGENT_CONTRACT.hash))
     })
   }
 
