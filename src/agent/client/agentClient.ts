@@ -184,6 +184,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   let ui: AgentUiPort | null = null
   let heartbeat: ReturnType<typeof setInterval> | null = null
   let nativeTail: Promise<unknown> = Promise.resolve()
+  let offered = false
   const links = new Map<string, LinkState>()
   const tasks = new Map<string, TaskState>()
   const steps = new Map<string, StepView>()
@@ -208,6 +209,12 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const notify = (): void => {
     for (const listener of [...listeners]) listener()
+  }
+
+  const offer = (): void => {
+    const available = ledger !== null && phase === 'running' && ui !== null
+    if (available && !offered) deps.refresh()
+    offered = available
   }
 
   const liveTaskOfMine = (chatId: string): boolean => {
@@ -266,6 +273,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     .then((value) => {
       if (value === null || phase !== 'running') return
       for (const chatId of value.chatsToOpen.keys()) deps.openChat(chatId)
+      offer()
     })
     .catch(halt)
 
@@ -750,8 +758,9 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     userId: deps.userId,
     receive,
     async hello() {
+      if (ui === null) return null
       const value = await within(opened, HELLO_TIMEOUT_MS)
-      if (value === null || phase !== 'running') return null
+      if (value === null || phase !== 'running' || ui === null) return null
       return { protocol: 1, contracts: AGENT_CONTRACT, executor_id: value.executorId }
     },
     holds: (chatId) => {
@@ -828,8 +837,11 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
         uiWaiters.delete(waiter)
         waiter(port)
       }
+      offer()
       return () => {
-        if (ui === port) ui = null
+        if (ui !== port) return
+        ui = null
+        offer()
       }
     },
     async stop(options) {

@@ -65,6 +65,7 @@ describe('control tools through the UI port (N21-D1, N21-D5, N21-D25)', () => {
   it('a control call waits for attachUi when no port is attached', async () => {
     const rig = track(createRig())
     const { process } = await wired(rig)
+    process.detachUi()
     const id = rig.issue('confirm_listing', LISTING)
     await rig.heal()
     expect([rig.results(id), (await row(process, id))?.['frame_json']]).toEqual([[], null])

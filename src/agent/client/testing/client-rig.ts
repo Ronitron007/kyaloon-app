@@ -143,12 +143,14 @@ export interface RigProcess {
   link(connectionId: string, chatId?: string): RigLink
   receive(link: AgentLink, frame: Record<string, unknown>): AgentClaim
   hello(): Promise<AgentHello>
+  detachUi(): void
 }
 
 export interface RigProcessOptions {
   readonly wrapSql?: (port: NodeSqlPort) => SqlPort
   readonly wrapNative?: (native: AgentBrowserNative) => AgentBrowserNative
   readonly userId?: string
+  readonly ui?: boolean
 }
 
 export interface RigSend {
@@ -321,9 +323,11 @@ export function createRig(): Rig {
           events.push({ event, fields })
         },
       })
+      const detachUi = options.ui === false ? () => undefined : client.attachUi(rigPort({}).port)
       const process: RigProcess = {
         id,
         client,
+        detachUi,
         sql: port,
         events,
         opened,

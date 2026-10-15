@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { canonicalJson, parseContract, type JsonObject } from '../agent-contracts'
 import { HELLO_TIMEOUT_MS } from './agentClient'
+import { AGENT_CONTRACT } from './contract'
 import { RECENT_CHAT_MS } from './ledger'
 import { buildResultFrame } from './results'
 import { createSharedLog } from './testing/log'
@@ -11,6 +12,7 @@ import {
   RIG_TASK,
   createRig,
   rigDelivery,
+  rigPort,
   rigResumeComplete,
   rigTask,
   rigUuid,
@@ -191,6 +193,50 @@ describe('hello (N21-D52)', () => {
       [['agent_client.ledger_failed', 'Error']],
       [['agent_client.ledger_failed', 'LedgerTooNew']],
     ])
+  })
+
+  it('hello returns null at once while no UI port is attached, so the phone does not advertise an executor that cannot answer', async () => {
+    fakeTimers()
+    const rig = track(createRig())
+    const stuck = rig.process({ ui: false, wrapSql: () => ({ run: () => new Promise(() => {}), all: () => new Promise(() => {}) }) })
+    let early: unknown = 'open'
+    void stuck.client.hello().then((value) => {
+      early = value
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(early).toBeNull()
+    vi.useRealTimers()
+    const process = rig.process({ ui: false })
+    await rig.settle()
+    expect(await process.client.hello()).toBeNull()
+    const detach = process.client.attachUi(rigPort({}).port)
+    expect(await process.client.hello()).toMatchObject({ protocol: 1, contracts: AGENT_CONTRACT })
+    detach()
+    expect(await process.client.hello()).toBeNull()
+  })
+
+  it('refresh runs once each time the hello turns available, when the UI port attaches after the ledger opens or before it', async () => {
+    const rig = track(createRig())
+    const late = rig.process({ ui: false })
+    await rig.settle()
+    expect(late.refreshes).toHaveLength(0)
+    const detach = late.client.attachUi(rigPort({}).port)
+    late.client.attachUi(rigPort({}).port)
+    await rig.settle()
+    expect(late.refreshes).toHaveLength(1)
+    detach()
+    late.client.attachUi(rigPort({}).port)
+    await rig.settle()
+    expect(late.refreshes).toHaveLength(1)
+    const early = rig.process()
+    expect(early.refreshes).toHaveLength(0)
+    await rig.settle()
+    expect(early.refreshes).toHaveLength(1)
+    early.detachUi()
+    early.client.attachUi(rigPort({}).port)
+    await rig.settle()
+    expect(early.refreshes).toHaveLength(2)
   })
 
   it('hello resolves null after HELLO_TIMEOUT_MS when the ledger does not open in time', async () => {
