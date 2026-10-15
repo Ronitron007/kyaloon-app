@@ -56,13 +56,23 @@ export interface AgentBrowser {
 
 export function createAgentBrowser(native: AgentBrowserNative): AgentBrowser {
   const quick = QUICK_CALL_BACKSTOP_MS
+  let occupied: Promise<void> | null = null
+  const exclusive = (send: (json: string) => Promise<string>) => (json: string): Promise<string> => {
+    const reply = occupied === null ? send(json) : occupied.then(() => send(json))
+    const free = (): void => {
+      if (occupied === settled) occupied = null
+    }
+    const settled = reply.then(free, free)
+    occupied = settled
+    return reply
+  }
   return {
-    configureTask: (request) => call((json) => native.configureTask(json), 'NativeTaskContext', request, 'ConfigureTaskReply', quick),
-    loadUrl: (request) => call((json) => native.loadUrl(json), 'LoadUrlRequest', request, 'LoadUrlReply', request.deadline_ms + BACKSTOP_EXTRA_MS),
-    observe: (request) => call((json) => native.observe(json), 'ObserveRequest', request, 'PageSnapshot', request.deadline_ms + BACKSTOP_EXTRA_MS),
-    step: (request) => call((json) => native.step(json), 'StepRequest', request, 'StepReply', request.deadline_ms + BACKSTOP_EXTRA_MS),
+    configureTask: (request) => call(exclusive((json) => native.configureTask(json)), 'NativeTaskContext', request, 'ConfigureTaskReply', quick),
+    loadUrl: (request) => call(exclusive((json) => native.loadUrl(json)), 'LoadUrlRequest', request, 'LoadUrlReply', request.deadline_ms + BACKSTOP_EXTRA_MS),
+    observe: (request) => call(exclusive((json) => native.observe(json)), 'ObserveRequest', request, 'PageSnapshot', request.deadline_ms + BACKSTOP_EXTRA_MS),
+    step: (request) => call(exclusive((json) => native.step(json)), 'StepRequest', request, 'StepReply', request.deadline_ms + BACKSTOP_EXTRA_MS),
     cancel: (request) => call((json) => native.cancel(json), 'CancelRequest', request, 'CancelReply', quick),
-    clearTask: (request) => call((json) => native.clearTask(json), 'ClearTaskRequest', request, 'ClearTaskReply', quick),
+    clearTask: (request) => call(exclusive((json) => native.clearTask(json)), 'ClearTaskRequest', request, 'ClearTaskReply', quick),
     getMode: async () => unwrap('NativeMode', await withBackstop(native.getMode(), quick)),
   }
 }

@@ -175,9 +175,10 @@ describe('the fake native browser (N21-D38)', () => {
     const native = createFakeNative(createSharedLog())
     const browser = createAgentBrowser(native.forProcess(1))
     const navigate = browser.step(parsed('StepRequest', goldenText('StepRequest.navigate-ok.json')))
-    const click = browser.step(stepRequest([{ type: 'click', ref: 9 }], 'tu_2'))
     native.release()
     expect((await navigate).results.map((result) => result.status)).toEqual(['ok'])
+    const click = browser.step(stepRequest([{ type: 'click', ref: 9 }], 'tu_2'))
+    native.release()
     expect((await click).results).toEqual([{ ...parsed('StepReply', goldenText('StepReply.challenge-wait.json')).results[0], ref: 9 }])
   })
 
@@ -190,10 +191,10 @@ describe('the fake native browser (N21-D38)', () => {
       [{ type: 'click', ref: 4 }, { type: 'get_page_info' }, { type: 'click', ref: 5 }],
       [{ type: 'get_text' }, { type: 'click', ref: 3 }],
     ]
-    const replies = calls.map((actions, i) => browser.step(stepRequest(actions, `tu_${i + 1}`)))
-    native.release()
     const statuses: string[][] = []
-    for (const [i, reply] of replies.entries()) {
+    for (const [i, actions] of calls.entries()) {
+      const reply = browser.step(stepRequest(actions, `tu_${i + 1}`))
+      native.release()
       const value = await reply
       statuses.push(value.results.map((result) => result.status))
       const call: BrowserStep = { status_line: 'Default reply', actions: calls[i] ?? [] }
@@ -212,9 +213,10 @@ describe('the fake native browser (N21-D38)', () => {
     native.kill(1)
     const second = createAgentBrowser(native.forProcess(2))
     const again = second.step(stepRequest([{ type: 'click', ref: 3 }], 'tu_1'))
-    const other = second.loadUrl({ task_id: TASK, request_id: uuid(5), url: 'https://blinkit.com/prn/whey/prid/1', deadline_ms: 30000 })
     native.release()
     expect((await again).results).toHaveLength(1)
+    const other = second.loadUrl({ task_id: TASK, request_id: uuid(5), url: 'https://blinkit.com/prn/whey/prid/1', deadline_ms: 30000 })
+    native.release()
     expect((await other).ok).toBe(true)
     expect(settled(lost).done()).toBe(false)
     expect([native.steps('tu_1'), native.steps('tu_2'), native.loads(uuid(5)), native.loads(uuid(6))]).toEqual([2, 0, 1, 0])
@@ -275,7 +277,7 @@ describe('the fake native browser (N21-D38)', () => {
         codes.push(await code)
       }
       codes.push(await codeOf(browser.step(stepRequest([], 'tu_9'))))
-      const after = browser.step(stepRequest([{ type: 'click', ref: 3 }], 'tu_10'))
+      const after = createAgentBrowser(native.forProcess(1)).step(stepRequest([{ type: 'click', ref: 3 }], 'tu_10'))
       native.release()
       expect(codes).toEqual([...failures, 'invalid_request'])
       expect((await after).results).toHaveLength(1)
