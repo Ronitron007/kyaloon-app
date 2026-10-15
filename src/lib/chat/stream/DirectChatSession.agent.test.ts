@@ -173,6 +173,18 @@ describe('the hello upgrade (AO14)', () => {
     expect(second.frames()).toEqual([{ type: 'resume', last_seq: 4, agent: HELLO }])
   })
 
+  it('refreshAgent keeps a ready connection whose Worker does not advertise the agent', async () => {
+    const { session } = makeSession({ agent: () => fakeAgent().agent })
+    session.preconnect(4)
+    await settle()
+    const first = latest()
+    first.ready()
+    complete(first, 4, null)
+    session.refreshAgent()
+    await settle()
+    expect([FakeSocket.all.length, first.closedWith]).toEqual([1, null])
+  })
+
   it('refreshAgent keeps a connection that already sent the hello, a connection with no agent, and an open turn', async () => {
     const fake = fakeAgent()
     const withHello = makeSession({ agent: () => fake.agent })

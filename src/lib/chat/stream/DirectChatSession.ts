@@ -85,6 +85,7 @@ interface Connection {
   replay: Array<Record<string, unknown>>
   agent: SessionAgent | null
   hello: AgentHello | null
+  advertised: boolean
   link: AgentLink | null
 }
 
@@ -240,6 +241,7 @@ export class DirectChatSession implements ChatTransportSession {
       replay: [],
       agent: null,
       hello: null,
+      advertised: false,
       link: null,
     }
     this.conn = conn
@@ -340,6 +342,7 @@ export class DirectChatSession implements ChatTransportSession {
     }
     conn.expiresAt = ready.expires_at
     conn.connectionId = ready.connection_id
+    conn.advertised = ready.advertised
     if (!ready.advertised) conn.hello = null
     conn.phase = 'resuming'
     this.scheduleRenewal(conn)
@@ -744,7 +747,7 @@ export class DirectChatSession implements ChatTransportSession {
     const conn = this.conn
     if (!this.refreshDue || this.closed || this.turn || !conn || conn.phase !== 'ready') return
     this.refreshDue = false
-    if (conn.hello !== null || !this.deps.agent?.()) return
+    if (conn.hello !== null || !conn.advertised || !this.deps.agent?.()) return
     this.replaceConnection(conn, 'agent_hello')
   }
 
