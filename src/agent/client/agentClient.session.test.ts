@@ -419,6 +419,20 @@ describe('stop and fail-stop (N21-D6, N21-D15)', () => {
     expect([process.events.filter((event) => event.event === 'agent_client.halted').length, notified > 0, link.replaced, stale.replaced, await process.client.hello()]).toEqual([1, true, ['agent_halted'], [], null])
   })
 
+  it('a halt shows on phase and hides the last task snapshot, so the UI never shows a halted task as live', async () => {
+    const rig = track(createRig())
+    const process = rig.process({ wrapSql: (port) => refusing(port, (sql) => sql.endsWith('ON CONFLICT DO NOTHING') && sql.includes('received_at'), () => Promise.reject(new Error('disk I/O error'))) })
+    const link = await process.connect()
+    if (link === null) throw new Error('the client gave no link')
+    await rig.serverStart(process, link)
+    expect([process.client.phase(), process.client.task(RIG_CHAT)?.status]).toEqual(['running', 'running'])
+    rig.issue('browser_step', CLICK)
+    await rig.heal()
+    expect([process.client.phase(), process.client.task(RIG_CHAT)]).toEqual(['halted', null])
+    await process.client.stop({ forget: false })
+    expect([process.client.phase(), process.client.task(RIG_CHAT)]).toEqual(['stopped', null])
+  })
+
   it('a halted client returns a null hello and holds nothing, and still consumes buying errors', async () => {
     const rig = track(createRig())
     const process = rig.process({ wrapSql: (port) => refusing(port, (sql) => sql.endsWith('ON CONFLICT DO NOTHING') && sql.includes('received_at'), () => Promise.reject(new Error('disk I/O error'))) })

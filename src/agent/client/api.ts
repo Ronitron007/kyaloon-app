@@ -62,7 +62,10 @@ export interface StepView {
   readonly results: StepResult['results']
 }
 
+export type AgentPhase = 'running' | 'halted' | 'stopped'
+
 export interface AgentControls {
+  phase(): AgentPhase
   start(request: StartRequest): Promise<StartOutcome>
   cancelStart(chatId: string, toolUseId: string): Promise<CancelStartOutcome>
   task(chatId: string): TaskState | null

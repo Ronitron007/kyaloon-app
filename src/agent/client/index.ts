@@ -1,6 +1,7 @@
 export type {
   AgentClient,
   AgentControls,
+  AgentPhase,
   AgentUiPort,
   AnswerFor,
   CancelStartOutcome,

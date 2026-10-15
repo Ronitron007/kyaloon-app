@@ -19,7 +19,7 @@ import {
 import { AgentBrowserError, type AgentBrowser } from '../browser/agentBrowser'
 import type { AgentClaim, AgentLink } from '../../lib/chat/stream/ChatTransportSession'
 import type { AppLifecycle } from '../../lib/chat/stream/DirectChatSession'
-import type { AgentClient, AgentUiPort, CancelStartOutcome, ControlTool, StartOutcome, StepView } from './api'
+import type { AgentClient, AgentPhase, AgentUiPort, CancelStartOutcome, ControlTool, StartOutcome, StepView } from './api'
 import { AGENT_CONTRACT } from './contract'
 import { RECENT_CHAT_MS, openUserLedger, type CallKey, type CallRecord, type Receipt, type Settlement, type StoredFrame, type UserLedger } from './ledger'
 import { LOAD_DEADLINE_MS, OBSERVE_DEADLINE_MS, buildResultFrame, nativeContext, stepOutcomeOf, toStepRequest, type CallBase, type HeldCall, type StepOutcome, type UnknownReason } from './results'
@@ -175,7 +175,7 @@ async function askPort(port: AgentUiPort, chatId: string, call: ControlCall, rec
 }
 
 export function createAgentClient(deps: AgentDeps): AgentClient {
-  let phase: 'running' | 'halted' | 'stopped' = 'running'
+  let phase: AgentPhase = 'running'
   let ledger: UserLedger | null = null
   let ui: AgentUiPort | null = null
   let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -904,7 +904,8 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
       })
       return outcome ?? 'unavailable'
     },
-    task: (chatId) => tasks.get(chatId) ?? null,
+    phase: () => phase,
+    task: (chatId) => (phase === 'running' ? (tasks.get(chatId) ?? null) : null),
     lastStep: (chatId) => steps.get(chatId) ?? null,
     subscribe(listener) {
       listeners.add(listener)
