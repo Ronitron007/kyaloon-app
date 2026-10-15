@@ -5,6 +5,8 @@ interface FakeAgent extends BoundAgent {
   readonly stops: Array<{ readonly forget: boolean }>
   readonly held: Set<string>
   readonly openChat: (chatId: string) => void
+  change(): void
+  listenerCount(): number
 }
 
 function fakeFactory() {
@@ -12,6 +14,7 @@ function fakeFactory() {
   const factory: AgentFactory<FakeAgent> = (userId, openChat) => {
     const stops: Array<{ readonly forget: boolean }> = []
     const held = new Set<string>()
+    const listeners = new Set<() => void>()
     const agent: FakeAgent = {
       userId,
       stops,
@@ -20,6 +23,12 @@ function fakeFactory() {
       hello: async () => null,
       holds: chatId => held.has(chatId),
       receive: () => 'pass',
+      subscribe: listener => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+      change: () => { for (const listener of [...listeners]) listener() },
+      listenerCount: () => listeners.size,
       stop: async options => { stops.push(options) },
     }
     made.push(agent)
@@ -121,5 +130,44 @@ describe('createAgentBinding (N21-D32)', () => {
     expect(binding.closeSession('user-1', 'chat-2', session)).toBe('closed')
     expect(binding.closeSession('user-2', 'chat-1', session)).toBe('closed')
     expect(calls).toEqual(['close', 'close'])
+  })
+
+  it('a kept session closes once the agent stops holding its chat', () => {
+    const { binding } = boundWith()
+    const agent = binding.bind('user-1', false, ignoreOpen)
+    agent?.held.add('chat-1')
+    const calls: string[] = []
+    const session = { abort: () => { calls.push('abort') }, close: () => { calls.push('close') } }
+    expect(binding.closeSession('user-1', 'chat-1', session)).toBe('held')
+    agent?.change()
+    expect(calls).toEqual(['abort'])
+    agent?.held.delete('chat-1')
+    agent?.change()
+    agent?.change()
+    expect([calls, agent?.listenerCount()]).toEqual([['abort', 'close'], 0])
+  })
+
+  it('a kept session that the UI takes again stays open when the hold ends', () => {
+    const { binding } = boundWith()
+    const agent = binding.bind('user-1', false, ignoreOpen)
+    agent?.held.add('chat-1')
+    const calls: string[] = []
+    const session = { abort: () => { calls.push('abort') }, close: () => { calls.push('close') } }
+    binding.closeSession('user-1', 'chat-1', session)
+    binding.retain('user-1', 'chat-1')
+    agent?.held.delete('chat-1')
+    agent?.change()
+    expect([calls, agent?.listenerCount()]).toEqual([['abort'], 0])
+  })
+
+  it('a kept session closes when its agent stops', () => {
+    const { binding } = boundWith()
+    const agent = binding.bind('user-1', false, ignoreOpen)
+    agent?.held.add('chat-1')
+    const calls: string[] = []
+    const session = { abort: () => { calls.push('abort') }, close: () => { calls.push('close') } }
+    binding.closeSession('user-1', 'chat-1', session)
+    binding.bind('user-2', false, ignoreOpen)
+    expect([calls, agent?.listenerCount()]).toEqual([['abort', 'close'], 0])
   })
 })

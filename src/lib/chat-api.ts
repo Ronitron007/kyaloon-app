@@ -164,6 +164,7 @@ export const chatApi = {
     const key = sessionKey(userId, chatId)
     const cached = sessions.get(key)
     if (cached && !cached.isClosed) {
+      agents.retain(userId, chatId)
       if (cached instanceof ChatSession) cached.setAuthToken(authToken)
       return cached
     }
