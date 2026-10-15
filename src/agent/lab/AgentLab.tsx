@@ -10,7 +10,7 @@ import { createChatSocket } from '../../lib/chat/socket'
 import type { ChatSocketOptions } from '../../lib/chat/stream/ChatSession'
 import { DirectChatSession } from '../../lib/chat/stream/DirectChatSession'
 import { createAgentBrowser } from '../browser/agentBrowser'
-import { loadDataStoreId } from '../browser/dataStore'
+import { AGENT_LAB_DATA_STORE_KEY, loadDataStoreId } from '../browser/dataStore'
 import { createAgentClient, type AgentClient, type StartRequest } from '../client'
 import { expoSqlPort } from '../client/expo-sql'
 import { labAuth } from './lab-auth'
@@ -82,7 +82,7 @@ export default function AgentLab() {
   }, [])
 
   useEffect(() => {
-    void loadDataStoreId(SecureStore, () => Crypto.randomUUID()).then(setDataStoreId)
+    void loadDataStoreId(SecureStore, AGENT_LAB_DATA_STORE_KEY, () => Crypto.randomUUID()).then(setDataStoreId)
   }, [])
 
   useEffect(() => {
@@ -192,7 +192,7 @@ export default function AgentLab() {
   return (
     <View style={{ flex: 1 }}>
       <Text style={{ padding: 12, fontSize: 17, fontWeight: '600' }}>{AGENT_LAB_TITLE}</Text>
-      <View style={{ flex: 1 }}>{dataStoreId === null ? null : <AgentBrowserView dataStoreId={dataStoreId} style={{ flex: 1 }} />}</View>
+      <View style={{ flex: 1 }}>{blocked || dataStoreId === null ? null : <AgentBrowserView dataStoreId={dataStoreId} style={{ flex: 1 }} />}</View>
       <View style={{ flex: 1, padding: 12, gap: 8 }}>
         {blocked ? <Text style={{ color: 'red' }}>Sign out first. The lab does not run while a production agent exists.</Text> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

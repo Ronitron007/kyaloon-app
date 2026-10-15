@@ -180,13 +180,9 @@ export const chatApi = {
   },
 
   closeSession: (chatId: string, userId: string): void => {
-    if (agents.holds(userId, chatId)) return
     const key = sessionKey(userId, chatId)
     const session = sessions.get(key)
-    if (session) {
-      session.close()
-      sessions.delete(key)
-    }
+    if (session && agents.closeSession(userId, chatId, session) === 'closed') sessions.delete(key)
   },
 
   closeAllSessions: (): void => {

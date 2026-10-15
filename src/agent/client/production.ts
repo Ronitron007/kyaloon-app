@@ -1,5 +1,5 @@
 import { createElement, useEffect, useState, type ReactElement } from 'react'
-import { StyleSheet } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { AgentBrowserModule, AgentBrowserView } from '../../../modules/agent-browser'
@@ -7,7 +7,7 @@ import { useChatContext } from '../../components/chat/ChatProvider'
 import { appLifecycle } from '../../lib/app-lifecycle'
 import { refreshAgentSessions } from '../../lib/chat-api'
 import { createAgentBrowser } from '../browser/agentBrowser'
-import { loadDataStoreId } from '../browser/dataStore'
+import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../browser/dataStore'
 import { createAgentClient, type AgentClient } from './index'
 import { expoSqlPort } from './expo-sql'
 
@@ -32,23 +32,30 @@ export function createProductionAgent(userId: string, openChat: (chatId: string)
 
 export function AgentBrowserHost(): ReactElement | null {
   const { agent } = useChatContext()
-  const present = agent !== null
-  const [dataStoreId, setDataStoreId] = useState<string | null>(null)
+  const userId = agent?.userId ?? null
+  const [loaded, setLoaded] = useState<LoadedDataStore | null>(null)
 
   useEffect(() => {
-    if (!present || dataStoreId !== null) return
+    if (userId === null) return
     let cancelled = false
-    loadDataStoreId(SecureStore, () => Crypto.randomUUID()).then(
-      (id) => {
-        if (!cancelled) setDataStoreId(id)
+    loadUserDataStore(SecureStore, userId, () => Crypto.randomUUID()).then(
+      (store) => {
+        if (cancelled) return
+        if (store === null) console.info('agent_browser_host.data_store_refused', { reason: 'unsafe_user_id' })
+        setLoaded(store)
       },
       (error: unknown) => console.info('agent_browser_host.data_store_failed', { error: error instanceof Error ? error.name : typeof error }),
     )
     return () => {
       cancelled = true
     }
-  }, [present, dataStoreId])
+  }, [userId])
 
-  if (!present || dataStoreId === null) return null
-  return createElement(AgentBrowserView, { dataStoreId, style: StyleSheet.absoluteFill })
+  const dataStoreId = mountedDataStoreId(loaded, userId)
+  if (dataStoreId === null) return null
+  return createElement(
+    View,
+    { pointerEvents: 'none', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', style: StyleSheet.absoluteFill },
+    createElement(AgentBrowserView, { key: dataStoreId, dataStoreId, style: StyleSheet.absoluteFill }),
+  )
 }

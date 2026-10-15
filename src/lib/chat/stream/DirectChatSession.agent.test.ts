@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CONTRACT_MAJOR, CONTRACT_NAME, type AgentHello } from '../../../agent/agent-contracts'
 import type { AgentClaim, AgentLink, SessionAgent } from './ChatTransportSession'
 import { ChatTurnError } from './DirectChatSession'
+import type { ChatTokenResult } from '../auth-coordinator'
 import { CHAT_ID, FakeSocket, NOW_S, complete, fakeLifecycle, latest, makeSession, settle, startTurn } from './direct-test-kit'
 
 beforeEach(() => { vi.useFakeTimers({ now: NOW_S * 1000 }) })
@@ -124,7 +125,7 @@ describe('the agent hello (N21-D28)', () => {
     expect(latest().frames()).toEqual([{ type: 'resume', last_seq: 4, turn_id: 'turn-1' }])
   })
 
-  it('a hello that rejects sends the v1 resume', async () => {
+  it('a hello that rejects sends the v1 resume, and the agent still gets the ready resume_complete', async () => {
     const fake = fakeAgent({ hello: () => Promise.reject(new Error('ledger closed')) })
     const { session } = makeSession({ agent: () => fake.agent })
     session.preconnect(4)
@@ -132,7 +133,7 @@ describe('the agent hello (N21-D28)', () => {
     readyAdvertised(latest())
     expect(latest().frames()).toEqual([{ type: 'resume', last_seq: 4 }])
     agentComplete(latest(), 4, null)
-    expect(fake.received).toEqual([])
+    expect(fake.received.map(entry => entry.frame.type)).toEqual(['resume_complete'])
   })
 
   it('a session made before the agent exists reads the agent at its next connect', async () => {
@@ -247,15 +248,37 @@ describe('the agent link and receive-first routing (N21-D28)', () => {
     expect(socket.sent.at(-1)).toBe('{"type":"heartbeat"}')
   })
 
-  it('a session that sent no hello opens no link', async () => {
+  it('a session that sent no hello still opens a link and passes the ready resume_complete to the agent (AO15)', async () => {
     const fake = fakeAgent()
     const { session } = makeSession({ agent: () => fake.agent })
     session.preconnect(4)
     await settle()
-    latest().ready()
-    agentComplete(latest(), 4, null)
-    latest().emit(DELIVERY)
-    expect(fake.received).toEqual([])
+    const socket = latest()
+    socket.ready(NOW_S + 3600, 'conn-3')
+    expect(socket.frames()).toEqual([{ type: 'resume', last_seq: 4 }])
+    complete(socket, 4, null)
+    expect(fake.received.map(entry => entry.frame)).toEqual([{ type: 'resume_complete', replayed_through: 4, resume_seq: 4, turn: null }])
+    const link = linkOf(fake.received)
+    expect([link.chatId, link.connectionId, link.live]).toEqual([CHAT_ID, 'conn-3', true])
+    socket.emit(DELIVERY)
+    expect(fake.received.map(entry => entry.frame.type)).toEqual(['resume_complete', 'tool_use'])
+  })
+
+  it('a hello-less link leaves an ordinary turn to the session when the agent passes (AO15)', async () => {
+    const fake = fakeAgent()
+    const { session } = makeSession({ agent: () => fake.agent })
+    const { events, outcome } = startTurn(session, 'hi', 4)
+    await settle()
+    const socket = latest()
+    socket.ready()
+    complete(socket, 4, { turn_id: 'turn-1', status: 'not_found' })
+    expect(socket.frames().at(-1)).toMatchObject({ type: 'user_msg', turn_id: 'turn-1' })
+    socket.emit({ type: 'turn_begin', turn_id: 'turn-1', seq: 5 })
+    socket.emit({ type: 'block_end', seq: 6, block: { type: 'text', text: 'Hello' } })
+    socket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 6, resume_seq: 6 })
+    expect(await outcome).toBe('resolved')
+    expect(events).toEqual([{ type: 'text', text: 'Hello', seq: 6 }, { type: 'done', version: 6 }])
+    expect(fake.received.map(entry => entry.frame.type)).toEqual(['resume_complete', 'turn_begin', 'block_end', 'turn_end'])
   })
 
   it('a device tool_use during an open turn makes no render event and keeps the turn open', async () => {
@@ -493,5 +516,72 @@ describe('the keep-alive of a held chat (N21-D28)', () => {
     expect(second?.connectionId).toBe('conn-2')
     expect(second?.live).toBe(true)
     expect(first.live).toBe(false)
+  })
+})
+
+describe('a held chat never acts for the user without a user action (AO16)', () => {
+  it('a held chat with no turn never calls onAuthFailed after a second 4401, and stops reconnecting', async () => {
+    const fake = fakeAgent()
+    fake.held.add(CHAT_ID)
+    const { session, onAuthFailed } = makeSession({ agent: () => fake.agent })
+    session.preconnect(4)
+    await settle()
+    readyAdvertised(latest())
+    agentComplete(latest(), 4, null)
+    latest().serverClose(4401, 'auth_expired')
+    await settle()
+    expect(FakeSocket.all).toHaveLength(2)
+    latest().open()
+    latest().serverClose(4401, 'auth_expired')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onAuthFailed).not.toHaveBeenCalled()
+    expect(FakeSocket.all).toHaveLength(2)
+  })
+
+  it('a held chat with no turn never calls onAuthFailed when the account has no session', async () => {
+    const fake = fakeAgent()
+    fake.held.add(CHAT_ID)
+    const signedOut = async (): Promise<ChatTokenResult> => ({ kind: 'signed_out' })
+    const { session, onAuthFailed } = makeSession({ agent: () => fake.agent, auth: { token: signedOut, forceRefresh: signedOut } })
+    session.preconnect(4)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(onAuthFailed).not.toHaveBeenCalled()
+    expect(FakeSocket.all).toHaveLength(0)
+  })
+
+  it('a held chat with an open user turn still asks for sign-in after a second 4401', async () => {
+    const fake = fakeAgent()
+    fake.held.add(CHAT_ID)
+    const { session, onAuthFailed } = makeSession({ agent: () => fake.agent })
+    const { outcome } = startTurn(session, 'hi', 4)
+    await settle()
+    latest().open()
+    latest().serverClose(4401, 'auth_expired')
+    await settle()
+    latest().open()
+    latest().serverClose(4401, 'auth_expired')
+    await settle()
+    expect(kindOf(await outcome)).toBe('auth')
+    expect(onAuthFailed).toHaveBeenCalledTimes(1)
+  })
+
+  it('the foreground keeps the ready connection of a held chat while a user turn is open', async () => {
+    const life = fakeLifecycle()
+    const fake = fakeAgent()
+    fake.held.add(CHAT_ID)
+    const { session } = makeSession({ agent: () => fake.agent, lifecycle: life.lifecycle })
+    const { events, outcome } = startTurn(session, 'hi', 4)
+    await settle()
+    const socket = latest()
+    readyAdvertised(socket)
+    agentComplete(socket, 4, { turn_id: 'turn-1', status: 'not_found' })
+    life.set(false)
+    life.set(true)
+    await settle()
+    expect(socket.closedWith).toBeNull()
+    expect(FakeSocket.all).toHaveLength(1)
+    socket.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 5, resume_seq: 5 })
+    expect(await outcome).toBe('resolved')
+    expect(events).toEqual([{ type: 'done', version: 5 }])
   })
 })

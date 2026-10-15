@@ -94,20 +94,32 @@ describe('createAgentBinding (N21-D32)', () => {
     expect(binding.current('user-2')).toBeNull()
   })
 
-  it('holds delegates to the agent of that user only', () => {
-    const { binding } = boundWith()
-    const agent = binding.bind('user-1', false, ignoreOpen)
-    agent?.held.add('chat-1')
-    expect(binding.holds('user-1', 'chat-1')).toBe(true)
-    expect(binding.holds('user-1', 'chat-2')).toBe(false)
-    expect(binding.holds('user-2', 'chat-1')).toBe(false)
-  })
-
   it('openChat passes the user of the agent', () => {
     const { binding } = boundWith()
     const opened: Array<[string, string]> = []
     const agent = binding.bind('user-1', false, (chatId, userId) => { opened.push([chatId, userId]) })
     agent?.openChat('chat-9')
     expect(opened).toEqual([['chat-9', 'user-1']])
+  })
+
+  it('closeSession on a held chat aborts the open user turn and keeps the session (AO17)', () => {
+    const { binding } = boundWith()
+    const agent = binding.bind('user-1', false, ignoreOpen)
+    agent?.held.add('chat-1')
+    const calls: string[] = []
+    const session = { abort: () => { calls.push('abort') }, close: () => { calls.push('close') } }
+    expect(binding.closeSession('user-1', 'chat-1', session)).toBe('held')
+    expect(calls).toEqual(['abort'])
+  })
+
+  it('closeSession on a chat that no agent holds closes the session', () => {
+    const { binding } = boundWith()
+    const agent = binding.bind('user-1', false, ignoreOpen)
+    agent?.held.add('chat-1')
+    const calls: string[] = []
+    const session = { abort: () => { calls.push('abort') }, close: () => { calls.push('close') } }
+    expect(binding.closeSession('user-1', 'chat-2', session)).toBe('closed')
+    expect(binding.closeSession('user-2', 'chat-1', session)).toBe('closed')
+    expect(calls).toEqual(['close', 'close'])
   })
 })

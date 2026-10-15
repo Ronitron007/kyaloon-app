@@ -6,7 +6,7 @@ import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { BROWSER_ACTION_CONTRACTS, type ActionType, type NativeTaskContext } from '../../src/agent/agent-contracts'
 import { AgentBrowserError, createAgentBrowser } from '../../src/agent/browser/agentBrowser'
-import { loadDataStoreId } from '../../src/agent/browser/dataStore'
+import { BROWSER_LAB_DATA_STORE_KEY, loadDataStoreId } from '../../src/agent/browser/dataStore'
 import {
   buildLabContext,
   buildLabStep,
@@ -52,7 +52,7 @@ export default function BrowserLab() {
   const form = useMemo(() => labActionForm(actionType), [actionType])
 
   useEffect(() => {
-    void loadDataStoreId(SecureStore, () => Crypto.randomUUID()).then(setDataStoreId)
+    void loadDataStoreId(SecureStore, BROWSER_LAB_DATA_STORE_KEY, () => Crypto.randomUUID()).then(setDataStoreId)
     const modeSubscription = AgentBrowserModule.addListener('onModeChange', (event) => setMode(event.mode))
     const processSubscription = AgentBrowserModule.addListener('onProcessTerminated', (event) =>
       setOutput(`The web content process died. Reloaded: ${String(event.reloaded)}`),
