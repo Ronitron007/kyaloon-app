@@ -2,15 +2,18 @@ import { describe, expect, it } from 'vitest'
 import {
   ConfirmListingResult,
   MAX_DEVICE_RESULT_BYTES,
+  OBSERVATION_MAX_UNITS,
   RequestHandoffResult,
   StepRejectReason,
   StopAtPaymentResult,
   UNAVAILABLE_URL,
   parseContract,
+  parseObservation,
   renderObservation,
   validateToolResultForCall,
   type BrowserStep,
   type ContractType,
+  type ObservationDoc,
   type PageSnapshot,
   type PersistedCall,
   type SchemaName,
@@ -80,6 +83,19 @@ function snapshot(url: string, stage: Stage): PageSnapshot {
 }
 
 const BROKEN: PageSnapshot = { ...BASIC, observation: 'not an observation' }
+
+function paddedPage(page: PageSnapshot, units: number, keepReads: boolean): PageSnapshot {
+  const parsed = parseObservation(page.observation)
+  if (!parsed.ok || !('items' in parsed.value.content)) throw new Error('the golden page has no content items')
+  const items = [...parsed.value.content.items]
+  const doc = (): ObservationDoc => ({ ...parsed.value, content: { count: items.length, items }, reads: keepReads ? parsed.value.reads : [] })
+  while (renderObservation(doc()).length < units - 250) items.push({ kind: 'text', text: 'n'.repeat(100) })
+  items.push({ kind: 'text', text: 'n' })
+  items[items.length - 1] = { kind: 'text', text: 'n'.repeat(1 + units - renderObservation(doc()).length) }
+  const observation = renderObservation(doc())
+  if (observation.length !== units) throw new Error(`the padded page has ${observation.length} units, not ${units}`)
+  return { ...page, observation }
+}
 
 function step(actions: BrowserStep['actions'], toolUseId = 'tu_1'): Extract<HeldCall, { name: 'browser_step' }> {
   const input = parseContract('BrowserStep', { status_line: 'Work on the product page', actions })
@@ -277,6 +293,54 @@ describe('buildResultFrame for browser_step (N21-D3, N21-D21)', () => {
     const result = admit('StepResult', build(call, { kind: 'reply', reply }), call)
     expect(statuses(result.results)).toEqual(['outcome_unknown/invalid_result'])
     expect(result.url).toBe(UNAVAILABLE_URL)
+  })
+
+  it.each([15_957, 15_990, 15_995, 16_000])('a valid native click reply of %i units keeps its ok status, its page and a [last] section under the unit cap', (units) => {
+    const call = step([{ type: 'click', ref: 3 }])
+    const golden = goldenValue('StepReply', 'StepReply.read-text.json')
+    const page = paddedPage(golden.page, units, false)
+    const reply = parseContract('StepReply', { results: [{ index: 0, type: 'click', ref: 3, status: 'ok', ms: 5 }], page, timings: TIMINGS })
+    if (!reply.ok) throw new Error('the padded click reply fails StepReply')
+    const result = admit('StepResult', build(call, { kind: 'reply', reply: reply.value }), call)
+    expect([statuses(result.results), result.url, result.observation.length <= OBSERVATION_MAX_UNITS]).toEqual([['ok/'], page.url, true])
+    expect(result.observation.endsWith(`[last] actions=1 took_ms=${TIMINGS.act_ms}\n  0 click ref=3 ok`)).toBe(true)
+  })
+
+  it('the read-text golden padded to 15,995 units keeps ok, ok and its [read] block under the unit cap', () => {
+    const call = modelStep(goldenValue('StepRequest', 'StepRequest.read-text.json'))
+    const golden = goldenValue('StepReply', 'StepReply.read-text.json')
+    const reply = parseContract('StepReply', { ...golden, page: paddedPage(golden.page, 15_995, true) })
+    if (!reply.ok) throw new Error('the padded read-text reply fails StepReply')
+    const result = admit('StepResult', build(call, { kind: 'reply', reply: reply.value }), call)
+    expect([statuses(result.results), result.url, result.observation.length <= OBSERVATION_MAX_UNITS]).toEqual([['ok/', 'ok/'], golden.page.url, true])
+    expect(result.observation).toContain('\n[read] index=0 kind=text chars=251\n')
+  })
+
+  it('with no content item and no landmark to cut, the trim cuts [read] lines and keeps chars equal to the kept text', () => {
+    const call = modelStep(goldenValue('StepRequest', 'StepRequest.read-text.json'))
+    const golden = goldenValue('StepReply', 'StepReply.read-text.json')
+    const parsed = parseObservation(golden.page.observation)
+    if (!parsed.ok || parsed.value.offscreen === undefined) throw new Error('the read-text golden does not parse')
+    const layer = { kind: 'app_wall' as const, label: 'Get the blinkit app', covers: 38, items: Array.from({ length: 30 }, () => ({ kind: 'text' as const, text: 'b'.repeat(290) })) }
+    const texts = [...(parsed.value.reads[0]?.texts ?? [])]
+    const doc = (): ObservationDoc => ({
+      ...parsed.value,
+      blocking: [layer],
+      content: { count: 0, items: [] },
+      offscreen: { above: 0, below: 64 },
+      reads: [{ index: 0, kind: 'text', chars: texts.reduce((sum, text) => sum + text.length, 0), texts }],
+    })
+    while (renderObservation(doc()).length < 16_000 - 250) texts.push('r'.repeat(100))
+    texts.push('r')
+    texts[texts.length - 1] = 'r'.repeat(1 + 16_000 - renderObservation(doc()).length)
+    const reply = parseContract('StepReply', { ...golden, page: { ...golden.page, observation: renderObservation(doc()) } })
+    if (!reply.ok) throw new Error('the padded read reply fails StepReply')
+    const result = admit('StepResult', build(call, { kind: 'reply', reply: reply.value }), call)
+    const read = parseObservation(result.observation)
+    if (!read.ok) throw new Error('the trimmed observation does not parse')
+    const block = read.value.reads[0]
+    expect([statuses(result.results), result.observation.length <= OBSERVATION_MAX_UNITS, result.observation_meta.truncated, (block?.truncated ?? 0) > 0]).toEqual([['ok/', 'ok/'], true, true, true])
+    expect(block?.chars).toBe(block?.texts.reduce((sum, text) => sum + text.length, 0))
   })
 
   it.each(['recovery_without_receipt', 'app_restarted'] as const)('%s gives every action outcome_unknown and passes I05', (reason) => {

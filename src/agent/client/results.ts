@@ -1,8 +1,10 @@
 import {
+  OBSERVATION_MAX_UNITS,
   STATUS_REASONS,
   UNAVAILABLE_URL,
   actionEcho,
   parseContract,
+  parseObservation,
   renderLastSection,
   renderObservation,
   toObservationResultLine,
@@ -15,6 +17,7 @@ import {
   type ConfirmListingResult,
   type ContractId,
   type NativeTaskContext,
+  type ObservationDoc,
   type ObservationLast,
   type PageSnapshot,
   type PersistedCall,
@@ -226,7 +229,48 @@ function echoed(result: ActionResult, action: Action | undefined): ActionResult 
 function withLast(page: PageSnapshot | null, last: ObservationLast): PageSnapshot {
   if (page === null) return unavailablePage(last)
   if (page.withheld === 'user_control') return page
-  return { ...page, observation: `${page.observation}\n${renderLastSection(last)}` }
+  const observation = `${page.observation}\n${renderLastSection(last)}`
+  if (observation.length <= OBSERVATION_MAX_UNITS || page.observation.length > OBSERVATION_MAX_UNITS) return { ...page, observation }
+  return trimmed(page, last) ?? { ...page, observation }
+}
+
+function trimmed(page: PageSnapshot, last: ObservationLast): PageSnapshot | null {
+  const parsed = parseObservation(page.observation)
+  if (!parsed.ok) return null
+  const doc = parsed.value
+  const content = 'items' in doc.content ? doc.content : null
+  const items = content?.items ?? []
+  const indexes = [...items.keys()].reverse()
+  const order = [...indexes.filter((i) => items[i]?.kind !== 'element'), ...indexes.filter((i) => items[i]?.kind === 'element')]
+  const landmarks = doc.offscreen?.landmarks_below ?? []
+  const readLines = doc.reads.reduce((sum, read) => sum + read.texts.length, 0)
+  const units = (texts: readonly string[]) => texts.reduce((sum, value) => sum + value.length, 0)
+  for (let cut = 1; cut <= items.length + landmarks.length + readLines; cut += 1) {
+    const contentCut = Math.min(cut, items.length)
+    const landmarkCut = Math.min(cut - contentCut, landmarks.length)
+    let readsLeft = readLines - (cut - contentCut - landmarkCut)
+    const dropped = new Set(order.slice(0, contentCut))
+    const kept = items.filter((_, i) => !dropped.has(i))
+    const cutItems = (content?.truncated ?? 0) + contentCut
+    const below = landmarks.slice(0, landmarks.length - landmarkCut)
+    const reads = doc.reads.map((read) => {
+      const texts = read.texts.slice(0, Math.min(Math.max(readsLeft, 0), read.texts.length))
+      readsLeft -= read.texts.length
+      const cutUnits = (read.truncated ?? 0) + units(read.texts.slice(texts.length))
+      return { index: read.index, kind: read.kind, chars: units(texts), texts, ...(cutUnits > 0 ? { truncated: cutUnits } : {}) }
+    })
+    const observation = renderObservation({
+      ...doc,
+      content: content === null ? doc.content : { count: kept.length, items: kept, ...(cutItems > 0 ? { truncated: cutItems } : {}) },
+      offscreen: doc.offscreen === undefined ? undefined : { above: doc.offscreen.above, below: doc.offscreen.below, ...(below.length > 0 ? { landmarks_below: below } : {}) },
+      reads,
+      last,
+    })
+    if (observation.length > OBSERVATION_MAX_UNITS) continue
+    const meta = page.observation_meta
+    return { ...page, observation, observation_meta: { ...meta, truncated: true, omitted_items: meta.omitted_items + contentCut } }
+  }
+  return null
 }
 
 const UNAVAILABLE = new URL(UNAVAILABLE_URL)
