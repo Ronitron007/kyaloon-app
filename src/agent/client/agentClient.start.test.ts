@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UNAVAILABLE_URL, parseContract, type StartPurchaseTaskResult } from '../agent-contracts'
+import { START_TIMEOUT_MS } from './agentClient'
 import type { StartOutcome } from './api'
 import { AGENT_CONTRACT } from './contract'
 import {
   RIG_CHAT,
   RIG_SETTINGS,
+  RIG_TASK,
   createRig,
   rigPayload,
   rigResumeComplete,
@@ -224,6 +226,58 @@ describe('the Start (N21-D24)', () => {
     const sent = rig.results(start)
     expect(sent.map((send) => [send.process, startResult(send.text).status])).toEqual([[2, 'cancelled']])
     expect([rig.worker.dispositions(start), rig.worker.taskState()?.status, rig.log.entries.filter((entry) => entry.kind === 'native')]).toEqual([['accepted'], 'abandoned', []])
+  })
+
+  it('a chat with a pending Start stays held until the Start resolves, so a drop before the grant reconnects', async () => {
+    const rig = track(createRig())
+    const { process, start } = await created(rig)
+    expect(process.client.holds(RIG_CHAT)).toBe(false)
+    const outcome = startFor(process, start, { ...RIG_SETTINGS, max_total_inr: 9000 })
+    expect(process.client.holds(RIG_CHAT)).toBe(true)
+    await rig.settle()
+    expect([await outcome, process.client.holds(RIG_CHAT)]).toEqual([{ kind: 'refused', code: 'invalid_frame' }, false])
+  })
+
+  it('a refused resend of a Start whose grant is loading does not report refused, and start resolves started like the ledger', async () => {
+    const rig = track(createRig())
+    const { process, link, start } = await created(rig)
+    const outcome = startFor(process, start)
+    await rig.settle()
+    expect(rig.native.held()).toBe(1)
+    const requestId = requestIdOf(rig.sends('task_start')[0]?.text)
+    expect(process.receive(link, { type: 'error', code: 'task_not_running', message: 'This task is not running.', request_id: requestId })).toBe('consumed')
+    await rig.settle()
+    expect(await rig.drive(outcome)).toEqual({ kind: 'started' })
+    await rig.heal()
+    expect([startResult(rig.results(start)[0]?.text).status, (await row(process, start))?.['settled']]).toEqual(['started', 'accepted'])
+  })
+
+  it('start resolves unavailable not_ready after START_TIMEOUT_MS with no answer, and a late grant then cancels the Start and loads nothing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const process = rig.process()
+      const executorId = (await process.hello()).executor_id
+      const link = process.link(rigUuid(700_000))
+      const pending = { tool_use_id: 'tu_1_0', name: 'start_purchase_task', phase: 'start', expires_at: rig.now() + 600_000 } as const
+      process.receive(link, rigResumeComplete(rigTask({ executorId, connectionId: link.connectionId, status: 'created', settings: null, active_run_id: null, executor: null, pending })))
+      await rig.settle()
+      let outcome: StartOutcome | null = null
+      void startFor(process, 'tu_1_0').then((value) => {
+        outcome = value
+      })
+      await vi.advanceTimersByTimeAsync(START_TIMEOUT_MS - 1)
+      expect([outcome, process.client.holds(RIG_CHAT)]).toEqual([null, true])
+      await vi.advanceTimersByTimeAsync(1)
+      expect([outcome, process.client.holds(RIG_CHAT)]).toEqual([{ kind: 'unavailable', reason: 'not_ready' }, false])
+      const grant = { type: 'task_start_granted', request_id: requestIdOf(link.sent[0]), task_id: RIG_TASK, tool_use_id: 'tu_1_0', executor_id: executorId, connection_id: link.connectionId, contracts: AGENT_CONTRACT, target_id: 't1', settings: RIG_SETTINGS, expires_at: rig.now() + 600_000, replayed: false }
+      expect(process.receive(link, grant)).toBe('consumed')
+      await rig.heal()
+      const results = link.sent.filter((text) => JSON.parse(text).type === 'tool_result')
+      expect([results.map((text) => startResult(text).status), rig.log.entries.filter((entry) => entry.kind === 'native')]).toEqual([['cancelled'], []])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a final task_state settles pending starts cancelled', async () => {

@@ -112,7 +112,7 @@ describe('a kill at each SQL write of one call (N21-D41)', () => {
     expect(await world.check()).toEqual(CLEAN)
   })
 
-  it.fails('a restart with a granted Start and no row cancels that Start even when the UI presses Start before the ready-link reconcile reads the ledger', async () => {
+  it('a restart with a granted Start and no row cancels that Start even when the UI presses Start before the ready-link reconcile reads the ledger', async () => {
     const rig = createRig()
     rigs.push(rig)
     const first = rig.process()

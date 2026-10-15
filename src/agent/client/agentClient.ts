@@ -37,6 +37,7 @@ export interface AgentDeps {
 }
 
 export const HELLO_TIMEOUT_MS = 2000
+export const START_TIMEOUT_MS = 30_000
 
 const CHAT_CODES: ReadonlySet<string> = new Set(ChatErrorCode.options)
 const BUYING_ONLY: ReadonlySet<string> = new Set(BuyingErrorCode.options.filter((code) => !CHAT_CODES.has(code)))
@@ -193,6 +194,7 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   const queues = new Map<string, Promise<unknown>>()
   const asks = new Map<string, OpenAsk>()
   const starts = new Map<string, PendingStart>()
+  const requested = new Set<string>()
   const uiWaiters = new Set<(port: AgentUiPort) => void>()
   const listeners = new Set<() => void>()
 
@@ -340,9 +342,13 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const startsOf = (key: CallKey): PendingStart[] => [...starts.values()].filter((pending) => keyId(pending.key) === keyId(key))
 
+  const settleStart = (pending: PendingStart, outcome: StartOutcome): void => {
+    void serial(pending.key, async () => pending.settle(outcome))
+  }
+
   const endTask = (taskId: string): void => {
     for (const ask of asks.values()) if (ask.taskId === taskId) ask.controller.abort()
-    for (const pending of [...starts.values()]) if (pending.task.task_id === taskId) pending.settle({ kind: 'cancelled' })
+    for (const pending of [...starts.values()]) if (pending.task.task_id === taskId) settleStart(pending, { kind: 'cancelled' })
   }
 
   const setTask = (chatId: string, task: TaskState | null): void => {
@@ -519,14 +525,24 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     await finish(active, key, startReceipt(task.task_id), call, cancelled(call))
   }
 
+  const recoverGrant = async (active: UserLedger, key: CallKey, grant: TaskStartGranted): Promise<void> => {
+    const task = taskOf(key.chatId, grant.task_id)
+    if (task === null || task.status !== 'created') {
+      deps.log('agent_client.grant_stale', { chat_id: key.chatId, request_id: grant.request_id })
+      return
+    }
+    await recoverStart(active, key, task)
+  }
+
   const reconcileChat = async (active: UserLedger, chatId: string): Promise<void> => {
     for (const record of await active.open(chatId)) void serial(record.key, () => reconcile(active, record.key))
     const task = tasks.get(chatId)
     const pending = task?.pending ?? null
-    if (task === undefined || pending === null || task.status !== 'created' || pending.phase !== 'start' || task.start_grant === undefined) return
+    const grant = task?.start_grant
+    if (task === undefined || pending === null || task.status !== 'created' || pending.phase !== 'start' || grant === undefined) return
     if (task.executor === null || normalizeUuid(task.executor.executor_id) !== active.executorId) return
     const key = active.key(chatId, pending.tool_use_id)
-    if (startsOf(key).length === 0) void serial(key, () => recoverStart(active, key, task))
+    if (!startsOf(key).some((start) => start.requestId === normalizeUuid(grant.request_id))) void serial(key, () => recoverStart(active, key, task))
   }
 
   const loadStart = async (active: UserLedger, task: TaskState, grant: TaskStartGranted): Promise<PageSnapshot | null> => {
@@ -546,6 +562,10 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
 
   const handleGrant = async (active: UserLedger, pending: PendingStart, grant: TaskStartGranted): Promise<void> => {
     const key = pending.key
+    if (starts.get(pending.requestId) !== pending) {
+      await recoverGrant(active, key, grant)
+      return
+    }
     const record = await active.find(key)
     if (record !== null && record.frame !== null) {
       send(key, record.frame)
@@ -577,17 +597,17 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     withLedger((active) => {
       const pending = starts.get(normalizeUuid(grant.request_id))
       const fields = { chat_id: link.chatId, request_id: grant.request_id }
-      if (pending === undefined) {
-        deps.log('agent_client.grant_unknown', fields)
+      if (normalizeUuid(grant.executor_id) !== active.executorId || normalizeUuid(grant.connection_id) !== normalizeUuid(link.connectionId)) {
+        deps.log('agent_client.grant_mismatch', fields)
         return
       }
-      const matches =
-        normalizeUuid(grant.executor_id) === active.executorId &&
-        normalizeUuid(grant.connection_id) === normalizeUuid(link.connectionId) &&
-        link.chatId === pending.key.chatId &&
-        grant.task_id === pending.task.task_id &&
-        grant.tool_use_id === pending.key.toolUseId
-      if (!matches) {
+      if (pending === undefined) {
+        deps.log('agent_client.grant_unknown', fields)
+        const key = active.key(link.chatId, grant.tool_use_id)
+        if (requested.has(normalizeUuid(grant.request_id))) void serial(key, () => recoverGrant(active, key, grant))
+        return
+      }
+      if (link.chatId !== pending.key.chatId || grant.task_id !== pending.task.task_id || grant.tool_use_id !== pending.key.toolUseId) {
         deps.log('agent_client.grant_mismatch', fields)
         return
       }
@@ -623,7 +643,8 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     }
     const error = parsed.value
     if (error.request_id !== undefined) {
-      starts.get(normalizeUuid(error.request_id))?.settle({ kind: 'refused', code: error.code })
+      const pending = starts.get(normalizeUuid(error.request_id))
+      if (pending !== undefined) settleStart(pending, { kind: 'refused', code: error.code })
       return
     }
     const toolUseId = sentTool(link, error.turn_id)
@@ -785,7 +806,8 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     holds: (chatId) => {
       if (phase !== 'running') return false
       const recent = deps.now() - RECENT_CHAT_MS
-      return (recovering.get(chatId) ?? recent) > recent || ledger?.owes(chatId, deps.now()) === true || liveTaskOfMine(chatId)
+      const starting = [...starts.values()].some((pending) => pending.key.chatId === chatId)
+      return starting || (recovering.get(chatId) ?? recent) > recent || ledger?.owes(chatId, deps.now()) === true || liveTaskOfMine(chatId)
     },
     async start(request) {
       if (phase !== 'running') return { kind: 'unavailable', reason: 'stopped' }
@@ -818,10 +840,13 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
           task,
           settle: (outcome) => {
             if (starts.get(requestId) !== pending) return
+            clearTimeout(deadline)
             starts.delete(requestId)
             resolve(outcome)
           },
         }
+        const deadline = setTimeout(() => settleStart(pending, { kind: 'unavailable', reason: 'not_ready' }), START_TIMEOUT_MS)
+        requested.add(requestId)
         starts.set(requestId, pending)
         state.link.send(text)
       })
