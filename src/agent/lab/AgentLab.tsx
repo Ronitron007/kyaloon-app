@@ -11,6 +11,7 @@ import type { ChatSocketOptions } from '../../lib/chat/stream/ChatSession'
 import { DirectChatSession } from '../../lib/chat/stream/DirectChatSession'
 import { createAgentBrowser } from '../browser/agentBrowser'
 import { loadDataStoreId } from '../browser/dataStore'
+import { LAB_BLOCKED_TEXT, labViewStore } from '../browser/lab'
 import { createAgentClient, type AgentClient, type StartRequest } from '../client'
 import { expoSqlPort } from '../client/expo-sql'
 import { labAuth } from './lab-auth'
@@ -189,12 +190,13 @@ export default function AgentLab() {
     })
   }
 
+  const viewStore = labViewStore(productionAgent, dataStoreId)
   return (
     <View style={{ flex: 1 }}>
       <Text style={{ padding: 12, fontSize: 17, fontWeight: '600' }}>{AGENT_LAB_TITLE}</Text>
-      <View style={{ flex: 1 }}>{blocked || dataStoreId === null ? null : <AgentBrowserView dataStoreId={dataStoreId} style={{ flex: 1 }} />}</View>
+      <View style={{ flex: 1 }}>{viewStore === null ? null : <AgentBrowserView dataStoreId={viewStore} style={{ flex: 1 }} />}</View>
       <View style={{ flex: 1, padding: 12, gap: 8 }}>
-        {blocked ? <Text style={{ color: 'red' }}>Sign out first. The lab does not run while a production agent exists.</Text> : null}
+        {blocked ? <Text style={{ color: 'red' }}>{LAB_BLOCKED_TEXT}</Text> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           <Button onPress={start} isDisabled={blocked}>
             <Button.Label>Start</Button.Label>

@@ -10,6 +10,7 @@ import {
   labActionForm,
   labObserveRequest,
   labTaskId,
+  labViewStore,
   parseLabStep,
   prettyJson,
   recordReplies,
@@ -291,5 +292,13 @@ describe('native signals timing (S1, measured inside Swift)', () => {
       'signals x500: calls 500, not values 3, p50 1.2 ms, p95 3.4 ms, max 9.8 ms',
     )
     expect(describeNativeTiming('signals x3', { count: 3, not_values: 3 })).toBe('signals x3: calls 3, not values 3')
+  })
+})
+
+describe('labViewStore', () => {
+  it('mounts no lab view while a production agent exists, so a lab never takes the controller from the production agent', () => {
+    expect(labViewStore({ userId: 'user-1' }, 'store-1')).toBeNull()
+    expect(labViewStore(null, 'store-1')).toBe('store-1')
+    expect(labViewStore(null, null)).toBeNull()
   })
 })

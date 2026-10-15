@@ -7,6 +7,12 @@ export const LAB_CONTRACT_HASH = `sha256:${'0'.repeat(64)}`
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
+export const LAB_BLOCKED_TEXT = 'Sign out first. The lab does not run while a production agent exists.'
+
+export function labViewStore(productionAgent: object | null, dataStoreId: string | null): string | null {
+  return productionAgent === null ? dataStoreId : null
+}
+
 export function labTaskId(random: () => number): string {
   const pick = (alphabet: string) => alphabet[Math.floor(random() * alphabet.length) % alphabet.length]
   let id = `task_${pick('01234567')}`

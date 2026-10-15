@@ -13,9 +13,11 @@ import {
   describeNativeTiming,
   describeTiming,
   isRuntimeSnapshot,
+  LAB_BLOCKED_TEXT,
   labActionForm,
   labObserveRequest,
   labTaskId,
+  labViewStore,
   parseLabStep,
   prettyJson,
   recordReplies,
@@ -26,11 +28,13 @@ import {
   type LabStep,
 } from '../../src/agent/browser/lab'
 import { AgentBrowserModule, AgentBrowserView } from '../../modules/agent-browser'
+import { useChatContext } from '../../src/components/chat/ChatProvider'
 
 const OBSERVE_RUNS = 30
 const NATIVE_CALL_RUNS = 500
 
 export default function BrowserLab() {
+  const { agent: productionAgent } = useChatContext()
   const [dataStoreId, setDataStoreId] = useState<string | null>(null)
   const [url, setUrl] = useState('https://blinkit.com/')
   const [actions, setActions] = useState('[{"type":"go_back"}]')
@@ -64,6 +68,8 @@ export default function BrowserLab() {
   }, [])
 
   if (!__DEV__) return <Redirect href="/" />
+  const viewStore = labViewStore(productionAgent, dataStoreId)
+  if (productionAgent !== null) return <Text style={{ padding: 12, color: 'red' }}>{LAB_BLOCKED_TEXT}</Text>
 
   async function run(head: string, body: () => Promise<string[]>) {
     lastReply.current = ''
@@ -113,7 +119,7 @@ export default function BrowserLab() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flex: 1 }}>{dataStoreId === null ? null : <AgentBrowserView dataStoreId={dataStoreId} style={{ flex: 1 }} />}</View>
+      <View style={{ flex: 1 }}>{viewStore === null ? null : <AgentBrowserView dataStoreId={viewStore} style={{ flex: 1 }} />}</View>
       <ScrollView style={{ flex: 1, padding: 12 }} keyboardShouldPersistTaps="handled">
         <Text>Mode: {mode}</Text>
         <TextInput value={url} onChangeText={setUrl} autoCapitalize="none" autoCorrect={false} style={{ borderWidth: 1, padding: 8, marginVertical: 6 }} />
