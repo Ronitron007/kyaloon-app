@@ -249,6 +249,15 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     phase = 'halted'
     shutdown()
     deps.log('agent_client.halted', { error: nameOf(error) })
+    const ready = [...links.values()].filter((state) => state.ready && state.link.live).map((state) => state.link)
+    void Promise.resolve().then(() => {
+      for (const link of ready) link.replace('agent_halted')
+    })
+    try {
+      notify()
+    } catch (listenerError) {
+      deps.log('agent_client.listener_failed', { error: nameOf(listenerError) })
+    }
   }
 
   const unsubscribe = deps.lifecycle.subscribe(() => restartHeartbeat())
@@ -693,6 +702,15 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
   }
 
   const receive = (link: AgentLink, frame: Frame): AgentClaim => {
+    try {
+      return route(link, frame)
+    } catch (error) {
+      halt(error)
+      return 'pass'
+    }
+  }
+
+  const route = (link: AgentLink, frame: Frame): AgentClaim => {
     if (phase === 'stopped') return 'pass'
     switch (frame['type']) {
       case 'resume_complete':

@@ -300,6 +300,39 @@ describe('stop and fail-stop (N21-D6, N21-D15)', () => {
     expect([rig.log.entries.filter((entry) => entry.kind === 'native'), rig.results(id)]).toEqual([[], []])
   })
 
+  it('a UI listener that throws inside receive halts the client, and receive returns pass instead of throwing into the session', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const link = process.link(rigUuid(700_000))
+    process.receive(link, rigResumeComplete(null))
+    await rig.heal()
+    process.client.subscribe(() => {
+      throw new Error('the listener failed')
+    })
+    let claim: unknown = 'threw'
+    expect(() => {
+      claim = process.receive(link, { type: 'task_state', task: rigTask({ executorId, connectionId: link.connectionId }) })
+    }).not.toThrow()
+    expect([claim, process.events.filter((event) => event.event === 'agent_client.halted').length, await process.client.hello()]).toEqual(['pass', 1, null])
+  })
+
+  it('a halt notifies the UI and replaces each ready link, so the next resume of the chat carries no hello', async () => {
+    const rig = track(createRig())
+    const process = rig.process({ wrapSql: (port) => refusing(port, (sql) => sql.endsWith('ON CONFLICT DO NOTHING') && sql.includes('received_at'), () => Promise.reject(new Error('disk I/O error'))) })
+    const link = await process.connect()
+    if (link === null) throw new Error('the client gave no link')
+    await rig.serverStart(process, link)
+    const stale = process.link(rigUuid(700_009))
+    let notified = 0
+    process.client.subscribe(() => {
+      notified += 1
+    })
+    rig.issue('browser_step', CLICK)
+    await rig.heal()
+    expect([process.events.filter((event) => event.event === 'agent_client.halted').length, notified > 0, link.replaced, stale.replaced, await process.client.hello()]).toEqual([1, true, ['agent_halted'], [], null])
+  })
+
   it('a halted client returns a null hello and holds nothing, and still consumes buying errors', async () => {
     const rig = track(createRig())
     const process = rig.process({ wrapSql: (port) => refusing(port, (sql) => sql.endsWith('ON CONFLICT DO NOTHING') && sql.includes('received_at'), () => Promise.reject(new Error('disk I/O error'))) })
