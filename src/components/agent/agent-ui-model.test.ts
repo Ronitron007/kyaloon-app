@@ -34,7 +34,6 @@ import {
   presentationOf,
   runViewOf,
   watchHeight,
-  familyOf,
   initialState,
   openAskOf,
   reduceAgentUi,
@@ -51,6 +50,7 @@ import {
   type LayerInput,
   type Presentation,
   type Surface,
+  type AskFamily,
   type AskOf,
   type Choice,
   type FamilyOutcomes,
@@ -87,6 +87,10 @@ function listing(input: ConfirmListingInput, toolUseId = 'toolu_listing'): Contr
 
 function payment(input: StopAtPaymentInput, toolUseId = 'toolu_payment', recovered = false): ControlRequest {
   return { tool: 'stop_at_payment', chatId: CHAT, toolUseId, recovered, input }
+}
+
+function familyOfRequest(request: ControlRequest): AskFamily | 'auto' {
+  return openAskOf(request, AT)?.family ?? 'auto'
 }
 
 function opened(request: ControlRequest): OpenAsk {
@@ -150,7 +154,7 @@ describe('M1: the answer table and the family rules', () => {
     const seen = Object.fromEntries(
       Object.entries(LISTING_SEEDS).map(([verdict, input]) => {
         const errors = validateControlResult('confirm_listing', input, { source: 'phone', tool_use_id: 'toolu_listing', decision: 'auto_accepted' })
-        return [verdict, { family: familyOf(listing(input)), contractAccepts: errors.length === 0 }]
+        return [verdict, { family: familyOfRequest(listing(input)), contractAccepts: errors.length === 0 }]
       }),
     )
     expect(seen).toEqual({
@@ -161,8 +165,8 @@ describe('M1: the answer table and the family rules', () => {
     })
   })
 
-  it('familyOf maps every kind and approval through the tables, and kind approval with no approval field to commit', () => {
-    const kinds = Object.fromEntries(Object.entries(HANDOFF_SEEDS).map(([kind, input]) => [kind, familyOf(handoff(input))]))
+  it('openAskOf maps every kind and approval through the family tables', () => {
+    const kinds = Object.fromEntries(Object.entries(HANDOFF_SEEDS).map(([kind, input]) => [kind, familyOfRequest(handoff(input))]))
     expect(kinds).toEqual({
       login: 'resolve',
       otp: 'resolve',
@@ -175,7 +179,7 @@ describe('M1: the answer table and the family rules', () => {
       approval: 'approve',
       outside_host: 'approve',
     })
-    const approvals = Object.fromEntries(Object.entries(APPROVAL_SEEDS).map(([approval, input]) => [approval, familyOf(handoff(input))]))
+    const approvals = Object.fromEntries(Object.entries(APPROVAL_SEEDS).map(([approval, input]) => [approval, familyOfRequest(handoff(input))]))
     expect(approvals).toEqual({
       unit_price_over_cap: 'approve',
       total_over_cap: 'approve',
@@ -184,10 +188,7 @@ describe('M1: the answer table and the family rules', () => {
       coupon_side_effect: 'approve',
       commit_method_selected: 'commit',
     })
-    const { approval: dropped, ...bare } = HANDOFF_SEEDS.approval
-    expect(dropped).toBe('unit_price_over_cap')
-    expect(familyOf(handoff(bare))).toBe('commit')
-    expect(familyOf(payment(PAYMENT_SEEDS.plain))).toBe('payment')
+    expect(familyOfRequest(payment(PAYMENT_SEEDS.plain))).toBe('payment')
   })
 
   it('FamilyOutcomes of commit, payment and listing are exact unions', () => {

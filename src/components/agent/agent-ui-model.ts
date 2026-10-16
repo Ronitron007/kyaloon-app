@@ -42,9 +42,8 @@ export const HANDOFF_FAMILY = {
   cart_cta: 'resolve',
   stuck: 'resolve',
   address: 'approve',
-  approval: 'approve',
   outside_host: 'approve',
-} as const satisfies { readonly [K in HandoffKind]: 'resolve' | 'approve' }
+} as const satisfies { readonly [K in Exclude<HandoffKind, 'approval'>]: 'resolve' | 'approve' }
 
 export const APPROVAL_FAMILY = {
   unit_price_over_cap: 'approve',
@@ -121,17 +120,6 @@ export const ANSWER_TABLE = {
 function handoffFamily(input: RequestHandoffInput): 'resolve' | 'commit' | 'approve' {
   if (input.kind !== 'approval') return HANDOFF_FAMILY[input.kind]
   return input.approval === undefined ? 'commit' : APPROVAL_FAMILY[input.approval]
-}
-
-export function familyOf(request: ControlRequest): AskFamily | 'auto' {
-  switch (request.tool) {
-    case 'confirm_listing':
-      return request.input.verdict === 'exact' ? 'auto' : 'listing'
-    case 'stop_at_payment':
-      return 'payment'
-    case 'request_handoff':
-      return handoffFamily(request.input)
-  }
 }
 
 export type AskNotice = 'browser_not_ready'
