@@ -12,6 +12,7 @@ import {
   type StartPurchaseTaskResult,
   type StopAtPaymentInput,
   type StopAtPaymentResult,
+  type Target,
   type TaskState,
   type TaskStatus,
 } from '../../agent/agent-contracts'
@@ -929,16 +930,25 @@ function lowerInr(a: number, b: number): number {
   return toPaise(a) <= toPaise(b) ? a : b
 }
 
+function defaultTotalLimit(task: TaskState): number {
+  return lowerInr(DEFAULT_TASK_SETTINGS.max_total_inr, task.spec.caps.max_total_inr)
+}
+
+export function totalLimitOf(task: TaskState): number {
+  return task.settings?.max_total_inr ?? defaultTotalLimit(task)
+}
+
+export function agentTargetOf(task: TaskState): Target | null {
+  const granted = task.start_grant?.target_id
+  const targets = task.spec.targets
+  return targets.find((target) => granted !== undefined && target.targetId === granted) ?? targets.find((target) => target.policyMode === 'agent') ?? null
+}
+
 export function startRequestOf(chatId: string, task: TaskState | null): StartRequest | null {
   if (task === null || task.status !== 'created' || task.pending?.phase !== 'start' || task.start_grant !== undefined) return null
-  const target = task.spec.targets.find((candidate) => candidate.policyMode === 'agent')
-  if (target === undefined) return null
-  return {
-    chatId,
-    toolUseId: task.pending.tool_use_id,
-    targetId: target.targetId,
-    settings: { ...DEFAULT_TASK_SETTINGS, max_total_inr: lowerInr(DEFAULT_TASK_SETTINGS.max_total_inr, task.spec.caps.max_total_inr) },
-  }
+  const target = agentTargetOf(task)
+  if (target === null) return null
+  return { chatId, toolUseId: task.pending.tool_use_id, targetId: target.targetId, settings: { ...DEFAULT_TASK_SETTINGS, max_total_inr: defaultTotalLimit(task) } }
 }
 
 export interface RunView {
@@ -984,7 +994,7 @@ export function paymentFlagsOf(input: StopAtPaymentInput, task: TaskState | null
   const total = toPaise(input.total_inr)
   const lines = paiseSum(input.lines.map((line) => line.line_total_inr)) + toPaise(input.fees_inr ?? 0) - toPaise(input.discount_inr ?? 0)
   const raised: { readonly [F in PaymentFlag]: boolean } = {
-    total_over_limit: task !== null && task.settings !== null && total > toPaise(task.settings.max_total_inr),
+    total_over_limit: task !== null && total > toPaise(totalLimitOf(task)),
     unit_over_cap: task !== null && input.lines.some((line) => toPaise(line.unit_price_inr) > toPaise(task.spec.caps.max_unit_price_inr)),
     quantity_differs: task !== null && input.lines.reduce((sum, line) => sum + line.quantity, 0) !== task.spec.caps.quantity,
     total_differs_from_lines: Math.abs(lines - total) > LINE_GAP_PAISE,

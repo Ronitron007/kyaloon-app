@@ -40,6 +40,8 @@ import {
   startCardOf,
   startKey,
   startRequestOf,
+  totalLimitOf,
+  agentTargetOf,
   surfaceOf,
   type AgentUiEffect,
   type AgentUiEvent,
@@ -1512,7 +1514,7 @@ describe('M5: the selectors and the layer frame', () => {
     expect(composerLockOf(driver().state, CHAT)).toBeNull()
   })
 
-  it('paymentFlagsOf gives each flag in paise, skips the limit flag with null settings, and gives only the sum flag with no task', () => {
+  it('paymentFlagsOf gives each flag in paise, uses the clamped default limit with null settings, and gives only the sum flag with no task', () => {
     const task = cachedTask('at_payment')
     expect(paymentFlagsOf(PAYMENT_SEEDS.flagged, task)).toEqual(['total_over_limit', 'quantity_differs', 'total_differs_from_lines'])
     expect(paymentFlagsOf(PAYMENT_SEEDS.plain, task)).toEqual([])
@@ -1526,9 +1528,34 @@ describe('M5: the selectors and the layer frame', () => {
     expect(paymentFlagsOf({ ...floatSum, total_inr: 1999.29 }, task)).toEqual(['quantity_differs', 'total_differs_from_lines'])
     expect(paymentFlagsOf({ ...floatSum, fees_inr: 10, discount_inr: 10.5, total_inr: 1999.8 }, task)).toEqual(['quantity_differs'])
     const unset = startTask()
-    expect(paymentFlagsOf({ ...PAYMENT_SEEDS.flagged, total_inr: 90_000 }, unset)).toEqual(['quantity_differs', 'total_differs_from_lines'])
+    expect(paymentFlagsOf({ ...PAYMENT_SEEDS.flagged, total_inr: 90_000 }, unset)).toEqual(['total_over_limit', 'quantity_differs', 'total_differs_from_lines'])
     expect(paymentFlagsOf(PAYMENT_SEEDS.flagged, null)).toEqual(['total_differs_from_lines'])
     expect(paymentFlagsOf(PAYMENT_SEEDS.plain, null)).toEqual([])
+  })
+
+  it('totalLimitOf gives the one limit that the Start request, the card and the flags use: the settings, else the clamped default (C12)', () => {
+    const limits = [startTask(), smallProductTask(), cachedTask('running')].map((task) => ({
+      limit: totalLimitOf(task),
+      request: startRequestOf(CHAT, task)?.settings.max_total_inr ?? null,
+      flagged: paymentFlagsOf({ ...PAYMENT_SEEDS.plain, total_inr: totalLimitOf(task) + 0.01, lines: [{ ...PAYMENT_SEEDS.plain.lines[0], line_total_inr: totalLimitOf(task) + 0.01 }] }, task).includes('total_over_limit'),
+    }))
+    expect(limits).toEqual([
+      { limit: 5000, request: 5000, flagged: true },
+      { limit: 1150, request: 1150, flagged: true },
+      { limit: 3000, request: null, flagged: true },
+    ])
+  })
+
+  it('agentTargetOf gives the target of the grant once the Start is granted, else the first agent target (C12)', () => {
+    const spec = rigSpec()
+    const [first] = spec.targets
+    if (first === undefined) throw new Error('the rig spec has no target')
+    const second = { ...first, targetId: 't2', merchantName: 'Second store' }
+    const twoTargets = { ...spec, targets: [first, second] }
+    const open = parseContract('TaskState', { ...startTask(), spec: twoTargets })
+    const granted = parseContract('TaskState', { ...startTask(), spec: twoTargets, settings: RIG_SETTINGS, start_grant: { request_id: rigUuid(9), target_id: 't2', expires_at: AT + 60_000 } })
+    if (!open.ok || !granted.ok) throw new Error('the two-target task fails TaskState')
+    expect([agentTargetOf(open.value)?.targetId, startRequestOf(CHAT, open.value)?.targetId, agentTargetOf(granted.value)?.targetId]).toEqual(['t1', 't1', 't2'])
   })
 
   it('the feed ticks only when every result is ok, resets on a new task ID, skips a step of an older task, and keeps 50 lines', () => {
