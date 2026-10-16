@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_TASK_SETTINGS, parseContract, type TaskSpec } from '../../agent/agent-contracts'
 import type { AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
@@ -21,6 +22,7 @@ import {
   type Choice,
   type OpenAsk,
   type Rule,
+  type StartCardView,
 } from './agent-ui-model'
 import { AskAborted, agentUiFor, createAgentUiStore, type AgentUiDeps, type AgentUiStore } from './agent-ui-store'
 import type { ConsentStore } from './consent-notice'
@@ -316,6 +318,76 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
       null,
       ['asking', 'browser_not_ready', ['take_over', 'cannot', 'end']],
     ])
+  })
+
+  it('a second waiter of another tool on the same key gets a rejection and a log, not a promise that never settles (A11, C10)', async () => {
+    const rig = track(createRig())
+    const process = rig.process({ ui: false })
+    const { agent, ports } = capturing(process.client)
+    const { store, events } = uiFor(rig, process, { agent })
+    const port = onlyPort(ports)
+    const login = port.answer(loginAsk(RIG_CHAT, 'tu_twice'), new AbortController().signal)
+    const payment = port.answer({ tool: 'stop_at_payment', chatId: RIG_CHAT, toolUseId: 'tu_twice', recovered: false, input: PAYMENT_SEEDS.plain }, new AbortController().signal)
+    store.dispatch({ type: 'choose', key: askKey(RIG_CHAT, 'tu_twice'), choice: 'cannot' })
+    expect({ login: await settledAs(login), payment: await settledAs(payment), events }).toEqual({ login: 'resolved', payment: 'rejected', events: ['agent_ui.answer_wrong_tool'] })
+  })
+
+  it('a listener that throws loses no effect and rejects no ask: the answer still goes out, and the error is logged (A11)', async () => {
+    const rig = track(createRig())
+    const { store, events } = await wired(rig)
+    store.subscribe(() => {
+      throw new Error('a view broke')
+    })
+    const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
+    await rig.heal()
+    const open = store.getState().asks.length
+    choose(store, 'cannot')
+    await rig.heal()
+    expect({ open, outcome: payloads(rig, id, 'outcome'), listenerLogs: events.filter((event) => event === 'agent_ui.listener_failed').length > 0 }).toEqual({
+      open: 1,
+      outcome: ['declined'],
+      listenerLogs: true,
+    })
+  })
+
+  it('an answered ask removes its abort listener from the signal (A11)', async () => {
+    const rig = track(createRig())
+    const process = rig.process({ ui: false })
+    const { agent, ports } = capturing(process.client)
+    const { store } = uiFor(rig, process, { agent })
+    const controller = new AbortController()
+    const answer = onlyPort(ports).answer(loginAsk(RIG_CHAT, 'tu_once'), controller.signal)
+    const attached = getEventListeners(controller.signal, 'abort').length
+    store.dispatch({ type: 'choose', key: askKey(RIG_CHAT, 'tu_once'), choice: 'end' })
+    expect({ attached, settled: await settledAs(answer), left: getEventListeners(controller.signal, 'abort').length }).toEqual({ attached: 1, settled: 'resolved', left: 0 })
+  })
+
+  it('a start() or cancelStart() that rejects settles the card: unavailable not_ready, or cancel_failed (C10)', async () => {
+    const rig = track(createRig())
+    const failing = (process: RigProcess): Partial<AgentUiDeps> => ({
+      agent: {
+        ...process.client,
+        start: async () => {
+          throw new Error('the SQL read failed')
+        },
+        cancelStart: async () => {
+          throw new Error('the SQL read failed')
+        },
+      },
+    })
+    const { store, start, events } = await created(rig, failing)
+    store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
+    await rig.heal()
+    const afterStart = startCardOf(store.getState(), RIG_CHAT, start, null)
+    store.dispatch({ type: 'cancel_tapped', chatId: RIG_CHAT, toolUseId: start })
+    await rig.heal()
+    const afterCancel = startCardOf(store.getState(), RIG_CHAT, start, null)
+    const failureOf = (card: StartCardView) => (card.kind === 'open' ? { busy: card.busy, failure: card.failure } : card.kind)
+    expect({ afterStart: failureOf(afterStart), afterCancel: failureOf(afterCancel), failed: events.filter((event) => event === 'agent_ui.effect_failed').length }).toEqual({
+      afterStart: { busy: null, failure: { kind: 'unavailable', reason: 'not_ready' } },
+      afterCancel: { busy: null, failure: { kind: 'cancel_failed' } },
+      failed: 2,
+    })
   })
 
   it('a consent load error counts as no grant and logs the error', async () => {

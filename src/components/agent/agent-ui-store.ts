@@ -1,6 +1,6 @@
 import { parseContract } from '../../agent/agent-contracts'
 import { modeReplyOf, type AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
-import type { AgentControls, AnswerFor, ControlAnswer, ControlRequest, ControlTool } from '../../agent/client'
+import type { AgentControls, AnswerFor, CancelStartOutcome, ControlAnswer, ControlRequest, ControlTool, StartOutcome, StartRequest } from '../../agent/client'
 import { OWNER_VALUES, noticeReady, type ConsentStore } from './consent-notice'
 import { askKey, chatsToRead, initialState, reduceAgentUi, type AgentUiEffect, type AgentUiState, type AskKey, type SystemEvent, type UiAction } from './agent-ui-model'
 
@@ -49,13 +49,24 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
   const waiters = new Map<AskKey, Waiter[]>()
   const listeners = new Set<() => void>()
 
+  const notify = (): void => {
+    for (const listener of [...listeners]) {
+      try {
+        listener()
+      } catch (error) {
+        deps.log('agent_ui.listener_failed', { error: errorName(error) })
+      }
+    }
+  }
+
   const apply = (event: UiAction | SystemEvent): void => {
     if (disposed) return
+    const previous = state
     const before = chatsToRead(state)
     const reduced = reduceAgentUi(state, { ...event, at: deps.now() })
     state = reduced.state
-    for (const listener of [...listeners]) listener()
     if (reduced.effects.length > 0) void runBatch(reduced.effects)
+    if (state !== previous) notify()
     if (chatsToRead(state).some((chatId) => !before.includes(chatId))) readSnapshot()
   }
 
@@ -85,6 +96,24 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
     apply({ type: 'consent_saved', ok: true })
   }
 
+  const started = async (request: StartRequest): Promise<StartOutcome> => {
+    try {
+      return await deps.agent.start(request)
+    } catch (error) {
+      deps.log('agent_ui.effect_failed', { effect: 'start', error: errorName(error) })
+      return { kind: 'unavailable', reason: 'not_ready' }
+    }
+  }
+
+  const cancelled = async (chatId: string, toolUseId: string): Promise<CancelStartOutcome> => {
+    try {
+      return await deps.agent.cancelStart(chatId, toolUseId)
+    } catch (error) {
+      deps.log('agent_ui.effect_failed', { effect: 'cancel_start', error: errorName(error) })
+      return 'unavailable'
+    }
+  }
+
   const perform = async (effect: AgentUiEffect): Promise<void> => {
     switch (effect.type) {
       case 'answer':
@@ -96,9 +125,9 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
       case 'read_mode':
         return modeReplied(effect.seq, () => deps.native.getMode())
       case 'start':
-        return apply({ type: 'start_settled', key: effect.key, chatId: effect.request.chatId, outcome: await deps.agent.start(effect.request) })
+        return apply({ type: 'start_settled', key: effect.key, chatId: effect.request.chatId, outcome: await started(effect.request) })
       case 'cancel_start':
-        return apply({ type: 'cancel_settled', key: effect.key, outcome: await deps.agent.cancelStart(effect.chatId, effect.toolUseId) })
+        return apply({ type: 'cancel_settled', key: effect.key, outcome: await cancelled(effect.chatId, effect.toolUseId) })
       case 'save_consent':
         return saveConsent()
       case 'open_run':
@@ -124,24 +153,24 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
         reject(new AskAborted())
         return
       }
+      const onAbort = (): void => {
+        const rest = (waiters.get(key) ?? []).filter((other) => other !== waiter)
+        if (rest.length === 0) waiters.delete(key)
+        else waiters.set(key, rest)
+        waiter.abort()
+        if (rest.length === 0) apply({ type: 'ask_aborted', key })
+      }
       const waiter: Waiter = {
         settle: (given) => {
-          if (isAnswerFor(tool, given)) resolve(given)
+          signal.removeEventListener('abort', onAbort)
+          if (isAnswerFor(tool, given)) return resolve(given)
+          deps.log('agent_ui.answer_wrong_tool', { tool, answer: given.tool })
+          reject(new Error(`the ${tool} ask got a ${given.tool} answer`))
         },
         abort: () => reject(new AskAborted()),
       }
       waiters.set(key, [...(waiters.get(key) ?? []), waiter])
-      signal.addEventListener(
-        'abort',
-        () => {
-          const rest = (waiters.get(key) ?? []).filter((other) => other !== waiter)
-          if (rest.length === 0) waiters.delete(key)
-          else waiters.set(key, rest)
-          waiter.abort()
-          if (rest.length === 0) apply({ type: 'ask_aborted', key })
-        },
-        { once: true },
-      )
+      signal.addEventListener('abort', onAbort, { once: true })
       apply({ type: 'ask_opened', request })
     })
   }
