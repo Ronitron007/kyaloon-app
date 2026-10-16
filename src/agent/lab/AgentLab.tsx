@@ -29,7 +29,8 @@ import { AGENT_LAB_DATA_STORE_KEY, LAB_LEDGER_SQL, autoStart, describeLedgerRows
 const AGENT_LAB_TITLE = 'Kyaloon agent lab'
 
 const LAB_TAG = '[agent-lab]'
-const LAB_ORIGIN = 'http://localhost:8787'
+const LAB_DEFAULT_PORT = 8787
+const LAB_PORT_TEXT = /^\d{1,5}$/
 const LAB_USER_ID = 'agent-lab-user'
 const LAB_CHAT_ID = 'a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21'
 const LAB_DATABASE = 'kyaloon-agent-lab.db'
@@ -46,6 +47,11 @@ const CHECK_STATEMENTS = {
 } as const
 
 const labSql = expoSqlPort(LAB_DATABASE)
+
+function labOrigin(port: string | undefined): string {
+  const value = port !== undefined && LAB_PORT_TEXT.test(port) ? Number(port) : LAB_DEFAULT_PORT
+  return `http://localhost:${value >= 1 && value <= 65535 ? value : LAB_DEFAULT_PORT}`
+}
 
 function clip(text: string): string {
   return text.length > MAX_LINE_CHARS ? `${text.slice(0, MAX_LINE_CHARS)}…` : text
@@ -115,7 +121,8 @@ function LabNode22Panel(): ReactElement {
 export default function AgentLab() {
   const { agent: productionAgent } = useChatContext()
   const blocked = productionAgent !== null
-  const { ui } = useLocalSearchParams<{ ui?: string }>()
+  const { ui, port } = useLocalSearchParams<{ ui?: string; port?: string }>()
+  const origin = labOrigin(port)
   const [dataStoreId, setDataStoreId] = useState<string | null>(null)
   const [lines, setLines] = useState<readonly string[]>([])
   const [rows, setRows] = useState<readonly string[]>([])
@@ -159,7 +166,7 @@ export default function AgentLab() {
       return
     }
     const session = new DirectChatSession({
-      origin: LAB_ORIGIN,
+      origin,
       chatId: LAB_CHAT_ID,
       userId: LAB_USER_ID,
       auth: labAuth(Date.now),
@@ -225,7 +232,7 @@ export default function AgentLab() {
       clientRef.current = null
       void client.stop({ forget: false })
     }
-  }, [blocked, generation, node22, runStart, write])
+  }, [blocked, generation, node22, origin, runStart, write])
 
   const start = () => {
     const client = clientRef.current

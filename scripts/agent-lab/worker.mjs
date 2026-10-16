@@ -8,10 +8,19 @@ import { build } from 'esbuild'
 import { WebSocketServer } from 'ws'
 
 const HOST = '127.0.0.1'
-const PORT = 8787
+const DEFAULT_PORT = 8787
+const PORT = portOf(process.env.LAB_PORT)
 const PATH = '/v1/chat/ws'
 const NOT_OWNER = 4403
 const INTERNAL = 1011
+
+function portOf(text) {
+  if (text === undefined || text === '') return DEFAULT_PORT
+  const port = Number(text)
+  if (Number.isInteger(port) && port >= 1 && port <= 65535) return port
+  console.error(`LAB_PORT must be a port number from 1 to 65535, not "${text}"`)
+  process.exit(2)
+}
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const entry = join(root, 'src', 'agent', 'client', 'testing', 'lab-worker.ts')
