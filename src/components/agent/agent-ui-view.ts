@@ -23,7 +23,9 @@ import {
   UNAVAILABLE_CARD,
   agentTargetOf,
   paymentFlagsOf,
+  presentationOf,
   startCardOf,
+  surfaceOf,
   totalLimitOf,
   type AgentUiState,
   type AskFamily,
@@ -458,4 +460,8 @@ export function bannerViewOf(banner: Banner, task: TaskState | null, swap: Banne
   const text = bannerTextOf(banner, task)
   if (banner.kind === 'free') return { kind: 'free', text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
   return { kind: 'ask', text, key: banner.ask.key, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
+}
+
+export function agentUiCovers(state: AgentUiState): boolean {
+  return presentationOf(state).kind !== 'hidden' || surfaceOf(state).kind !== 'none'
 }

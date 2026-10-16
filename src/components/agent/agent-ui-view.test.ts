@@ -4,7 +4,7 @@ import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
-import { askKey, bannerOf, choicesOf, initialState, openAskOf, reduceAgentUi, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
+import { askKey, bannerOf, choicesOf, initialState, openAskOf, presentationOf, reduceAgentUi, startKey, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
 import {
   CLOSED_SHEET,
   askCopyOf,
@@ -21,6 +21,7 @@ import {
   rupees,
   NO_BANNER,
   SWAP_INERT_MS,
+  agentUiCovers,
   askCardOf,
   bannerSwapOf,
   bannerViewOf,
@@ -687,5 +688,23 @@ describe('a tall ask card scrolls its body and keeps its buttons in a fixed foot
       { sheet: 635, content: 611 },
       { sheet: 800, content: 776 },
     ])
+  })
+})
+
+describe('the chat product sheet yields to the agent UI (B3-5)', () => {
+  const known: SystemEvent = { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT }
+  const running: SystemEvent = { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: runningTask(), step: null }] }
+  const listing: SystemEvent = { type: 'ask_opened', request: { tool: 'confirm_listing', chatId: CHAT, toolUseId: 'toolu_listing', recovered: false, input: LISTING_SEEDS.unsure } }
+
+  it('an ask sheet on the chat screen covers the chat while the page stays hidden, so the product sheet closes', () => {
+    const asking = stateAfter([known, running, listing])
+    expect({ page: presentationOf(asking).kind, surface: surfaceOf(asking).kind, covers: agentUiCovers(asking) }).toEqual({ page: 'hidden', surface: 'ask', covers: true })
+  })
+
+  it('the consent notice and a shown page cover the chat, and a quiet agent does not', () => {
+    const quiet = stateAfter([known, running])
+    const watching = stateAfter([known, running, { type: 'route_focused', chatId: CHAT }])
+    const consent: AgentUiState = { ...quiet, consent: { ...quiet.consent, openFor: startKey(CHAT, START) } }
+    expect({ quiet: agentUiCovers(quiet), watching: agentUiCovers(watching), consent: [surfaceOf(consent).kind, agentUiCovers(consent)] }).toEqual({ quiet: false, watching: true, consent: ['consent', true] })
   })
 })
