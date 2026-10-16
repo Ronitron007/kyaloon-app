@@ -32,7 +32,7 @@ import {
   type StartPhase,
 } from './agent-ui-state'
 
-export function enabledOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
+function enabledOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
   return choicesOf(state, ask).filter((choice) => canChoose(state, ask, choice))
 }
 

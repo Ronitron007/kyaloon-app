@@ -120,14 +120,14 @@ export const ANSWER_TABLE = {
   },
 } as const satisfies AnswerTable
 
-export function handoffFamily(input: RequestHandoffInput): 'resolve' | 'commit' | 'approve' {
+function handoffFamily(input: RequestHandoffInput): 'resolve' | 'commit' | 'approve' {
   if (input.kind !== 'approval') return HANDOFF_FAMILY[input.kind]
   return input.approval === undefined ? 'commit' : APPROVAL_FAMILY[input.approval]
 }
 
 export type AskNotice = 'browser_not_ready'
 
-export interface AskBase {
+interface AskBase {
   readonly key: AskKey
   readonly chatId: string
   readonly toolUseId: string
@@ -136,7 +136,7 @@ export interface AskBase {
   readonly notice: AskNotice | null
 }
 
-export interface AskShapes {
+interface AskShapes {
   readonly listing: { readonly input: ConfirmListingInput; readonly phase: 'asking' }
   readonly resolve: { readonly input: RequestHandoffInput; readonly phase: 'asking' | 'taken_over' }
   readonly commit: { readonly input: RequestHandoffInput; readonly phase: 'asking' | 'taken_over' }
@@ -317,7 +317,7 @@ export function choicesOf(_state: AgentUiState, ask: OpenAsk): readonly Choice[]
   }
 }
 
-export function needsModeCall(ask: OpenAsk, choice: Choice): boolean {
+function needsModeCall(ask: OpenAsk, choice: Choice): boolean {
   const rule = ruleOf(ask.family, choice)
   return rule !== null && (rule.kind === 'mode' || rule.before === 'resume_required')
 }
@@ -330,14 +330,14 @@ export function userMs(askedAt: number, at: number): number {
   return Math.min(MAX_USER_MS, Math.max(0, Math.round(at - askedAt)))
 }
 
-export function handoffAnswer(ask: AskBase & { readonly input: RequestHandoffInput }, outcome: RequestHandoffResult['outcome'], at: number): ControlAnswer {
+function handoffAnswer(ask: AskBase & { readonly input: RequestHandoffInput }, outcome: RequestHandoffResult['outcome'], at: number): ControlAnswer {
   const answer = { tool: 'request_handoff', outcome, user_ms: userMs(ask.askedAt, at) } as const
   return ask.input.kind === 'outside_host' && outcome === 'approved' && ask.input.host !== undefined ? { ...answer, host_approved: ask.input.host } : answer
 }
 
-export type AnswerBuilders = { readonly [F in AskFamily]: (ask: AskOf<F>, outcome: FamilyOutcomes[F], at: number) => ControlAnswer }
+type AnswerBuilders = { readonly [F in AskFamily]: (ask: AskOf<F>, outcome: FamilyOutcomes[F], at: number) => ControlAnswer }
 
-export const ANSWER_BUILDERS: AnswerBuilders = {
+const ANSWER_BUILDERS: AnswerBuilders = {
   listing: (_ask, outcome) => ({ tool: 'confirm_listing', decision: outcome }),
   resolve: handoffAnswer,
   commit: handoffAnswer,
@@ -413,11 +413,11 @@ export const STATUS_RULES = {
   failed: { lock: null, watch: false },
 } as const satisfies { readonly [S in TaskStatus]: { readonly lock: ComposerLock | null; readonly watch: boolean } }
 
-export function lowerInr(a: number, b: number): number {
+function lowerInr(a: number, b: number): number {
   return toPaise(a) <= toPaise(b) ? a : b
 }
 
-export function defaultTotalLimit(task: TaskState): number {
+function defaultTotalLimit(task: TaskState): number {
   return lowerInr(DEFAULT_TASK_SETTINGS.max_total_inr, task.spec.caps.max_total_inr)
 }
 
