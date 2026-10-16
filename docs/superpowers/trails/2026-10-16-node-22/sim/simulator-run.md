@@ -48,6 +48,21 @@ Three Worker runs: `worker-run1.log` (steps 4 to 13), `worker-run2.log` (steps 6
 | The same, with one tap 550 ms after the sheet starts to open (before it settles) | VERIFIED | `first-tap-trace.txt`, `worker-run5.log` |
 | The back swipe on the run route on iOS 26 and later | INCONCLUSIVE | It needs the signed-in path. The lab has no back stack. |
 
+## Run 6 (the final build, code at `f0aaf15`, head `5b740a0`)
+
+One pass through the money path on the PR head, after the docs commits. The Worker and the lab data were reset first. Every answer the phone sent was accepted. Evidence: `worker-run6.log` and the Debug trace `run6-trace.txt`.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Start with the cap at 5000, no auto address and no auto coupon: `task_start` carries these settings, and the Worker grants it. The result reports `started` with the page | VERIFIED | `worker-run6.log` |
+| `browser_step` runs with the page hidden, and the result comes back in 400 ms | VERIFIED | `worker-run6.log` |
+| `handoff login`: Take over, then Resume. The answer is `resolved` with the observed page, after 17 s of user time | VERIFIED | `worker-run6.log`, `run6-trace.txt` |
+| `approval commit_method_selected`: the card has no Approve. Take over, then Resume. The answer is `declined`, as N22-D5 says | VERIFIED | `worker-run6.log`, `run6-trace.txt` |
+| `pay flagged`: the review card shows the lines, the fees and the flags. "I will pay", then "Give control back", returns to the card with no answer | VERIFIED | `worker-run6.log` (no result between the two presses) |
+| "I will pay" again, then "I paid": the answer is `user_says_ordered`, accepted, and the task moves to `awaiting_confirmation` | VERIFIED | `worker-run6.log`, `run6-trace.txt` |
+| Every press on a fresh sheet answered on the first tap (8 presses, 8 choices in the trace) | VERIFIED | `run6-trace.txt` |
+| After a Worker restart, the client gets `invalid_cursor` and reconnects with a fresh cursor (node 21 behaviour) | VERIFIED | `worker-run6.log`, last lines |
+
 ## Not run
 
 - The signed-in app path: the chat screen with the Start card, `ChatBrowserLayer` at the root, `app/task/[id]`, the step feed and the composer lock. The dev build uses the proxy transport (`EXPO_PUBLIC_CHAT_API_URL` is empty), where the agent is always null. A run needs a sign-in by the owner on the direct transport and a Worker with the app's contract hash. INCONCLUSIVE.
