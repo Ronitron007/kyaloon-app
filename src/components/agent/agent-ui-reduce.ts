@@ -7,16 +7,17 @@ import {
   TAKES_USER_HOLD,
   answerOf,
   askKey,
-  canChoose,
   holdsUser,
   isHeld,
   isIdle,
+  liveChat,
   openAskOf,
   openStartRequest,
   ruleOf,
   startKey,
   startRequestOf,
   userHold,
+  watchedStatus,
   type AgentUiEffect,
   type AgentUiEvent,
   type AgentUiState,
@@ -36,7 +37,7 @@ import {
   type StartPhase,
   type UserHold,
 } from './agent-ui-state'
-import { canCancel, canFreeResume, canFreeTakeOver, canStart, presentationOf } from './agent-ui-select'
+import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, presentationOf } from './agent-ui-select'
 
 function unchanged(state: AgentUiState): Reduced {
   return { state, effects: [] }
@@ -108,7 +109,7 @@ function askAborted(state: AgentUiState, key: AskKey): Reduced {
 function freeResume(state: AgentUiState): Reduced {
   const hold = userHold(state)
   if (!canFreeResume(state) || hold === null) return unchanged(state)
-  return hold.kind === 'free' ? openMode(state, 'resume', { kind: 'free' }) : unchanged(withHold(state, null))
+  return hold.kind === 'free' ? openMode(state, 'resume', { kind: 'free', chatId: hold.chatId }) : unchanged(withHold(state, null))
 }
 
 function takesUserHold(ask: OpenAsk): boolean {
@@ -119,7 +120,7 @@ function askOpened(state: AgentUiState, request: ControlRequest, at: number): Re
   const key = askKey(request.chatId, request.toolUseId)
   if (state.asks.some((ask) => ask.key === key)) return unchanged(state)
   const ask = openAskOf(request, at)
-  if (ask === null) return { state, effects: [{ type: 'answer', key, answer: { tool: 'confirm_listing', decision: 'auto_accepted' } }] }
+  if ('tool' in ask) return { state, effects: [{ type: 'answer', key, answer: ask }] }
   const appended: AgentUiState = { ...state, asks: [...state.asks, ask] }
   if (userHold(state) !== null && takesUserHold(ask)) return unchanged(holdAsk(appended, ask))
   return unchanged(appended)
@@ -130,8 +131,9 @@ function choose(state: AgentUiState, key: AskKey, choice: Choice, at: number): R
   if (ask === undefined || !canChoose(state, ask, choice)) return unchanged(state)
   const rule = ruleOf(ask.family, choice)
   if (rule === null) return unchanged(state)
-  if (rule.kind === 'mode') return openMode(state, rule.call, { kind: 'ask', key, choice })
-  if (rule.before === 'resume_required') return openMode(state, 'resume', { kind: 'ask', key, choice })
+  const owner: ModeOwner = { kind: 'ask', key, chatId: ask.chatId, choice }
+  if (rule.kind === 'mode') return openMode(state, rule.call, owner)
+  if (rule.before === 'resume_required') return openMode(state, 'resume', owner)
   return answered(state, ask, rule.outcome, at)
 }
 
@@ -142,7 +144,10 @@ function modeIs(reply: ModeReply, mode: NativeMode): boolean {
 function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly kind: 'ask' }>, reply: ModeReply, at: number): Reduced {
   const ask = state.asks.find((candidate) => candidate.key === owner.key)
   const rule = ask === undefined ? null : ruleOf(ask.family, owner.choice)
-  if (ask === undefined || rule === null) return unchanged(state)
+  if (ask === undefined || rule === null) {
+    const late = state.agent !== 'running' && modeIs(reply, 'user') && !holdsUser(state)
+    return unchanged(late ? withHold(state, { kind: 'stopped', chatId: owner.chatId }) : state)
+  }
   if (rule.kind === 'answer') {
     if (modeIs(reply, 'agent')) return answered(state, ask, rule.outcome, at)
     return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
@@ -165,7 +170,7 @@ function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, to
     case 'start':
       return unchanged(modeIs(judged, 'agent') ? state : startNotReady(state, owner.key))
     case 'free':
-      if (call.call === 'take_over') return unchanged(modeIs(judged, 'user') ? { ...withHold(state, { kind: 'free' }), freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
+      if (call.call === 'take_over') return unchanged(modeIs(judged, 'user') ? { ...takenOver(state, owner.chatId), freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
       if (call.call === 'resume') return unchanged(modeIs(judged, 'agent') ? { ...state, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
       return unchanged(state)
     case 'ask':
@@ -194,12 +199,13 @@ function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: num
   const replied: AgentUiState = { ...state, modeCall: null }
   const owned = ownerReplied(learned === null ? replied : withMode(replied, learned), call, judged, newer === 'user', at)
   if (newer !== 'user' || holdsUser(owned.state)) return owned
-  return { state: takenOver(owned.state), effects: owned.effects }
+  return { state: takenOver(owned.state, liveChat(owned.state)), effects: owned.effects }
 }
 
-function takenOver(state: AgentUiState): AgentUiState {
+function takenOver(state: AgentUiState, chatId: string | null): AgentUiState {
   const target = state.asks.find(takesUserHold)
-  return target === undefined ? withHold(state, { kind: 'free' }) : holdAsk(state, target)
+  if (target !== undefined) return holdAsk(state, target)
+  return withHold(state, chatId === null ? null : { kind: 'free', chatId })
 }
 
 function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
@@ -207,13 +213,13 @@ function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
   if (mode === (call?.event ?? state.control.mode)) return unchanged(state)
   if (call !== null) return unchanged({ ...state, modeCall: { ...call, event: mode } })
   if (mode === 'agent') return unchanged(withControl(state, { mode: 'agent' }))
-  return unchanged(takenOver(state))
+  return unchanged(takenOver(state, liveChat(state)))
 }
 
 function freeTakeOver(state: AgentUiState): Reduced {
   const presentation = presentationOf(state)
   if (presentation.kind !== 'watch' || !canFreeTakeOver(state, presentation.chatId)) return unchanged(state)
-  return openMode(state, 'take_over', { kind: 'free' })
+  return openMode(state, 'take_over', { kind: 'free', chatId: presentation.chatId })
 }
 
 function stepOutcome(step: StepView): ActionStatus {
@@ -328,13 +334,17 @@ function startsSent(reduced: Reduced): Reduced {
   const state = withoutClosedStarts(reduced.state)
   const waiting = waitingFor(state, 'mode')
   const [first] = waiting
-  if (first === undefined) return { state, effects: reduced.effects }
+  if (first === undefined || holdsUser(state)) return { state, effects: reduced.effects }
   if (state.control.mode !== 'agent') {
     const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
     return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }
   }
-  const sent = waiting.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'worker' }), state)
-  return { state: sent, effects: [...reduced.effects, ...waiting.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
+  const current = waiting.flatMap(([key, stored]) => {
+    const request = openStartRequest(state, stored.chatId, stored.toolUseId)
+    return request === null ? [] : [[key, request] as const]
+  })
+  const sent = current.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'worker' }), state)
+  return { state: sent, effects: [...reduced.effects, ...current.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
 }
 
 function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
@@ -396,6 +406,13 @@ function cancelSettled(state: AgentUiState, key: StartKey, outcome: CancelStartO
   return state.starts.get(key)?.kind === 'cancelling' ? unchanged(withStart(state, key, CANCEL_PHASE[outcome])) : unchanged(state)
 }
 
+function pageKept(reduced: Reduced): Reduced {
+  const state = reduced.state
+  const hold = userHold(state)
+  if (hold?.kind !== 'free' || (state.agent === 'running' && watchedStatus(state, hold.chatId))) return reduced
+  return { state: withHold(state, { kind: 'stopped', chatId: hold.chatId }), effects: reduced.effects }
+}
+
 function handedBack(reduced: Reduced): Reduced {
   const state = reduced.state
   if (state.agent !== 'running' || state.control.mode !== 'user' || state.modeCall !== null || holdsUser(state)) return reduced
@@ -404,5 +421,5 @@ function handedBack(reduced: Reduced): Reduced {
 }
 
 export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {
-  return startsSent(handedBack(rowOf(state, event)))
+  return startsSent(handedBack(pageKept(rowOf(state, event))))
 }

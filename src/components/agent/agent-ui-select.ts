@@ -8,12 +8,11 @@ import { RUN_COPY } from './agent-ui-copy'
 import {
   EMPTY_SLICE,
   STATUS_RULES,
-  canChoose,
   choicesOf,
   isHeld,
   isIdle,
-  liveChat,
   openStartRequest,
+  ruleOf,
   startKey,
   startRequestOf,
   totalLimitOf,
@@ -32,8 +31,17 @@ import {
   type StartPhase,
 } from './agent-ui-state'
 
+function needsModeCall(ask: OpenAsk, choice: Choice): boolean {
+  const rule = ruleOf(ask.family, choice)
+  return rule !== null && (rule.kind === 'mode' || rule.before === 'resume_required')
+}
+
+export function canChoose(state: AgentUiState, ask: OpenAsk, choice: Choice): boolean {
+  return choicesOf(ask).includes(choice) && (state.modeCall === null || !needsModeCall(ask, choice))
+}
+
 function enabledOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
-  return choicesOf(state, ask).filter((choice) => canChoose(state, ask, choice))
+  return choicesOf(ask).filter((choice) => canChoose(state, ask, choice))
 }
 
 export function canFreeResume(state: AgentUiState): boolean {
@@ -67,9 +75,7 @@ export function presentationOf(state: AgentUiState): Presentation {
   const owned = resuming ? undefined : state.asks.find(isHeld)
   if (owned !== undefined) return owned.phase === 'paying' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
   const hold = resuming ? null : userHold(state)
-  if (hold?.kind === 'stopped') return { kind: 'take_over', chatId: hold.chatId, ask: null }
-  const live = liveChat(state)
-  if (hold?.kind === 'free' && live !== null) return { kind: 'take_over', chatId: live, ask: null }
+  if (hold !== null) return { kind: 'take_over', chatId: hold.chatId, ask: null }
   if (state.route !== null && watchedStatus(state, state.route)) return { kind: 'watch', chatId: state.route }
   return { kind: 'hidden' }
 }
@@ -97,7 +103,7 @@ export function surfaceOf(state: AgentUiState): Surface {
     kind: 'ask',
     ask,
     task: state.chats.get(ask.chatId)?.task ?? null,
-    choices: choicesOf(state, ask),
+    choices: choicesOf(ask),
     pending: state.modeCall !== null,
     enabled: enabledOf(state, ask),
     elsewhere: ask.chatId !== (state.route ?? state.activeChat),
@@ -105,11 +111,11 @@ export function surfaceOf(state: AgentUiState): Surface {
 }
 
 export type Banner =
-  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[]; readonly pending: boolean; readonly enabled: readonly Choice[] }
+  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[]; readonly pending: boolean; readonly enabled: readonly Choice[]; readonly handingBack: boolean }
   | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null; readonly stopped: boolean }
 
-function askBanner(state: AgentUiState, ask: OpenAsk): Banner {
-  return { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask) }
+function askBanner(state: AgentUiState, ask: OpenAsk, handingBack: boolean): Banner {
+  return { kind: 'ask', ask, choices: choicesOf(ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask), handingBack }
 }
 
 function resumingAsk(state: AgentUiState): OpenAsk | null {
@@ -121,12 +127,12 @@ function resumingAsk(state: AgentUiState): OpenAsk | null {
 
 export function bannerOf(state: AgentUiState): Banner | null {
   const resuming = resumingAsk(state)
-  if (resuming !== null) return askBanner(state, resuming)
+  if (resuming !== null) return askBanner(state, resuming, true)
   const presentation = presentationOf(state)
   if (presentation.kind === 'hidden' || presentation.kind === 'watch') return null
   if (presentation.ask === null) return { kind: 'free', canResume: canFreeResume(state), notice: state.freeNotice, stopped: userHold(state)?.kind === 'stopped' }
   const ask = state.asks.find((candidate) => candidate.key === presentation.ask)
-  return ask === undefined ? null : askBanner(state, ask)
+  return ask === undefined ? null : askBanner(state, ask, false)
 }
 
 export type StartCardView =

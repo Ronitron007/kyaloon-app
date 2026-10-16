@@ -36,6 +36,7 @@ export interface FakeNative {
   failModeNext(code: ModeFailure): void
   mode(process: number): NativeMode
   echoOrder(order: EchoOrder): void
+  touchAfterReply(): void
 }
 
 const GOLDEN_DIR = '../../../../modules/agent-browser/golden/'
@@ -147,6 +148,11 @@ function idOf(op: NativeOp, json: string): string | null {
   return field(json, 'task_id')
 }
 
+interface PendingEvent {
+  readonly handle: ReturnType<typeof setImmediate>
+  readonly fire: () => void
+}
+
 interface Held {
   readonly process: number
   readonly op: 'step' | 'loadUrl' | 'observe'
@@ -168,7 +174,8 @@ export function createFakeNative(log: SharedLog): FakeNative {
   const listeners = new Map<number, Set<(event: { mode: string }) => void>>()
   let modeFailing: ModeFailure | null = null
   let echo: EchoOrder = 'before_reply'
-  let echoes = 0
+  let pending: PendingEvent[] = []
+  let touchArmed = false
 
   const modeOf = (process: number): NativeMode => modes.get(process) ?? 'agent'
 
@@ -176,18 +183,39 @@ export function createFakeNative(log: SharedLog): FakeNative {
     for (const listener of [...(listeners.get(process) ?? [])]) listener({ mode })
   }
 
+  const later = (fire: () => void) => {
+    const event: PendingEvent = {
+      handle: setImmediate(() => {
+        pending = pending.filter((other) => other !== event)
+        fire()
+      }),
+      fire,
+    }
+    pending.push(event)
+  }
+
+  const flushPending = () => {
+    const due = pending
+    pending = []
+    for (const event of due) {
+      clearImmediate(event.handle)
+      event.fire()
+    }
+  }
+
   const setMode = (process: number, mode: NativeMode, order: EchoOrder) => {
     if (modeOf(process) === mode) return
     modes.set(process, mode)
     if (order === 'before_reply') return emit(process, mode)
-    echoes += 1
-    setImmediate(() => {
-      echoes -= 1
-      emit(process, mode)
-    })
+    later(() => emit(process, mode))
+  }
+
+  const touchPage = (process: number) => {
+    if (modeOf(process) === 'agent') setMode(process, 'user', 'before_reply')
   }
 
   const modeCall = (process: number, op: NativeOp | null, mode: NativeMode | null): Promise<string> => {
+    flushPending()
     if (dead.has(process)) return Promise.reject(new Error('killed'))
     if (op !== null) log.push({ kind: 'native', process, op, id: null })
     const code = modeFailing
@@ -195,6 +223,10 @@ export function createFakeNative(log: SharedLog): FakeNative {
     if (code === 'unresponsive') return new Promise<string>(() => {})
     if (code === 'no_view') return Promise.resolve(JSON.stringify({ ok: false, error: 'no_view' }))
     if (mode !== null) setMode(process, mode, echo)
+    if (mode !== null && touchArmed) {
+      touchArmed = false
+      later(() => touchPage(process))
+    }
     return Promise.resolve(envelope(modeOf(process)))
   }
 
@@ -278,15 +310,16 @@ export function createFakeNative(log: SharedLog): FakeNative {
         }
       },
     }),
-    touchPage: (process) => {
-      if (modeOf(process) === 'agent') setMode(process, 'user', 'before_reply')
-    },
+    touchPage,
     failModeNext: (code) => {
       modeFailing = code
     },
     mode: modeOf,
     echoOrder: (order) => {
       echo = order
+    },
+    touchAfterReply: () => {
+      touchArmed = true
     },
     kill: (process) => {
       dead.add(process)
@@ -311,6 +344,6 @@ export function createFakeNative(log: SharedLog): FakeNative {
     },
     steps: (toolUseId) => stepCounts.get(toolUseId) ?? 0,
     loads: (requestId) => loadCounts.get(requestId) ?? 0,
-    held: () => held.length + echoes,
+    held: () => held.length + pending.length,
   }
 }

@@ -1,4 +1,4 @@
-import { toPaise, type ConfirmListingInput, type Identity, type RequestHandoffInput, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
+import { toPaise, type ConfirmListingInput, type Identity, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
 import {
   APPROVAL_COPY,
   BANNER_COPY,
@@ -27,12 +27,15 @@ import {
   totalLimitOf,
   type AgentUiState,
   type AskFamily,
+  type AskKey,
   type AskOf,
   type Banner,
   type Choice,
   type DecodedStart,
+  type HandoffAskInput,
   type OpenAsk,
   type StartCardView,
+  type Surface,
 } from './agent-ui-model'
 
 export interface FactRow {
@@ -196,8 +199,8 @@ function complete(template: string, values: Readonly<Record<string, string>>): s
   return /\{\w+\}/.test(filled) ? null : filled
 }
 
-function handoffCopy(input: RequestHandoffInput): CardCopy {
-  return input.kind === 'approval' && input.approval !== undefined ? APPROVAL_COPY[input.approval] : HANDOFF_COPY[input.kind]
+function handoffCopy(input: HandoffAskInput): CardCopy {
+  return input.kind === 'approval' ? APPROVAL_COPY[input.approval] : HANDOFF_COPY[input.kind]
 }
 
 const LIMIT_FACTS = [SHEET_COPY.unitLimit, SHEET_COPY.totalLimit]
@@ -279,8 +282,8 @@ export function bannerTextOf(banner: Banner, task: TaskState | null): BannerText
   const { ask } = banner
   return {
     title: ask.family === 'payment' ? null : askCopyOf(ask, task).title,
-    lines: BANNER_LINES[ask.family],
-    notice: ask.notice === null ? null : NOTICE_COPY[ask.notice],
+    lines: banner.handingBack ? [BANNER_COPY.handingBack] : BANNER_LINES[ask.family],
+    notice: banner.handingBack || ask.notice === null ? null : NOTICE_COPY[ask.notice],
   }
 }
 
@@ -319,4 +322,32 @@ export interface ChoiceButton {
 
 export function choiceButtonsOf(choices: readonly Choice[], enabled: readonly Choice[], live: boolean): readonly ChoiceButton[] {
   return choices.map((choice) => ({ choice, label: CHOICE_LABEL[choice], tone: choiceTone(choices, choice), disabled: !live || !enabled.includes(choice) }))
+}
+
+export type AskSurface = Extract<Surface, { readonly kind: 'ask' }>
+
+export const SWAP_INERT_MS = 300
+
+export interface SheetState {
+  readonly card: AskSurface | null
+  readonly open: boolean
+  readonly inert: boolean
+}
+
+export const CLOSED_SHEET: SheetState = { card: null, open: false, inert: false }
+
+export function sheetOf(sheet: SheetState, surface: Surface): SheetState {
+  if (surface.kind !== 'ask') return sheet.open ? { card: sheet.card, open: false, inert: false } : sheet
+  if (sheet.open && sheet.card === surface) return sheet
+  const swapped = sheet.open && sheet.card !== null && sheet.card.ask.key !== surface.ask.key
+  const same = sheet.open && sheet.card?.ask.key === surface.ask.key
+  return { card: surface, open: true, inert: swapped || (same && sheet.inert) }
+}
+
+export function sheetSettled(sheet: SheetState, key: AskKey): SheetState {
+  return sheet.inert && sheet.card?.ask.key === key ? { ...sheet, inert: false } : sheet
+}
+
+export function sheetLive(sheet: SheetState): boolean {
+  return sheet.open && !sheet.inert
 }
