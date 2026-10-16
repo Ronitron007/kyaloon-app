@@ -4,6 +4,7 @@ import {
   NativeMode,
   TaskStatus,
   parseContract,
+  toPaise,
   validateControlResult,
   type ConfirmListingInput,
   type JsonValue,
@@ -13,7 +14,7 @@ import {
 } from '../../agent/agent-contracts'
 import type { ModeReply } from '../../agent/browser/agentBrowser'
 import { goldenText } from '../../agent/browser/testSupport'
-import type { AgentPhase, ControlRequest, StepView } from '../../agent/client'
+import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StepView } from '../../agent/client'
 import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { CHOICE_LABEL } from './agent-ui-copy'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
@@ -665,6 +666,8 @@ describe('M2: the ask and mode transitions', () => {
   })
 })
 
+const CHAT_B = 'chat-b'
+const CHATS = [CHAT, CHAT_B] as const
 const ASK_IDS = ['toolu_a', 'toolu_b'] as const
 const ASK_SEEDS: readonly ((toolUseId: string, recovered: boolean) => ControlRequest)[] = [
   ...Object.values(HANDOFF_SEEDS).map((input) => (toolUseId: string, recovered: boolean) => handoff(input, toolUseId, recovered)),
@@ -673,6 +676,24 @@ const ASK_SEEDS: readonly ((toolUseId: string, recovered: boolean) => ControlReq
   (toolUseId: string, recovered: boolean) => payment(PAYMENT_SEEDS.plain, toolUseId, recovered),
   (toolUseId: string, recovered: boolean) => payment(PAYMENT_SEEDS.flagged, toolUseId, recovered),
 ]
+const START_OUTCOMES: readonly StartOutcome[] = [{ kind: 'started' }, { kind: 'cancelled' }, { kind: 'refused', code: 'invalid_frame' }, { kind: 'unavailable', reason: 'not_ready' }]
+const CANCEL_OUTCOMES: readonly CancelStartOutcome[] = ['cancelled', 'already_answered', 'unavailable']
+const CONSENT_EVENTS: readonly (UiAction | SystemEvent)[] = [
+  { type: 'consent_agreed' },
+  { type: 'consent_declined' },
+  { type: 'consent_loaded', granted: true },
+  { type: 'consent_loaded', granted: false },
+  { type: 'consent_saved', ok: true },
+  { type: 'consent_saved', ok: false },
+]
+
+function chatOf(index: number): string {
+  return CHATS[index] ?? CHAT
+}
+
+function inChat(request: ControlRequest, chatId: string): ControlRequest {
+  return { ...request, chatId }
+}
 const CHOICES: readonly Choice[] = Object.keys(CHOICE_LABEL).filter((value): value is Choice => Object.hasOwn(CHOICE_LABEL, value))
 const STATUSES: readonly TaskStatus[] = TaskStatus.options
 const REPLIES: readonly ModeReply[] = [USER, AGENT, { kind: 'no_view' }, { kind: 'failed' }]
@@ -685,13 +706,18 @@ function isPhase(value: string): value is AgentPhase {
 }
 
 type Command =
-  | { readonly kind: 'open'; readonly id: number; readonly seed: number; readonly recovered: boolean }
-  | { readonly kind: 'abort'; readonly id: number }
-  | { readonly kind: 'choose'; readonly id: number; readonly choice: number; readonly offered: boolean }
+  | { readonly kind: 'open'; readonly chat: number; readonly id: number; readonly seed: number; readonly recovered: boolean }
+  | { readonly kind: 'abort'; readonly chat: number; readonly id: number }
+  | { readonly kind: 'choose'; readonly chat: number; readonly id: number; readonly choice: number; readonly offered: boolean }
   | { readonly kind: 'mode_changed'; readonly mode: number }
   | { readonly kind: 'reply'; readonly reply: number; readonly current: boolean; readonly seq: number }
-  | { readonly kind: 'snapshot'; readonly status: number; readonly agent: number; readonly gone: boolean }
-  | { readonly kind: 'route'; readonly focus: boolean }
+  | { readonly kind: 'snapshot'; readonly chat: number; readonly status: number; readonly agent: number; readonly gone: boolean; readonly start: number }
+  | { readonly kind: 'route'; readonly chat: number; readonly focus: boolean }
+  | { readonly kind: 'chats'; readonly active: number }
+  | { readonly kind: 'start'; readonly chat: number; readonly cancel: boolean }
+  | { readonly kind: 'consent'; readonly event: number }
+  | { readonly kind: 'start_settled'; readonly chat: number; readonly outcome: number }
+  | { readonly kind: 'cancel_settled'; readonly chat: number; readonly outcome: number }
   | { readonly kind: 'free_take_over' }
   | { readonly kind: 'free_resume' }
   | { readonly kind: 'view_mounted' }
@@ -700,13 +726,21 @@ const arbAt = fc.oneof(fc.integer({ min: AT - 2_000, max: AT + 20_000 }), fc.int
 
 const arbCommand: fc.Arbitrary<{ readonly command: Command; readonly at: number }> = fc.record({
   command: fc.oneof(
-    { arbitrary: fc.record({ kind: fc.constant('open' as const), id: fc.nat(1), seed: fc.nat(ASK_SEEDS.length - 1), recovered: fc.boolean() }), weight: 3 },
-    { arbitrary: fc.record({ kind: fc.constant('abort' as const), id: fc.nat(1) }), weight: 1 },
-    { arbitrary: fc.record({ kind: fc.constant('choose' as const), id: fc.nat(1), choice: fc.nat(CHOICES.length - 1), offered: fc.boolean() }), weight: 6 },
+    { arbitrary: fc.record({ kind: fc.constant('open' as const), chat: fc.nat(1), id: fc.nat(1), seed: fc.nat(ASK_SEEDS.length - 1), recovered: fc.boolean() }), weight: 3 },
+    { arbitrary: fc.record({ kind: fc.constant('abort' as const), chat: fc.nat(1), id: fc.nat(1) }), weight: 1 },
+    { arbitrary: fc.record({ kind: fc.constant('choose' as const), chat: fc.nat(1), id: fc.nat(1), choice: fc.nat(CHOICES.length - 1), offered: fc.boolean() }), weight: 6 },
     { arbitrary: fc.record({ kind: fc.constant('mode_changed' as const), mode: fc.nat(1) }), weight: 2 },
     { arbitrary: fc.record({ kind: fc.constant('reply' as const), reply: fc.nat(REPLIES.length - 1), current: fc.nat(3).map((n) => n > 0), seq: fc.nat(1000) }), weight: 7 },
-    { arbitrary: fc.record({ kind: fc.constant('snapshot' as const), status: fc.nat(STATUSES.length - 1), agent: fc.nat(PHASES.length - 1), gone: fc.boolean() }), weight: 2 },
-    { arbitrary: fc.record({ kind: fc.constant('route' as const), focus: fc.boolean() }), weight: 1 },
+    {
+      arbitrary: fc.record({ kind: fc.constant('snapshot' as const), chat: fc.nat(1), status: fc.nat(STATUSES.length - 1), agent: fc.nat(PHASES.length - 1), gone: fc.boolean(), start: fc.nat(3) }),
+      weight: 3,
+    },
+    { arbitrary: fc.record({ kind: fc.constant('route' as const), chat: fc.nat(1), focus: fc.boolean() }), weight: 1 },
+    { arbitrary: fc.record({ kind: fc.constant('chats' as const), active: fc.nat(2) }), weight: 1 },
+    { arbitrary: fc.record({ kind: fc.constant('start' as const), chat: fc.nat(1), cancel: fc.boolean() }), weight: 2 },
+    { arbitrary: fc.record({ kind: fc.constant('consent' as const), event: fc.nat(CONSENT_EVENTS.length - 1) }), weight: 2 },
+    { arbitrary: fc.record({ kind: fc.constant('start_settled' as const), chat: fc.nat(1), outcome: fc.nat(START_OUTCOMES.length - 1) }), weight: 1 },
+    { arbitrary: fc.record({ kind: fc.constant('cancel_settled' as const), chat: fc.nat(1), outcome: fc.nat(CANCEL_OUTCOMES.length - 1) }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'free_take_over' as const }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'free_resume' as const }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'view_mounted' as const }), weight: 1 },
@@ -717,11 +751,11 @@ const arbCommand: fc.Arbitrary<{ readonly command: Command; readonly at: number 
 function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent {
   switch (command.kind) {
     case 'open':
-      return { type: 'ask_opened', request: (ASK_SEEDS[command.seed] ?? ASK_SEEDS[0])(ASK_IDS[command.id] ?? 'toolu_a', command.recovered) }
+      return { type: 'ask_opened', request: inChat((ASK_SEEDS[command.seed] ?? ASK_SEEDS[0])(ASK_IDS[command.id] ?? 'toolu_a', command.recovered), chatOf(command.chat)) }
     case 'abort':
-      return { type: 'ask_aborted', key: askKey(CHAT, ASK_IDS[command.id] ?? 'toolu_a') }
+      return { type: 'ask_aborted', key: askKey(chatOf(command.chat), ASK_IDS[command.id] ?? 'toolu_a') }
     case 'choose': {
-      const key = askKey(CHAT, ASK_IDS[command.id] ?? 'toolu_a')
+      const key = askKey(chatOf(command.chat), ASK_IDS[command.id] ?? 'toolu_a')
       const ask = state.asks.find((candidate) => candidate.key === key)
       const offered = ask === undefined ? [] : choicesOf(state, ask)
       const choice = command.offered && offered.length > 0 ? offered[command.choice % offered.length] : CHOICES[command.choice]
@@ -734,14 +768,31 @@ function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent 
       return { type: 'mode_replied', seq, reply: REPLIES[command.reply] ?? USER }
     }
     case 'snapshot':
-      return { type: 'snapshot', agent: PHASES[command.agent] ?? 'running', chats: [{ chatId: CHAT, task: command.gone ? null : cachedTask(STATUSES[command.status] ?? 'running'), step: null }] }
+      return { type: 'snapshot', agent: PHASES[command.agent] ?? 'running', chats: [{ chatId: chatOf(command.chat), task: snapshotTask(command), step: null }] }
     case 'route':
-      return command.focus ? { type: 'route_focused', chatId: CHAT } : { type: 'route_blurred', chatId: CHAT }
+      return command.focus ? { type: 'route_focused', chatId: chatOf(command.chat) } : { type: 'route_blurred', chatId: chatOf(command.chat) }
+    case 'chats':
+      return { type: 'chats_known', chatIds: CHATS, activeChatId: CHATS[command.active] ?? null }
+    case 'start':
+      return { type: command.cancel ? 'cancel_tapped' : 'start_tapped', chatId: chatOf(command.chat), toolUseId: START }
+    case 'consent':
+      return CONSENT_EVENTS[command.event] ?? { type: 'consent_agreed' }
+    case 'start_settled':
+      return { type: 'start_settled', key: startKey(chatOf(command.chat), START), chatId: chatOf(command.chat), outcome: START_OUTCOMES[command.outcome] ?? { kind: 'started' } }
+    case 'cancel_settled':
+      return { type: 'cancel_settled', key: startKey(chatOf(command.chat), START), outcome: CANCEL_OUTCOMES[command.outcome] ?? 'cancelled' }
     case 'free_take_over':
     case 'free_resume':
     case 'view_mounted':
       return { type: command.kind }
   }
+}
+
+function snapshotTask(command: Extract<Command, { readonly kind: 'snapshot' }>): TaskState | null {
+  if (command.gone) return null
+  if (command.start === 1) return startTask()
+  if (command.start === 2) return smallProductTask()
+  return cachedTask(STATUSES[command.status] ?? 'running')
 }
 
 interface Step {
@@ -752,7 +803,7 @@ interface Step {
 }
 
 function traceOf(commands: readonly { readonly command: Command; readonly at: number }[]): readonly Step[] {
-  let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state
+  let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: CHATS, activeChatId: CHAT, at: AT }).state
   const steps: Step[] = []
   for (const { command, at } of commands) {
     const event: AgentUiEvent = { ...eventOf(command, state), at }
@@ -823,10 +874,11 @@ describe('M2: properties over random event sequences', () => {
     }
   })
 
-  test.prop([arbScript], params(300))('after a hand-back ends with no event and no agent reply, no hand-back opens until a mode_changed event, a user action or a view mount', (commands) => {
+  test.prop([arbScript], params(300))('after a hand-back ends with no event and no agent reply, no hand-back opens until a mode_changed event, a user action, a view mount or the end of a Start resume', (commands) => {
     let blocked = false
     for (const { event, before, after } of traceOf(commands)) {
-      if (event.type === 'mode_changed' || event.type === 'view_mounted' || isUserAction(event.type)) blocked = false
+      const startResumeEnds = event.type === 'mode_replied' && before.modeCall?.seq === event.seq && before.modeCall.owner.kind === 'start'
+      if (event.type === 'mode_changed' || event.type === 'view_mounted' || isUserAction(event.type) || startResumeEnds) blocked = false
       const opened = after.modeCall?.owner.kind === 'handback' && after.modeCall.seq !== before.modeCall?.seq
       if (opened) expect({ blocked, event: event.type }).toMatchObject({ blocked: false })
       const call = before.modeCall
@@ -874,9 +926,37 @@ describe('M2: properties over random event sequences', () => {
     }
   })
 
+  test.prop([arbScript], params(300))('every start effect follows a stored grant, leaves with the mode agent and no mode call in flight, and carries a total limit within the task cap (A1, C2, D10)', (commands) => {
+    let stored: boolean | null = null
+    let saved = false
+    for (const { event, after, effects } of traceOf(commands)) {
+      if (event.type === 'consent_loaded' && stored === null) stored = event.granted
+      if (event.type === 'consent_saved' && event.ok) saved = true
+      for (const effect of effects) {
+        if (effect.type !== 'start') continue
+        const cap = after.chats.get(effect.request.chatId)?.task?.spec.caps.max_total_inr ?? null
+        expect({
+          grant: stored === true || saved,
+          mode: modeOf(after),
+          call: after.modeCall,
+          withinCap: cap !== null && toPaise(effect.request.settings.max_total_inr) <= toPaise(cap),
+        }).toEqual({ grant: true, mode: 'agent', call: null, withinCap: true })
+      }
+    }
+  })
+
   test.prop([arbScript], params(300))('every button that a view shows as on acts, and every button that it shows as off does nothing (C6)', (commands) => {
     for (const { after } of traceOf(commands)) {
       const acts = (action: UiAction): boolean => reduceAgentUi(after, { ...action, at: AT }).state !== after
+      for (const chatId of CHATS) {
+        const card = startCardOf(after, chatId, START, null)
+        if (card.kind !== 'open') continue
+        expect({ chatId, start: card.canStart, cancel: card.canCancel }).toEqual({
+          chatId,
+          start: acts({ type: 'start_tapped', chatId, toolUseId: START }),
+          cancel: acts({ type: 'cancel_tapped', chatId, toolUseId: START }),
+        })
+      }
       const route = after.route
       if (route !== null) expect({ button: 'take_over', on: runViewOf(after, route).canTakeOver }).toEqual({ button: 'take_over', on: acts({ type: 'free_take_over' }) && presentationOf(after).kind === 'watch' })
       const banner = bannerOf(after)
@@ -992,6 +1072,14 @@ describe('M3: the Start and consent transitions', () => {
     expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })).toEqual([{ type: 'resume', seq: 2 }])
     expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+  })
+
+  it('a Start whose open Start goes away while it waits for the mode sends no start, and its phase records no_open_start', () => {
+    const d = startDriver(true)
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: null, step: null }] })
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
+    expect(d.state.starts.get(START_KEY)).toEqual({ kind: 'idle', failure: { kind: 'unavailable', reason: 'no_open_start' } })
   })
 
   it('a Start whose resume does not reply mode agent sends no start, and the card shows not_ready (C2)', () => {
@@ -1152,7 +1240,7 @@ function frame(layer: LayerInput, hidden: HiddenPlacement) {
   return frameOf(layer, SCREEN, INSETS, BANNER, hidden)
 }
 
-type NativeOutcome = 'ok' | 'stuck' | 'no_view' | 'failed'
+type NativeOutcome = 'ok' | 'no_view' | 'failed'
 
 type NativeCommand =
   | { readonly kind: 'model'; readonly command: Command; readonly at: number }
@@ -1167,7 +1255,7 @@ const arbNativeScript = fc.array(
   fc.oneof(
     { arbitrary: arbModelCommand.map(({ command, at }): NativeCommand => ({ kind: 'model', command, at })), weight: 6 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'touch' }), weight: 2 },
-    { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'ok', 'ok', 'stuck', 'no_view', 'failed') }), weight: 3 },
+    { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'ok', 'ok', 'ok', 'no_view', 'failed') }), weight: 3 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'event' }), weight: 2 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'reply' }), weight: 2 },
   ),
@@ -1280,7 +1368,7 @@ describe('M5: the selectors and the layer frame', () => {
 
   it('the simulated native: a touch during the mount read leaves the model in user mode with a free take-over', () => {
     const script: readonly NativeCommand[] = [
-      { kind: 'model', command: { kind: 'snapshot', status: STATUSES.indexOf('running'), agent: PHASES.indexOf('running'), gone: false }, at: AT },
+      { kind: 'model', command: { kind: 'snapshot', chat: 0, status: STATUSES.indexOf('running'), agent: PHASES.indexOf('running'), gone: false, start: 0 }, at: AT },
       { kind: 'model', command: { kind: 'view_mounted' }, at: AT },
       { kind: 'run', outcome: 'ok' },
       { kind: 'touch' },

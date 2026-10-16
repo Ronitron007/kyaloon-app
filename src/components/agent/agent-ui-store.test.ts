@@ -1,10 +1,11 @@
 import { getEventListeners } from 'node:events'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_TASK_SETTINGS, parseContract, type TaskSpec } from '../../agent/agent-contracts'
 import type { AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
 import type { AgentClient, AgentUiPort, ControlRequest, ControlTool } from '../../agent/client'
 import { RIG_CHAT, RIG_TASK, createRig, rigPayload, rigSpec, type Rig, type RigLink, type RigProcess } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
+import type { EchoOrder } from '../../agent/client/testing/fake-native'
 import type { LogEntry } from '../../agent/client/testing/log'
 import { STEP_CLICK, stepStatuses } from '../../agent/client/testing/world'
 import {
@@ -36,10 +37,22 @@ function isFree(state: AgentUiState): boolean {
 }
 
 const rigs: Rig[] = []
+const ECHO_ORDERS: readonly EchoOrder[] = ['before_reply', 'after_reply']
+let echo: EchoOrder = 'before_reply'
 
 function track(rig: Rig): Rig {
   rigs.push(rig)
+  rig.native.echoOrder(echo)
   return rig
+}
+
+function inEachEchoOrder(order: EchoOrder): void {
+  beforeEach(() => {
+    echo = order
+  })
+  afterEach(() => {
+    echo = 'before_reply'
+  })
 }
 
 afterEach(() => {
@@ -489,6 +502,12 @@ function directChoice(state: AgentUiState, ask: OpenAsk): Choice | null {
   )
 }
 
+function ruleOutcome(ask: OpenAsk, choice: Choice): string | null {
+  const rules: { readonly [C in Choice]?: Rule<AskFamily> } = ANSWER_TABLE[ask.family]
+  const rule = rules[choice]
+  return rule?.kind === 'answer' ? rule.outcome : null
+}
+
 const EVERY_SEED: ReadonlyArray<readonly [string, ControlTool, unknown]> = [
   ...Object.entries(HANDOFF_SEEDS).map(([name, input]) => [`handoff ${name}`, 'request_handoff', input] as const),
   ...Object.entries(APPROVAL_SEEDS).map(([name, input]) => [`approval ${name}`, 'request_handoff', input] as const),
@@ -496,7 +515,9 @@ const EVERY_SEED: ReadonlyArray<readonly [string, ControlTool, unknown]> = [
   ...Object.entries(PAYMENT_SEEDS).map(([name, input]) => [`payment ${name}`, 'stop_at_payment', input] as const),
 ]
 
-describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-D8, N22-D19 to N22-D22, N22-D29, N22-D41)', () => {
+describe.each(ECHO_ORDERS)('every control flow through the store and the rig, with the echo event %s (N22-D5, N22-D7, N22-D8, N22-D19 to N22-D22, N22-D29, N22-D41)', (order) => {
+  inEachEchoOrder(order)
+
   it('login: take over, resume, and the resolved result carries a page that is not withheld', async () => {
     const rig = track(createRig())
     const { store, process } = await wired(rig)
@@ -743,27 +764,30 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     expect([rig.worker.dispositions(refused), rig.worker.dispositions(ran)]).toEqual([['accepted'], ['accepted']])
   })
 
-  it.each(EVERY_SEED)('no request waits: %s gets one result that the fake Worker accepts on the shortest choice path', async (_name, tool, input) => {
+  it.each(EVERY_SEED)('no request waits: %s gets one result with the outcome of the chosen rule, and the fake Worker accepts it (A8)', async (_name, tool, input) => {
     const rig = track(createRig())
     const { store } = await wired(rig)
     const id = rig.issue(tool, input)
     await rig.heal()
-    const choices = store.getState().asks.map((ask) => directChoice(store.getState(), ask))
-    for (const choice of choices) if (choice !== null) choose(store, choice)
+    const asks = store.getState().asks
+    const chosen = asks.map((ask) => ({ ask, choice: directChoice(store.getState(), ask) }))
+    for (const { choice } of chosen) if (choice !== null) choose(store, choice)
     await rig.heal()
-    expect([choices.length, choices.includes(null), rig.results(id).length, rig.worker.dispositions(id), store.getState().asks]).toEqual([
-      tool === 'confirm_listing' && field(input, 'verdict') === 'exact' ? 0 : 1,
-      false,
-      1,
-      ['accepted'],
-      [],
-    ])
+    const expected = chosen.map(({ ask, choice }) => (choice === null ? null : ruleOutcome(ask, choice)))
+    const sent = payloads(rig, id, tool === 'confirm_listing' ? 'decision' : 'outcome')
+    expect({ sent, waits: store.getState().asks, dispositions: rig.worker.dispositions(id) }).toEqual({
+      sent: expected.length === 0 ? ['auto_accepted'] : expected,
+      waits: [],
+      dispositions: ['accepted'],
+    })
   })
 })
 
 const STUCK_LIMIT = 20
 
-describe('the mode mirror when native events and replies race (rows M2, M15, S5 and S7)', () => {
+describe.each(ECHO_ORDERS)('the mode mirror when native events and replies race, with the echo event %s (rows M2, M15, S5 and S7)', (order) => {
+  inEachEchoOrder(order)
+
   it('a touch during the mount read leaves the store in agent while the native is user', async () => {
     const rig = track(createRig())
     const process = rig.process({ ui: false })

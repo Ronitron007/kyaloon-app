@@ -670,11 +670,20 @@ function waitingFor(state: AgentUiState, wait: 'consent' | 'mode'): readonly (re
   return [...state.starts].flatMap(([key, phase]) => (phase.kind === 'starting' && phase.wait === wait ? [[key, phase.request] as const] : []))
 }
 
+function withoutClosedStarts(state: AgentUiState): AgentUiState {
+  return waitingFor(state, 'mode').reduce(
+    (next, [key, request]) =>
+      openStartRequest(next, request.chatId, request.toolUseId) === null ? withStart(next, key, { kind: 'idle', failure: { kind: 'unavailable', reason: 'no_open_start' } }) : next,
+    state,
+  )
+}
+
 function startsSent(reduced: Reduced): Reduced {
-  const state = reduced.state
+  if (reduced.state.agent !== 'running' || reduced.state.modeCall !== null) return reduced
+  const state = withoutClosedStarts(reduced.state)
   const waiting = waitingFor(state, 'mode')
   const [first] = waiting
-  if (state.agent !== 'running' || state.modeCall !== null || first === undefined) return reduced
+  if (first === undefined) return { state, effects: reduced.effects }
   if (state.control.mode !== 'agent') {
     const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
     return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }
