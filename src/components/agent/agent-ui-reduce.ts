@@ -144,7 +144,10 @@ function modeIs(reply: ModeReply, mode: NativeMode): boolean {
 function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly kind: 'ask' }>, reply: ModeReply, at: number): Reduced {
   const ask = state.asks.find((candidate) => candidate.key === owner.key)
   const rule = ask === undefined ? null : ruleOf(ask.family, owner.choice)
-  if (ask === undefined || rule === null) return unchanged(state.agent !== 'running' && modeIs(reply, 'user') && !holdsUser(state) ? withHold(state, { kind: 'stopped', chatId: owner.chatId }) : state)
+  if (ask === undefined || rule === null) {
+    const late = state.agent !== 'running' && modeIs(reply, 'user') && !holdsUser(state)
+    return unchanged(late ? withHold(state, { kind: 'stopped', chatId: owner.chatId }) : state)
+  }
   if (rule.kind === 'answer') {
     if (modeIs(reply, 'agent')) return answered(state, ask, rule.outcome, at)
     return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
