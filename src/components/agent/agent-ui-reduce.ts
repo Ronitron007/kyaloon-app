@@ -328,7 +328,7 @@ function startsSent(reduced: Reduced): Reduced {
   const state = withoutClosedStarts(reduced.state)
   const waiting = waitingFor(state, 'mode')
   const [first] = waiting
-  if (first === undefined) return { state, effects: reduced.effects }
+  if (first === undefined || holdsUser(state)) return { state, effects: reduced.effects }
   if (state.control.mode !== 'agent') {
     const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
     return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }

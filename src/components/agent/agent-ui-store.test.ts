@@ -666,7 +666,7 @@ describe.each(ECHO_ORDERS)('every control flow through the store and the rig, wi
     expect([rig.sends('task_start'), store.getState().consent.openFor, card.kind === 'open' ? card.failure : card.kind]).toEqual([[], null, { kind: 'consent_unavailable' }])
   })
 
-  it('Start in user mode: the resume ends before task_start and loadUrl, and the started page is not withheld', async () => {
+  it('Start in user mode: the Start waits while the user holds the page, the hand-back ends before task_start and loadUrl, and the started page is not withheld (A2-1)', async () => {
     const rig = track(createRig())
     const held: Array<() => void> = []
     let ports: AgentUiPort[] = []
@@ -682,10 +682,13 @@ describe.each(ECHO_ORDERS)('every control flow through the store and the rig, wi
     const user = [soleAsk(store).phase, rig.native.mode(process.id)]
     store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
     await rig.heal()
-    const waiting = [rig.sends('task_start'), held.length]
+    const waiting = [rig.sends('task_start'), held.length, soleAsk(store).phase, rig.native.mode(process.id)]
+    choose(store, 'cannot')
+    await rig.heal()
+    const handingBack = [rig.sends('task_start'), held.length]
     openAll(held)
     await rig.heal()
-    expect([user, waiting]).toEqual([['taken_over', 'user'], [[], 1]])
+    expect([user, waiting, handingBack]).toEqual([['taken_over', 'user'], [[], 0, 'taken_over', 'user'], [[], 1]])
     expect(nativeOps(rig, process.id)).toEqual(['takeOver', 'resume', 'configureTask', 'loadUrl'])
     expect([payloads(rig, start, 'status'), pages(rig, start)]).toEqual([['started'], [[PAGE_URL, undefined]]])
   })

@@ -18,6 +18,7 @@ import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, Step
 import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { CHOICE_LABEL } from './agent-ui-copy'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
+import { holdsUser } from './agent-ui-state'
 import {
   ANSWER_TABLE,
   FEED_LIMIT,
@@ -906,6 +907,14 @@ describe('M2: properties over random event sequences', () => {
     }
   })
 
+  test.prop([arbScript], params(300))('no resume owned by a Start opens while the user holds the page, so a Start never takes the page from a holder (A2-1)', (commands) => {
+    for (const { event, before, after } of traceOf(commands)) {
+      const call = after.modeCall
+      if (call === null || call.owner.kind !== 'start' || call.seq === before.modeCall?.seq) continue
+      expect({ event: event.type, holds: holdsUser(after), mode: modeOf(after) }).toEqual({ event: event.type, holds: false, mode: 'unknown' })
+    }
+  })
+
   test.prop([arbScript], params(300))('every user_ms is an integer from 0 to MAX_USER_MS', (commands) => {
     for (const { effects } of traceOf(commands)) {
       for (const effect of effects) {
@@ -1000,6 +1009,23 @@ function smallProductTask(): TaskState {
   return parsed.value
 }
 
+const B_START_KEY = startKey(CHAT_B, START)
+const B_REQUEST = { ...DEFAULT_REQUEST, chatId: CHAT_B }
+
+function heldLoginWithStart(): Driver {
+  const d = driver()
+  d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+  d.send({ type: 'route_focused', chatId: CHAT })
+  d.send({ type: 'consent_loaded', granted: true })
+  d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('needs_user'), step: null }, { chatId: CHAT_B, task: startTask(), step: null }] })
+  d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+  d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+  d.send({ type: 'mode_replied', seq: 1, reply: USER })
+  d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+  d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
+  return d
+}
+
 describe('M3: the Start and consent transitions', () => {
   it('start_tapped with no grant opens the notice and emits no start', () => {
     const d = startDriver(false)
@@ -1072,6 +1098,32 @@ describe('M3: the Start and consent transitions', () => {
     expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })).toEqual([{ type: 'resume', seq: 2 }])
     expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+  })
+
+  it('a Start tapped while the user holds a login page waits, also after the resume of that ask fails, and goes out with the resolved answer (A2-1)', () => {
+    const d = heldLoginWithStart()
+    const failed = d.send({ type: 'mode_replied', seq: 2, reply: { kind: 'failed' } })
+    expect({ failed, presentation: presentationOf(d.state), banner: bannerOf(d.state)?.kind, start: d.state.starts.get(B_START_KEY) }).toEqual({
+      failed: [],
+      presentation: { kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY },
+      banner: 'ask',
+      start: { kind: 'starting', request: B_REQUEST, wait: 'mode' },
+    })
+    expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 3 }])
+    expect(d.send({ type: 'mode_replied', seq: 3, reply: AGENT }).map((effect) => effect.type)).toEqual(['answer', 'start'])
+  })
+
+  it('a Start that waits while a touch beats the resume of a held ask keeps waiting, and the page stays with the user (A2-1)', () => {
+    const d = heldLoginWithStart()
+    d.send({ type: 'mode_changed', mode: 'agent' })
+    d.send({ type: 'mode_changed', mode: 'user' })
+    const replied = d.send({ type: 'mode_replied', seq: 2, reply: AGENT })
+    expect({ replied, call: d.state.modeCall, presentation: presentationOf(d.state), start: d.state.starts.get(B_START_KEY)?.kind }).toEqual({
+      replied: [],
+      call: null,
+      presentation: { kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY },
+      start: 'starting',
+    })
   })
 
   it('a Start whose open Start goes away while it waits for the mode sends no start, and its phase records no_open_start', () => {
@@ -1478,7 +1530,7 @@ describe('M5: the selectors and the layer frame', () => {
     expect(presentationOf(pay.state)).toEqual({ kind: 'hidden' })
   })
 
-  it('presentation: a hand-back or Start resume also drops the user frame, and an agent reply ends every hold', () => {
+  it('presentation: a hand-back or the Resume of a held ask drops the user frame, a Start waits for the holder, and an agent reply ends every hold', () => {
     const free = driver()
     free.send({ type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT })
     expect(free.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
@@ -1494,10 +1546,19 @@ describe('M5: the selectors and the layer frame', () => {
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     login.send({ type: 'mode_changed', mode: 'user' })
     expect(presentationOf(login.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
-    expect(login.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(login.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
+    expect(presentationOf(login.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
+    expect(login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 1 }])
     expect(presentationOf(login.state)).toEqual({ kind: 'hidden' })
-    expect(login.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
-    expect({ phase: onlyAsk(login).phase, presentation: presentationOf(login.state) }).toEqual({ phase: 'asking', presentation: { kind: 'hidden' } })
+    const replied = login.send({ type: 'mode_replied', seq: 1, reply: AGENT })
+    expect({ replied, asks: login.state.asks, presentation: presentationOf(login.state) }).toEqual({
+      replied: [
+        { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'resolved', user_ms: 0 } },
+        { type: 'start', key: START_KEY, request: DEFAULT_REQUEST },
+      ],
+      asks: [],
+      presentation: { kind: 'hidden' },
+    })
   })
 
   it('surface: the notice comes first, an owned take-over shows no sheet, and elsewhere is true when the ask chat is not the route or active chat', () => {
