@@ -102,11 +102,11 @@ export function surfaceOf(state: AgentUiState): Surface {
 }
 
 export type Banner =
-  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[]; readonly pending: boolean; readonly enabled: readonly Choice[] }
+  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[]; readonly pending: boolean; readonly enabled: readonly Choice[]; readonly handingBack: boolean }
   | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null; readonly stopped: boolean }
 
-function askBanner(state: AgentUiState, ask: OpenAsk): Banner {
-  return { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask) }
+function askBanner(state: AgentUiState, ask: OpenAsk, handingBack: boolean): Banner {
+  return { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask), handingBack }
 }
 
 function resumingAsk(state: AgentUiState): OpenAsk | null {
@@ -118,12 +118,12 @@ function resumingAsk(state: AgentUiState): OpenAsk | null {
 
 export function bannerOf(state: AgentUiState): Banner | null {
   const resuming = resumingAsk(state)
-  if (resuming !== null) return askBanner(state, resuming)
+  if (resuming !== null) return askBanner(state, resuming, true)
   const presentation = presentationOf(state)
   if (presentation.kind === 'hidden' || presentation.kind === 'watch') return null
   if (presentation.ask === null) return { kind: 'free', canResume: canFreeResume(state), notice: state.freeNotice, stopped: userHold(state)?.kind === 'stopped' }
   const ask = state.asks.find((candidate) => candidate.key === presentation.ask)
-  return ask === undefined ? null : askBanner(state, ask)
+  return ask === undefined ? null : askBanner(state, ask, false)
 }
 
 export type StartCardView =

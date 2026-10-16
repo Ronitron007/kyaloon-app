@@ -303,8 +303,8 @@ describe('M1: the answer table and the family rules', () => {
     const idle = bannerOf(d.state)
     d.send({ type: 'view_mounted' })
     expect({ idle, busy: bannerOf(d.state), resume: d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' }) }).toEqual({
-      idle: { kind: 'ask', ask: onlyAsk(d), choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'] },
-      busy: { kind: 'ask', ask: onlyAsk(d), choices: ['resume', 'cannot', 'end'], pending: true, enabled: ['cannot', 'end'] },
+      idle: { kind: 'ask', ask: onlyAsk(d), choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'], handingBack: false },
+      busy: { kind: 'ask', ask: onlyAsk(d), choices: ['resume', 'cannot', 'end'], pending: true, enabled: ['cannot', 'end'], handingBack: false },
       resume: [],
     })
   })
@@ -1639,7 +1639,7 @@ describe('M5: the selectors and the layer frame', () => {
     expect(bannerOf(login.state)).toBeNull()
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     login.send({ type: 'mode_changed', mode: 'user' })
-    expect(bannerOf(login.state)).toEqual({ kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'] })
+    expect(bannerOf(login.state)).toEqual({ kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'], handingBack: false })
     const free = watching()
     free.send({ type: 'mode_changed', mode: 'user' })
     expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: true, notice: null, stopped: false })
@@ -1656,7 +1656,7 @@ describe('M5: the selectors and the layer frame', () => {
     expect({ presentation: presentationOf(login.state).kind, surface: surfaceOf(login.state).kind, banner: bannerOf(login.state) }).toEqual({
       presentation: 'watch',
       surface: 'none',
-      banner: { kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'], pending: true, enabled: ['cannot', 'end'] },
+      banner: { kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'], pending: true, enabled: ['cannot', 'end'], handingBack: true },
     })
     expect(login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'cannot' }, AT + 900)).toEqual([
       { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'declined', user_ms: 900 } },
@@ -1666,7 +1666,7 @@ describe('M5: the selectors and the layer frame', () => {
     pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
     pay.send({ type: 'mode_replied', seq: 1, reply: USER })
     pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'give_back' })
-    expect(bannerOf(pay.state)).toEqual({ kind: 'ask', ask: onlyAsk(pay), choices: ['paid', 'not_paid', 'give_back'], pending: true, enabled: ['paid', 'not_paid'] })
+    expect(bannerOf(pay.state)).toEqual({ kind: 'ask', ask: onlyAsk(pay), choices: ['paid', 'not_paid', 'give_back'], pending: true, enabled: ['paid', 'not_paid'], handingBack: true })
     const handback = watching()
     handback.send({ type: 'mode_changed', mode: 'user' })
     handback.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('awaiting_confirmation'), step: null }] })

@@ -279,8 +279,8 @@ export function bannerTextOf(banner: Banner, task: TaskState | null): BannerText
   const { ask } = banner
   return {
     title: ask.family === 'payment' ? null : askCopyOf(ask, task).title,
-    lines: BANNER_LINES[ask.family],
-    notice: ask.notice === null ? null : NOTICE_COPY[ask.notice],
+    lines: banner.handingBack ? [BANNER_COPY.handingBack] : BANNER_LINES[ask.family],
+    notice: banner.handingBack || ask.notice === null ? null : NOTICE_COPY[ask.notice],
   }
 }
 
