@@ -5,7 +5,28 @@ import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
 import { askKey, bannerOf, choicesOf, initialState, openAskOf, reduceAgentUi, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
-import { askCopyOf, bannerTextOf, busyLineOf, choiceTone, clockTime, closedLineOf, inrDigits, listingRowsOf, reviewOf, rupees, startCardFor, startDeadlineOf, startFactsOf, freeActionOf, choiceButtonsOf } from './agent-ui-view'
+import {
+  CLOSED_SHEET,
+  askCopyOf,
+  bannerTextOf,
+  busyLineOf,
+  choiceButtonsOf,
+  choiceTone,
+  clockTime,
+  closedLineOf,
+  freeActionOf,
+  inrDigits,
+  listingRowsOf,
+  reviewOf,
+  rupees,
+  sheetLive,
+  sheetOf,
+  sheetSettled,
+  startCardFor,
+  startDeadlineOf,
+  startFactsOf,
+  type SheetState,
+} from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const START = 'toolu_start'
@@ -380,5 +401,63 @@ describe('the choice buttons', () => {
       return choices.find((choice) => choiceTone(choices, choice) === 'primary') ?? null
     })
     expect(leads).toEqual(['take_over', 'accept', 'approve', 'pay', 'paid'])
+  })
+})
+
+describe('the ask sheet between two asks (B2-5)', () => {
+  const B = 'chat-b'
+  const known: SystemEvent = { type: 'chats_known', chatIds: [CHAT, B], activeChatId: CHAT }
+  const address: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_address', recovered: false, input: HANDOFF_SEEDS.address } }
+  const host: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: B, toolUseId: 'toolu_host', recovered: false, input: HANDOFF_SEEDS.outside_host } }
+  const approveAddress: UiAction = { type: 'choose', key: askKey(CHAT, 'toolu_address'), choice: 'approve' }
+
+  function buttonsOf(sheet: SheetState): readonly { readonly choice: string; readonly disabled: boolean }[] {
+    const card = sheet.card
+    if (card === null) return []
+    return choiceButtonsOf(card.choices, card.enabled, sheetLive(sheet)).map(({ choice, disabled }) => ({ choice, disabled }))
+  }
+
+  it('a card that replaces another card in the open sheet takes no tap until it settles, so a second tap on the same slot never answers the next ask', () => {
+    const both = stateAfter([known, address, host])
+    const first = sheetOf(CLOSED_SHEET, surfaceOf(both))
+    const answered = reduceAgentUi(both, { ...approveAddress, at: 0 }).state
+    const swapped = sheetOf(first, surfaceOf(answered))
+    const settled = sheetSettled(swapped, askKey(B, 'toolu_host'))
+    expect({ first: buttonsOf(first), swapped: { key: swapped.card?.ask.key, buttons: buttonsOf(swapped) }, settled: buttonsOf(settled) }).toEqual({
+      first: [
+        { choice: 'approve', disabled: false },
+        { choice: 'decline', disabled: false },
+        { choice: 'end', disabled: false },
+      ],
+      swapped: {
+        key: askKey(B, 'toolu_host'),
+        buttons: [
+          { choice: 'approve', disabled: true },
+          { choice: 'decline', disabled: true },
+          { choice: 'end', disabled: true },
+        ],
+      },
+      settled: [
+        { choice: 'approve', disabled: false },
+        { choice: 'decline', disabled: false },
+        { choice: 'end', disabled: false },
+      ],
+    })
+  })
+
+  it('a sheet that opens from closed takes a tap at once, a new surface of the same ask keeps the card state, and a stale settle does nothing', () => {
+    const one = stateAfter([known, address])
+    const opened = sheetOf(sheetOf(CLOSED_SHEET, { kind: 'none' }), surfaceOf(one))
+    const both = stateAfter([known, address, host])
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both)), surfaceOf(reduceAgentUi(both, { ...approveAddress, at: 0 }).state))
+    const surface = surfaceOf(stateAfter([known, host]))
+    const refreshed = surface.kind === 'ask' ? sheetOf(swapped, { ...surface, pending: true }) : swapped
+    const stale = sheetSettled(swapped, askKey(CHAT, 'toolu_address'))
+    expect({ opened: sheetLive(opened), refreshed: [refreshed.card?.pending, refreshed.inert], stale: stale.inert, closed: sheetOf(swapped, { kind: 'none' }) }).toEqual({
+      opened: true,
+      refreshed: [true, true],
+      stale: true,
+      closed: { card: swapped.card, open: false, inert: false },
+    })
   })
 })

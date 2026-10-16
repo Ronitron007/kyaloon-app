@@ -1,13 +1,12 @@
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { Linking, ScrollView, Text, View } from 'react-native'
 import { BottomSheet, Button, LinkButton, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
 import type { Surface, UiAction } from './agent-ui-model'
-import { askCopyOf, choiceButtonsOf, listingRowsOf, reviewOf, type FactRow } from './agent-ui-view'
+import { CLOSED_SHEET, SWAP_INERT_MS, askCopyOf, choiceButtonsOf, listingRowsOf, reviewOf, sheetLive, sheetOf, sheetSettled, type AskSurface, type FactRow, type SheetState } from './agent-ui-view'
 import { BUYING_AGENT_NOTICE, OWNER_VALUE_MARKER, type NoticeBlock } from './consent-notice'
 
-type AskSurface = Extract<Surface, { readonly kind: 'ask' }>
 type Dispatch = (action: UiAction) => void
 
 export function FactRows({ rows }: { readonly rows: readonly FactRow[] }): ReactElement {
@@ -139,16 +138,22 @@ interface AskSheetProps {
 }
 
 function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElement {
-  const [lastOpen, setLastOpen] = useState<AskSurface | null>(null)
-  if (surface.kind === 'ask' && surface !== lastOpen) setLastOpen(surface)
-  const live = surface.kind === 'ask'
-  const card = surface.kind === 'ask' ? surface : lastOpen
+  const [kept, setKept] = useState<SheetState>(CLOSED_SHEET)
+  const sheet = sheetOf(kept, surface)
+  if (sheet !== kept) setKept(sheet)
+  const card = sheet.card
+  const settling = sheet.inert && card !== null ? card.ask.key : null
+  useEffect(() => {
+    if (settling === null) return
+    const timer = setTimeout(() => setKept((current) => sheetSettled(current, settling)), SWAP_INERT_MS)
+    return () => clearTimeout(timer)
+  }, [settling])
   return (
-    <BottomSheet isOpen={live} onOpenChange={ignoreClose}>
+    <BottomSheet isOpen={sheet.open} onOpenChange={ignoreClose}>
       <BottomSheet.Portal>
         <BottomSheet.Overlay isCloseOnPress={false} />
         <BottomSheet.Content enablePanDownToClose={false} enableOverDrag={false}>
-          {card === null ? null : <AskCard surface={card} live={live} onOpenChat={onOpenChat} dispatch={dispatch} />}
+          {card === null ? null : <AskCard key={card.ask.key} surface={card} live={sheetLive(sheet)} onOpenChat={onOpenChat} dispatch={dispatch} />}
         </BottomSheet.Content>
       </BottomSheet.Portal>
     </BottomSheet>
