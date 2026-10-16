@@ -1275,21 +1275,25 @@ describe('M5: the selectors and the layer frame', () => {
     }
   })
 
-  it('touches are false in every presentation while a resume is in flight', () => {
-    const touches = PLACEMENTS.flatMap((hidden) =>
-      PRESENTATIONS.map((presentation) => [frame({ presentation, resuming: false }, hidden).touches, frame({ presentation, resuming: true }, hidden).touches]),
+  it('the page takes touches and is accessible only in a user frame, and never while a resume is in flight (B4, B5)', () => {
+    const rows = PLACEMENTS.flatMap((hidden) =>
+      PRESENTATIONS.map((presentation) => {
+        const idle = frame({ presentation, resuming: false }, hidden)
+        const resuming = frame({ presentation, resuming: true }, hidden)
+        return [presentation.kind, idle.touches, idle.accessible, resuming.touches]
+      }),
     )
-    expect(touches).toEqual([
-      [false, false],
-      [true, false],
-      [true, false],
-      [true, false],
-      [true, false],
-      [false, false],
-      [true, false],
-      [true, false],
-      [true, false],
-      [true, false],
+    expect(rows).toEqual([
+      ['hidden', false, false, false],
+      ['watch', false, false, false],
+      ['take_over', true, true, false],
+      ['take_over', true, true, false],
+      ['paying', true, true, false],
+      ['hidden', false, false, false],
+      ['watch', false, false, false],
+      ['take_over', true, true, false],
+      ['take_over', true, true, false],
+      ['paying', true, true, false],
     ])
   })
 
@@ -1314,8 +1318,8 @@ describe('M5: the selectors and the layer frame', () => {
     })
     expect(frame(watch, 'transparent')).toEqual({
       opacity: 1,
-      touches: true,
-      accessible: true,
+      touches: false,
+      accessible: false,
       clip: { x: 0, y: 47, width: 390, height: 438 },
       view: { x: 0, y: 0, width: 390, height: 797 },
       banner: false,

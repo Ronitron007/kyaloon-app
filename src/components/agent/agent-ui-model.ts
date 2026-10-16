@@ -1036,7 +1036,7 @@ export function frameOf(
         ? { opacity: 0, touches: false, accessible: false, clip: { x: 0, y: insets.top, width, height: below }, view: page, banner: false }
         : { opacity: 1, touches: false, accessible: false, clip: { x: width, y: insets.top, width, height: below }, view: page, banner: false }
     case 'watch':
-      return { opacity: 1, touches, accessible: true, clip: { x: 0, y: insets.top, width, height: watchHeight(screen, insets) }, view: page, banner: false }
+      return { opacity: 1, touches: false, accessible: false, clip: { x: 0, y: insets.top, width, height: watchHeight(screen, insets) }, view: page, banner: false }
     case 'take_over':
     case 'paying':
       return {
