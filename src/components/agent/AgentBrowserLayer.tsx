@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { Text, View, useWindowDimensions, type ViewStyle } from 'react-native'
+import { Text, View, useWindowDimensions, type ViewProps } from 'react-native'
 import { Button, Surface } from 'heroui-native'
 import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
@@ -15,15 +15,15 @@ import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiP
 const HIDDEN_LAYER: LayerInput = { presentation: { kind: 'hidden' }, resuming: false }
 const BANNER_ESTIMATE = 160
 
-export function layerStyle(frame: LayerFrame): ViewStyle {
+export function layerStyle(frame: LayerFrame): ViewProps['style'] {
   return { position: 'absolute', left: frame.clip.x, top: frame.clip.y, width: frame.clip.width, height: frame.clip.height, opacity: frame.opacity, overflow: 'hidden' }
 }
 
-export function viewStyle(frame: LayerFrame): ViewStyle {
+export function viewStyle(frame: LayerFrame): ViewProps['style'] {
   return { position: 'absolute', left: frame.view.x, top: frame.view.y, width: frame.view.width, height: frame.view.height }
 }
 
-function bannerSlotStyle(top: number): ViewStyle {
+function bannerSlotStyle(top: number): ViewProps['style'] {
   return { position: 'absolute', left: 0, right: 0, top }
 }
 
