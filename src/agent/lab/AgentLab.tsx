@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { Button } from 'heroui-native'
 import * as Crypto from 'expo-crypto'
@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AgentBrowserModule, AgentBrowserView } from '../../../modules/agent-browser'
 import { AgentBrowserLayer } from '../../components/agent/AgentBrowserLayer'
 import { AgentUiProvider, useAgentUiDispatch, useAgentUiState } from '../../components/agent/AgentUiProvider'
-import { StepFeed } from '../../components/agent/RunScreen'
+import { StepFeed, WatchTarget } from '../../components/agent/RunScreen'
 import { StartCard } from '../../components/agent/StartCard'
 import { runViewOf, watchHeight } from '../../components/agent/agent-ui-model'
 import { createAgentUiStore, type AgentUiStore } from '../../components/agent/agent-ui-store'
@@ -120,9 +120,8 @@ function LabNode22Panel(): ReactElement {
 
 function LabWatchTarget({ top }: { readonly top: number }): ReactElement {
   const state = useAgentUiState()
-  const dispatch = useAgentUiDispatch()
   const canTakeOver = state !== null && runViewOf(state, LAB_CHAT_ID).canTakeOver
-  return <Pressable accessible={false} disabled={!canTakeOver} style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0 }} onPress={() => dispatch({ type: 'free_take_over' })} />
+  return <WatchTarget canTakeOver={canTakeOver} style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0 }} />
 }
 
 export default function AgentLab() {

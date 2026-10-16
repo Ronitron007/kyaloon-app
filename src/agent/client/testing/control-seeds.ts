@@ -67,3 +67,40 @@ export const PAYMENT_SEEDS: { readonly plain: StopAtPaymentInput; readonly flagg
     delivery_slot: 'Today, 10 minutes',
   },
 }
+
+function sized(seed: string, length: number): string {
+  return `${`${seed} `.repeat(Math.ceil(length / (seed.length + 1))).slice(0, length - 1)}.`
+}
+
+const TALL_LINES = 10
+
+export const TALL_SEEDS: { readonly listing: ConfirmListingInput; readonly payment: StopAtPaymentInput } = {
+  listing: {
+    status_line: sized('Check the listing', 60),
+    verdict: 'different_product',
+    evidence: sized('The title names another flavour, the pack shows 2 kg, and the seller is not the brand store', 300),
+    observed: {
+      title: sized('MuscleBlaze Biozyme Performance Whey Protein Isolate Rich Chocolate', 200),
+      pack: sized('2 kg tub with scoop', 60),
+      strength: sized('25 g protein in each 33 g serving', 60),
+      seller: sized('Cloudtail Retail Marketplace Seller, Karnal Fulfilment Centre', 80),
+    },
+  },
+  payment: {
+    summary_line: sized('Ready to pay for ten cart lines', 60),
+    lines: Array.from({ length: TALL_LINES }, (_, index) => ({
+      title: sized(`Line ${index + 1}: Whey Protein Isolate 1 kg Unflavoured with Digestive Enzymes`, 120),
+      pack: sized('1 kg jar, 33 servings', 60),
+      seller: sized('Kyaloon Lab Seller Private Limited, Karnal warehouse', 80),
+      quantity: 2,
+      unit_price_inr: 2999.5,
+      line_total_inr: 5999,
+    })),
+    fees_inr: 49,
+    discount_inr: 150,
+    total_inr: 60000,
+    address_label: sized('Home, Sector 12', 40),
+    delivery_slot: sized('Tomorrow, 7 am to 9 am, leave at the door', 60),
+    coupon: sized('SAVE150', 40),
+  },
+}

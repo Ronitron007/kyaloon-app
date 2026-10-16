@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { parseContract, type TaskState } from '../../agent/agent-contracts'
 import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
-import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
+import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
-import { askKey, bannerOf, choicesOf, initialState, openAskOf, reduceAgentUi, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
+import { askKey, bannerOf, choicesOf, initialState, openAskOf, presentationOf, reduceAgentUi, startKey, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
 import {
   CLOSED_SHEET,
   askCopyOf,
@@ -19,12 +19,24 @@ import {
   listingRowsOf,
   reviewOf,
   rupees,
+  NO_BANNER,
+  SWAP_INERT_MS,
+  agentUiCovers,
+  askCardOf,
+  bannerSwapOf,
+  bannerViewOf,
+  bannerWakeIn,
+  sheetBoundsOf,
+  sheetCardOf,
   sheetLive,
   sheetOf,
-  sheetSettled,
+  sheetWakeIn,
   startCardFor,
   startDeadlineOf,
   startFactsOf,
+  type AskSurface,
+  type BannerSwap,
+  type CardBlock,
   type SheetState,
 } from './agent-ui-view'
 
@@ -401,26 +413,31 @@ describe('the choice buttons', () => {
   })
 })
 
-describe('the ask sheet between two asks (B2-5)', () => {
+describe('the ask sheet between two asks (B2-5, C3-4)', () => {
   const B = 'chat-b'
+  const T = 1_760_000_000_000
   const known: SystemEvent = { type: 'chats_known', chatIds: [CHAT, B], activeChatId: CHAT }
   const address: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_address', recovered: false, input: HANDOFF_SEEDS.address } }
   const host: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: B, toolUseId: 'toolu_host', recovered: false, input: HANDOFF_SEEDS.outside_host } }
+  const location: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_location', recovered: false, input: HANDOFF_SEEDS.location } }
   const approveAddress: UiAction = { type: 'choose', key: askKey(CHAT, 'toolu_address'), choice: 'approve' }
+  const approveHost: UiAction = { type: 'choose', key: askKey(B, 'toolu_host'), choice: 'approve' }
 
-  function buttonsOf(sheet: SheetState): readonly { readonly choice: string; readonly disabled: boolean }[] {
+  function after(state: AgentUiState, action: UiAction): AgentUiState {
+    return reduceAgentUi(state, { ...action, at: 0 }).state
+  }
+
+  function buttonsAt(sheet: SheetState, now: number): readonly { readonly choice: string; readonly disabled: boolean }[] {
     const card = sheet.card
     if (card === null) return []
-    return choiceButtonsOf(card.choices, card.enabled, sheetLive(sheet)).map(({ choice, disabled }) => ({ choice, disabled }))
+    return choiceButtonsOf(card.choices, card.enabled, sheetLive(sheet, now)).map(({ choice, disabled }) => ({ choice, disabled }))
   }
 
   it('a card that replaces another card in the open sheet takes no tap until it settles, so a second tap on the same slot never answers the next ask', () => {
     const both = stateAfter([known, address, host])
-    const first = sheetOf(CLOSED_SHEET, surfaceOf(both))
-    const answered = reduceAgentUi(both, { ...approveAddress, at: 0 }).state
-    const swapped = sheetOf(first, surfaceOf(answered))
-    const settled = sheetSettled(swapped, askKey(B, 'toolu_host'))
-    expect({ first: buttonsOf(first), swapped: { key: swapped.card?.ask.key, buttons: buttonsOf(swapped) }, settled: buttonsOf(settled) }).toEqual({
+    const first = sheetOf(CLOSED_SHEET, surfaceOf(both), T)
+    const swapped = sheetOf(first, surfaceOf(after(both, approveAddress)), T + 40)
+    expect({ first: buttonsAt(first, T), swapped: { key: swapped.card?.ask.key, buttons: buttonsAt(swapped, T + 40) }, settled: buttonsAt(swapped, T + 40 + SWAP_INERT_MS) }).toEqual({
       first: [
         { choice: 'approve', disabled: false },
         { choice: 'decline', disabled: false },
@@ -442,19 +459,252 @@ describe('the ask sheet between two asks (B2-5)', () => {
     })
   })
 
-  it('a sheet that opens from closed takes a tap at once, a new surface of the same ask keeps the card state, and a stale settle does nothing', () => {
-    const one = stateAfter([known, address])
-    const opened = sheetOf(sheetOf(CLOSED_SHEET, { kind: 'none' }), surfaceOf(one))
+  it('a swapped card is not live 299 ms after the swap and is live 300 ms after it, with a wake time that ends at the settle time', () => {
     const both = stateAfter([known, address, host])
-    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both)), surfaceOf(reduceAgentUi(both, { ...approveAddress, at: 0 }).state))
-    const surface = surfaceOf(stateAfter([known, host]))
-    const refreshed = surface.kind === 'ask' ? sheetOf(swapped, { ...surface, pending: true }) : swapped
-    const stale = sheetSettled(swapped, askKey(CHAT, 'toolu_address'))
-    expect({ opened: sheetLive(opened), refreshed: [refreshed.card?.pending, refreshed.inert], stale: stale.inert, closed: sheetOf(swapped, { kind: 'none' }) }).toEqual({
-      opened: true,
-      refreshed: [true, true],
-      stale: true,
-      closed: { card: swapped.card, open: false, inert: false },
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(after(both, approveAddress)), T + 40)
+    expect({
+      settleAt: swapped.settleAt,
+      live: [sheetLive(swapped, T + 40), sheetLive(swapped, T + 339), sheetLive(swapped, T + 340), sheetLive(swapped, T + 5000)],
+      wake: [sheetWakeIn(swapped, T + 40), sheetWakeIn(swapped, T + 339), sheetWakeIn(swapped, T + 340)],
+    }).toEqual({ settleAt: T + 340, live: [false, false, true, true], wake: [300, 1, null] })
+  })
+
+  it('a second swap inside the window moves the settle time to 300 ms after the second swap', () => {
+    const three = stateAfter([known, address, host, location])
+    const answered = after(three, approveAddress)
+    const first = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(three), T), surfaceOf(answered), T + 100)
+    const second = sheetOf(first, surfaceOf(after(answered, approveHost)), T + 200)
+    expect({ key: second.card?.ask.key, settleAt: second.settleAt, live: [sheetLive(second, T + 400), sheetLive(second, T + 499), sheetLive(second, T + 500)] }).toEqual({
+      key: askKey(CHAT, 'toolu_location'),
+      settleAt: T + 500,
+      live: [false, false, true],
     })
+  })
+
+  it('a sheet that opens from closed takes a tap at once, a new surface of the same ask keeps its settle time, and a close clears it', () => {
+    const one = stateAfter([known, address])
+    const opened = sheetOf(sheetOf(CLOSED_SHEET, { kind: 'none' }, T), surfaceOf(one), T)
+    const both = stateAfter([known, address, host])
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(after(both, approveAddress)), T + 10)
+    const surface = surfaceOf(stateAfter([known, host]))
+    const refreshed = surface.kind === 'ask' ? sheetOf(swapped, { ...surface, pending: true }, T + 20) : swapped
+    const closed = sheetOf(swapped, { kind: 'none' }, T + 30)
+    expect({
+      opened: [opened.settleAt, sheetLive(opened, T), sheetWakeIn(opened, T)],
+      refreshed: [refreshed.card?.pending, refreshed.settleAt],
+      closed: { sheet: closed, live: sheetLive(closed, T + 5000), wake: sheetWakeIn(closed, T + 30) },
+    }).toEqual({
+      opened: [null, true, null],
+      refreshed: [true, T + 310],
+      closed: { sheet: { card: swapped.card, open: false, settleAt: null }, live: false, wake: null },
+    })
+  })
+
+  it('the same surface at a later time returns the same sheet object, so the render-phase update cannot loop', () => {
+    const both = stateAfter([known, address, host])
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(after(both, approveAddress)), T + 10)
+    const card = swapped.card
+    expect(card === null ? null : sheetOf(swapped, card, T + 900)).toBe(swapped)
+  })
+})
+
+describe('the take-over banner between a free hold and an ask (B3-2)', () => {
+  const T = 1_760_000_000_000
+  const user = { kind: 'mode', mode: 'user' } as const
+  const holding: readonly (UiAction | SystemEvent)[] = [
+    { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT },
+    { type: 'route_focused', chatId: CHAT },
+    { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: runningTask(), step: null }] },
+    { type: 'free_take_over' },
+    { type: 'mode_replied', seq: 1, reply: user },
+  ]
+  const login: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_login', recovered: false, input: HANDOFF_SEEDS.login } }
+  const otp: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_otp', recovered: false, input: HANDOFF_SEEDS.otp } }
+
+  function slotZero(banner: Banner | null, swap: BannerSwap, now: number) {
+    if (banner === null) return null
+    const view = bannerViewOf(banner, null, swap, now)
+    if (view.kind === 'free') return { label: view.label, disabled: view.disabled }
+    const [first] = view.buttons
+    return { label: first?.label, disabled: first?.disabled }
+  }
+
+  it('the swap from Resume agent to the Resume of a login ask keeps the ask buttons off for 300 ms, so one tap cannot answer an ask that the user did not read', () => {
+    const free = bannerOf(stateAfter(holding))
+    const shown = bannerSwapOf(NO_BANNER, free, T)
+    const ask = bannerOf(stateAfter([...holding, login]))
+    const swapped = bannerSwapOf(shown, ask, T + 40)
+    expect({
+      free: slotZero(free, shown, T),
+      swapped: [slotZero(ask, swapped, T + 40), slotZero(ask, swapped, T + 339), slotZero(ask, swapped, T + 340)],
+      wake: [bannerWakeIn(swapped, T + 40), bannerWakeIn(swapped, T + 340)],
+    }).toEqual({
+      free: { label: 'Resume agent', disabled: false },
+      swapped: [
+        { label: 'Resume', disabled: true },
+        { label: 'Resume', disabled: true },
+        { label: 'Resume', disabled: false },
+      ],
+      wake: [300, null],
+    })
+  })
+
+  it('a swap from one ask to another ask restarts the window, and a banner that comes back after none is live at once', () => {
+    const first = bannerOf(stateAfter([...holding, login, otp]))
+    const shown = bannerSwapOf(NO_BANNER, first, T)
+    const second: Banner | null = first?.kind === 'ask' ? { ...first, ask: { ...first.ask, key: askKey(CHAT, 'toolu_otp') } } : null
+    const swapped = bannerSwapOf(shown, second, T + 100)
+    const gone = bannerSwapOf(swapped, null, T + 150)
+    expect({
+      shown: [shown.key, shown.settleAt],
+      swapped: [swapped.key, swapped.settleAt],
+      gone,
+      back: bannerSwapOf(gone, first, T + 160).settleAt,
+    }).toEqual({
+      shown: [askKey(CHAT, 'toolu_login'), null],
+      swapped: [askKey(CHAT, 'toolu_otp'), T + 400],
+      gone: NO_BANNER,
+      back: null,
+    })
+  })
+
+  it('a swap from an ask banner to the free banner keeps Close off for 300 ms too, so a second tap on an ask button cannot close the page', () => {
+    const ask = bannerOf(stateAfter([...holding, login]))
+    const shown = bannerSwapOf(NO_BANNER, ask, T)
+    const stopped: Banner = { kind: 'free', canResume: true, notice: null, stopped: true }
+    const swapped = bannerSwapOf(shown, stopped, T + 40)
+    expect([slotZero(stopped, swapped, T + 40), slotZero(stopped, swapped, T + 339), slotZero(stopped, swapped, T + 340)]).toEqual([
+      { label: 'Close', disabled: true },
+      { label: 'Close', disabled: true },
+      { label: 'Close', disabled: false },
+    ])
+  })
+
+  it('a new banner object for the same key keeps the same swap state, so the render-phase update cannot loop', () => {
+    const ask = bannerOf(stateAfter([...holding, login]))
+    const shown = bannerSwapOf(bannerSwapOf(NO_BANNER, bannerOf(stateAfter(holding)), T), ask, T + 10)
+    const again = ask?.kind === 'ask' ? bannerSwapOf(shown, { ...ask, pending: true }, T + 900) : null
+    expect(again).toBe(shown)
+  })
+})
+
+describe('a tall ask card scrolls its body and keeps its buttons in a fixed footer (B3-1)', () => {
+  const B = 'chat-b'
+  const known: SystemEvent = { type: 'chats_known', chatIds: [CHAT, B], activeChatId: CHAT }
+  const running: SystemEvent = {
+    type: 'snapshot',
+    agent: 'running',
+    chats: [
+      { chatId: CHAT, task: runningTask(), step: null },
+      { chatId: B, task: runningTask(), step: null },
+    ],
+  }
+
+  function surfaceFor(event: SystemEvent): AskSurface {
+    const surface = surfaceOf(stateAfter([known, running, event]))
+    if (surface.kind !== 'ask') throw new Error(`expected an ask surface, got ${surface.kind}`)
+    return surface
+  }
+
+  function shapeOf(block: CardBlock): string {
+    switch (block.kind) {
+      case 'review':
+        return `review ${block.review.lines.length} lines ${block.review.flags.length} flags`
+      case 'listing':
+        return `listing ${block.rows.chose.length} chose ${block.rows.onPage.length} on page`
+      default:
+        return block.kind
+    }
+  }
+
+  const tallPay: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: false, input: TALL_SEEDS.payment } }
+  const tallListing: SystemEvent = { type: 'ask_opened', request: { tool: 'confirm_listing', chatId: B, toolUseId: 'toolu_listing', recovered: false, input: TALL_SEEDS.listing } }
+
+  it('the tall seeds sit at the contract maximum and pass their schemas', () => {
+    const pay = TALL_SEEDS.payment
+    const observed = TALL_SEEDS.listing.observed
+    expect({
+      pay: parseContract('StopAtPaymentInput', pay).ok,
+      listing: parseContract('ConfirmListingInput', TALL_SEEDS.listing).ok,
+      lines: pay.lines.length,
+      sizes: [...new Set(pay.lines.map((line) => [line.title.length, line.pack?.length, line.seller?.length].join(' ')))],
+      fields: [pay.fees_inr, pay.discount_inr, pay.coupon?.length, pay.address_label?.length, pay.delivery_slot?.length],
+      evidence: TALL_SEEDS.listing.evidence.length,
+      observed: [observed?.title?.length, observed?.pack?.length, observed?.strength?.length, observed?.seller?.length],
+    }).toEqual({ pay: true, listing: true, lines: 10, sizes: ['120 60 80'], fields: [49, 150, 40, 40, 60], evidence: 300, observed: [200, 60, 60, 80] })
+  })
+
+  it('the payment card at the contract maximum puts every choice button in the footer, and the body holds every line and every flag', () => {
+    const shape = (event: SystemEvent) => {
+      const card = askCardOf(surfaceFor(event), true)
+      return { body: card.body.map(shapeOf), footer: card.footer.map((button) => [button.label, button.disabled]) }
+    }
+    const recovered: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: true, input: TALL_SEEDS.payment } }
+    expect({ fresh: shape(tallPay), recovered: shape(recovered) }).toEqual({
+      fresh: {
+        body: ['heading', 'review 10 lines 4 flags'],
+        footer: [
+          ['I will pay', false],
+          ['Do not buy', false],
+        ],
+      },
+      recovered: {
+        body: ['heading', 'note', 'review 10 lines 4 flags'],
+        footer: [
+          ['I paid', false],
+          ['I did not pay', false],
+          ['I will pay', false],
+        ],
+      },
+    })
+  })
+
+  it('the listing card at the contract maximum from another chat puts the evidence and the Open chat block in the body, and only the choices in the footer', () => {
+    const card = askCardOf(surfaceFor(tallListing), true)
+    expect({ body: card.body.map(shapeOf), footer: card.footer.map((button) => button.label), says: card.body.find((block) => block.kind === 'agent_says') }).toEqual({
+      body: ['heading', 'listing 2 chose 4 on page', 'agent_says', 'elsewhere'],
+      footer: ['Use this listing', 'Find another listing', 'End task'],
+      says: { kind: 'agent_says', text: TALL_SEEDS.listing.evidence },
+    })
+  })
+
+  it('the card of a sheet follows the settle rule, so a swapped tall card has every footer button off until it settles', () => {
+    const T = 1_760_000_000_000
+    const both = stateAfter([known, running, tallListing, tallPay])
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(reduceAgentUi(both, { type: 'choose', key: askKey(B, 'toolu_listing'), choice: 'accept', at: 0 }).state), T + 10)
+    const at = (now: number) => {
+      const card = sheetCardOf(swapped, now)
+      return card === null ? null : { key: card.key, live: card.live, off: card.footer.map((button) => button.disabled) }
+    }
+    expect({ inert: at(T + 10), settled: at(T + 310), closed: sheetCardOf(CLOSED_SHEET, T) }).toEqual({
+      inert: { key: askKey(CHAT, 'toolu_pay'), live: false, off: [true, true] },
+      settled: { key: askKey(CHAT, 'toolu_pay'), live: true, off: [false, false] },
+      closed: null,
+    })
+  })
+
+  it('the sheet bounds keep the sheet top below the status bar and leave room for the handle above the content', () => {
+    expect([sheetBoundsOf({ height: 667 }, { top: 20 }), sheetBoundsOf({ height: 874 }, { top: 62 })]).toEqual([
+      { sheet: 635, content: 611 },
+      { sheet: 800, content: 776 },
+    ])
+  })
+})
+
+describe('the chat product sheet yields to the agent UI (B3-5)', () => {
+  const known: SystemEvent = { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT }
+  const running: SystemEvent = { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: runningTask(), step: null }] }
+  const listing: SystemEvent = { type: 'ask_opened', request: { tool: 'confirm_listing', chatId: CHAT, toolUseId: 'toolu_listing', recovered: false, input: LISTING_SEEDS.unsure } }
+
+  it('an ask sheet on the chat screen covers the chat while the page stays hidden, so the product sheet closes', () => {
+    const asking = stateAfter([known, running, listing])
+    expect({ page: presentationOf(asking).kind, surface: surfaceOf(asking).kind, covers: agentUiCovers(asking) }).toEqual({ page: 'hidden', surface: 'ask', covers: true })
+  })
+
+  it('the consent notice and a shown page cover the chat, and a quiet agent does not', () => {
+    const quiet = stateAfter([known, running])
+    const watching = stateAfter([known, running, { type: 'route_focused', chatId: CHAT }])
+    const consent: AgentUiState = { ...quiet, consent: { ...quiet.consent, openFor: startKey(CHAT, START) } }
+    expect({ quiet: agentUiCovers(quiet), watching: agentUiCovers(watching), consent: [surfaceOf(consent).kind, agentUiCovers(consent)] }).toEqual({ quiet: false, watching: true, consent: ['consent', true] })
   })
 })

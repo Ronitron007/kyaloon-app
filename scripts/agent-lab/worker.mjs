@@ -28,7 +28,7 @@ const entry = join(root, 'src', 'agent', 'client', 'testing', 'lab-worker.ts')
 const bundle = await build({ entryPoints: [entry], platform: 'node', format: 'esm', bundle: true, write: false, logLevel: 'warning' })
 const file = join(tmpdir(), `kyaloon-agent-lab-worker-${process.pid}.mjs`)
 writeFileSync(file, bundle.outputFiles[0].text)
-const { createLabWorker, LAB_COMMANDS } = await import(pathToFileURL(file).href)
+const { createLabWorker, LAB_USAGE_LINES } = await import(pathToFileURL(file).href)
 
 const print = (entry) => console.log(JSON.stringify({ at: Date.now(), ...entry }))
 const sockets = new Map()
@@ -85,7 +85,7 @@ server.on('connection', (socket, request) => {
 
 server.on('listening', () => {
   console.log(`agent lab worker listening on ws://${HOST}:${PORT}${PATH}`)
-  console.log(`commands: ${LAB_COMMANDS.join(', ')}`)
+  console.log(`commands: ${LAB_USAGE_LINES.join(', ')}`)
 })
 
 createInterface({ input: process.stdin }).on('line', (line) => {

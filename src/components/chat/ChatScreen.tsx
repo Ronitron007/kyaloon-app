@@ -17,7 +17,8 @@ import { canEndChat, chatTitle, draftKeyFor, isChatDirty } from '../../lib/chat/
 import type { ChatMessage, ToolUseContent, UserProfile } from '../../lib/chat-types'
 import { cssColor } from '../../lib/css-color'
 import { COMPOSER_LOCK_COPY } from '../agent/agent-ui-copy'
-import { composerLockOf, presentationOf, type AgentUiState } from '../agent/agent-ui-model'
+import { composerLockOf, type AgentUiState } from '../agent/agent-ui-model'
+import { agentUiCovers } from '../agent/agent-ui-view'
 import { useAgentUiSelector } from '../agent/AgentUiProvider'
 import { StartCard } from '../agent/StartCard'
 import { ChatHeader } from './ChatHeader'
@@ -93,10 +94,6 @@ function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendin
   }
 }
 
-function pageShown(state: AgentUiState): boolean {
-  return presentationOf(state).kind !== 'hidden'
-}
-
 function stepsFrom(messages: ChatMessage[]): AgentStep[] {
   return messages.flatMap(message => {
     if (message.role !== 'agent_steps' || typeof message.content === 'string' || !('steps' in message.content)) return []
@@ -138,10 +135,10 @@ export function ChatScreen() {
   const pendingContent = pending ? toolContent(pending) : null
   const lockOf = useCallback((state: AgentUiState) => (activeChatId === null ? null : composerLockOf(state, activeChatId)), [activeChatId])
   const lock = useAgentUiSelector(lockOf)
-  const pageOpen = useAgentUiSelector(pageShown) === true
+  const agentCovers = useAgentUiSelector(agentUiCovers) === true
   useEffect(() => {
-    if (pageOpen) setSheetProductId(null)
-  }, [pageOpen])
+    if (agentCovers) setSheetProductId(null)
+  }, [agentCovers])
   const composerDisabled = !isInitialized || loading || activeEntry.isStreaming || activeEntry.chatEnded || Boolean(activeEntry.pendingToolUseId) || lock !== null
   const placeholder = activeEntry.chatEnded ? 'This chat has ended' : lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
   const lastUserFailed = [...messages].reverse().find(message => message.role === 'user')?.status === 'error'

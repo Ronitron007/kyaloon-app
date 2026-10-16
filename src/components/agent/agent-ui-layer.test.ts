@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { frameOf, type HiddenPlacement, type Presentation } from './agent-ui-model'
 import { layerProps } from './agent-ui-layer'
 import layerSource from './AgentBrowserLayer.tsx?raw'
-import runScreenSource from './RunScreen.tsx?raw'
 
 const SCREEN = { width: 390, height: 844 }
 const INSETS = { top: 47, bottom: 34 }
@@ -71,12 +70,12 @@ describe('layerProps', () => {
   })
 })
 
-describe('the Watch touch target (B2-1)', () => {
+describe('the Watch touch target (B2-1, B3-3)', () => {
   it('the browser layer never sends free_take_over, because it sits outside the stack screen and a target there swallows the back swipe', () => {
     expect(layerSource).not.toMatch(/free_take_over/)
   })
 
-  it('the run screen spacer under the Watch clip is a Pressable that sends free_take_over, inside the stack screen', () => {
-    expect(runScreenSource).toMatch(/<Pressable\b[^>]*\bstyle=\{spacer\}[^>]*\bonPress=\{takeOver\}/)
+  it('the browser layer has no touch target of its own: it imports no gesture handler and uses no Pressable', () => {
+    expect({ gestures: /react-native-gesture-handler|\bGestureDetector\b|\bGesture\./.test(layerSource), pressable: /\bPressable\b/.test(layerSource) }).toEqual({ gestures: false, pressable: false })
   })
 })

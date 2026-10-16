@@ -10,10 +10,10 @@ import {
 import { createAgentBrowser } from '../../browser/agentBrowser'
 import { goldenText } from '../../browser/testSupport'
 import { AGENT_CONTRACT } from '../contract'
-import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from './control-seeds'
+import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from './control-seeds'
 import { createFakeNative } from './fake-native'
 import type { WorkerOut } from './fake-worker'
-import { createLabWorker, type LabWorker } from './lab-worker'
+import { LAB_USAGE_LINES, createLabWorker, type LabWorker } from './lab-worker'
 import { createSharedLog } from './log'
 
 const CHAT = '5b1c7e0a-8d2f-4c3b-9a1e-0f6d2c4b8a10'
@@ -272,6 +272,20 @@ describe('the lab Worker control commands (N22-D14, N22-D53)', () => {
       { name: 'stop_at_payment', input: PAYMENT_SEEDS.plain },
       { name: 'stop_at_payment', input: PAYMENT_SEEDS.flagged },
     ])
+  })
+
+  it('listing tall and pay tall issue the seeds at the contract maximum, and the Worker lists both at start (B3-1)', () => {
+    const listing = phone()
+    started(listing)
+    const pay = phone()
+    started(pay)
+    expect({ issued: [issuedCall(listing.command('listing tall')), issuedCall(pay.command('pay tall'))], listed: LAB_USAGE_LINES.filter((line) => line.endsWith(' tall')) }).toEqual({
+      issued: [
+        { name: 'confirm_listing', input: TALL_SEEDS.listing },
+        { name: 'stop_at_payment', input: TALL_SEEDS.payment },
+      ],
+      listed: ['listing tall', 'pay tall'],
+    })
   })
 
   it.each([
