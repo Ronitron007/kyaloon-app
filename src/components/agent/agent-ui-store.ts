@@ -1,0 +1,191 @@
+import { parseContract } from '../../agent/agent-contracts'
+import { modeReplyOf, type AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
+import type { AgentControls, AnswerFor, ControlAnswer, ControlRequest, ControlTool } from '../../agent/client'
+import { OWNER_VALUES, noticeReady, type ConsentStore } from './consent-notice'
+import { askKey, chatsToRead, initialState, reduceAgentUi, type AgentUiEffect, type AgentUiState, type AskKey, type SystemEvent, type UiAction } from './agent-ui-model'
+
+export interface AgentUiDeps {
+  readonly agent: AgentControls & { readonly userId: string }
+  readonly native: AgentBrowserModeNative
+  readonly consent: ConsentStore
+  readonly debug: boolean
+  readonly now: () => number
+  readonly openRun: (chatId: string) => void
+  readonly log: (event: string, fields: Record<string, unknown>) => void
+}
+
+export interface AgentUiStore {
+  getState(): AgentUiState
+  subscribe(listener: () => void): () => void
+  dispatch(action: UiAction): void
+  setChats(chatIds: readonly string[], activeChatId: string | null): void
+  viewMounted(): void
+  dispose(): void
+}
+
+export class AskAborted extends Error {
+  constructor() {
+    super('the ask was aborted')
+    this.name = 'AskAborted'
+  }
+}
+
+export function isAnswerFor<T extends ControlTool>(tool: T, answer: ControlAnswer): answer is AnswerFor<T> {
+  return answer.tool === tool
+}
+
+interface Waiter {
+  settle(answer: ControlAnswer): void
+  abort(): void
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error
+}
+
+export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
+  let state = initialState(noticeReady(OWNER_VALUES, deps.debug))
+  let disposed = false
+  const waiters = new Map<AskKey, Waiter[]>()
+  const listeners = new Set<() => void>()
+
+  const apply = (event: UiAction | SystemEvent): void => {
+    if (disposed) return
+    const before = chatsToRead(state)
+    const reduced = reduceAgentUi(state, { ...event, at: deps.now() })
+    state = reduced.state
+    for (const listener of [...listeners]) listener()
+    if (reduced.effects.length > 0) void runBatch(reduced.effects)
+    if (chatsToRead(state).some((chatId) => !before.includes(chatId))) readSnapshot()
+  }
+
+  const readSnapshot = (): void => {
+    const chats = chatsToRead(state).map((chatId) => ({ chatId, task: deps.agent.task(chatId), step: deps.agent.lastStep(chatId) }))
+    apply({ type: 'snapshot', agent: deps.agent.phase(), chats })
+  }
+
+  const settle = (key: AskKey, answer: ControlAnswer): void => {
+    const list = waiters.get(key) ?? []
+    waiters.delete(key)
+    for (const waiter of list) waiter.settle(answer)
+  }
+
+  const modeReplied = async (seq: number, call: () => Promise<string>): Promise<void> => {
+    const reply = await modeReplyOf(new Promise<string>((resolve) => resolve(call())))
+    apply({ type: 'mode_replied', seq, reply })
+  }
+
+  const saveConsent = async (): Promise<void> => {
+    try {
+      await deps.consent.save(deps.agent.userId, deps.now())
+    } catch (error) {
+      deps.log('agent_ui.consent_save_failed', { error: errorName(error) })
+    }
+  }
+
+  const perform = async (effect: AgentUiEffect): Promise<void> => {
+    switch (effect.type) {
+      case 'answer':
+        return settle(effect.key, effect.answer)
+      case 'take_over':
+        return modeReplied(effect.seq, () => deps.native.takeOver())
+      case 'resume':
+        return modeReplied(effect.seq, () => deps.native.resume())
+      case 'read_mode':
+        return modeReplied(effect.seq, () => deps.native.getMode())
+      case 'start':
+        return apply({ type: 'start_settled', key: effect.key, outcome: await deps.agent.start(effect.request) })
+      case 'cancel_start':
+        return apply({ type: 'cancel_settled', key: effect.key, outcome: await deps.agent.cancelStart(effect.chatId, effect.toolUseId) })
+      case 'save_consent':
+        return saveConsent()
+      case 'open_run':
+        return deps.openRun(effect.chatId)
+    }
+  }
+
+  const runBatch = async (effects: readonly AgentUiEffect[]): Promise<void> => {
+    for (const effect of effects) {
+      try {
+        await perform(effect)
+      } catch (error) {
+        deps.log('agent_ui.effect_failed', { effect: effect.type, error: errorName(error) })
+      }
+    }
+  }
+
+  function answer<R extends ControlRequest>(request: R, signal: AbortSignal): Promise<AnswerFor<R['tool']>> {
+    const key = askKey(request.chatId, request.toolUseId)
+    const tool: R['tool'] = request.tool
+    return new Promise<AnswerFor<R['tool']>>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new AskAborted())
+        return
+      }
+      const waiter: Waiter = {
+        settle: (given) => {
+          if (isAnswerFor(tool, given)) resolve(given)
+        },
+        abort: () => reject(new AskAborted()),
+      }
+      waiters.set(key, [...(waiters.get(key) ?? []), waiter])
+      signal.addEventListener(
+        'abort',
+        () => {
+          const rest = (waiters.get(key) ?? []).filter((other) => other !== waiter)
+          if (rest.length === 0) waiters.delete(key)
+          else waiters.set(key, rest)
+          waiter.abort()
+          if (rest.length === 0) apply({ type: 'ask_aborted', key })
+        },
+        { once: true },
+      )
+      apply({ type: 'ask_opened', request })
+    })
+  }
+
+  const detachUi = deps.agent.attachUi({ answer })
+  const unsubscribe = deps.agent.subscribe(readSnapshot)
+  const modeListener = deps.native.addListener('onModeChange', (event) => {
+    const mode = parseContract('NativeMode', event.mode)
+    if (mode.ok) apply({ type: 'mode_changed', mode: mode.value })
+  })
+  void deps.consent.load(deps.agent.userId).then(
+    (granted) => apply({ type: 'consent_loaded', granted }),
+    (error: unknown) => {
+      deps.log('agent_ui.consent_load_failed', { error: errorName(error) })
+      apply({ type: 'consent_loaded', granted: false })
+    },
+  )
+  readSnapshot()
+
+  return {
+    getState: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    dispatch: apply,
+    setChats: (chatIds, activeChatId) => apply({ type: 'chats_known', chatIds, activeChatId }),
+    viewMounted: () => apply({ type: 'view_mounted' }),
+    dispose: () => {
+      if (disposed) return
+      disposed = true
+      detachUi()
+      unsubscribe()
+      modeListener.remove()
+    },
+  }
+}
+
+const STORES = new WeakMap<AgentUiDeps['agent'], AgentUiStore>()
+
+export function agentUiFor(deps: AgentUiDeps): AgentUiStore {
+  const known = STORES.get(deps.agent)
+  if (known !== undefined) return known
+  const store = createAgentUiStore(deps)
+  STORES.set(deps.agent, store)
+  return store
+}
