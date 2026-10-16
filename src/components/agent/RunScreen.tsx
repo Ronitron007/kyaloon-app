@@ -74,7 +74,7 @@ export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement
         <Separator />
         <StepFeed chatId={chatId} />
       </ScrollView>
-      <View className="flex-row gap-3 border-t border-separator px-5 pt-3">
+      <View className="flex-row gap-3 border-t border-separator px-5 py-3">
         <Button className="flex-1" variant="secondary" onPress={backToChat}>
           <Button.Label>{RUN_COPY.back}</Button.Label>
         </Button>

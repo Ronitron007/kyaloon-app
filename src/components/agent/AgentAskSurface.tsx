@@ -30,8 +30,8 @@ function Lines({ heading, lines }: { readonly heading: string; readonly lines: r
   return (
     <View className="gap-1">
       <Text className="text-sm font-semibold text-muted">{heading}</Text>
-      {lines.map((line) => (
-        <Text key={line} className="text-base text-foreground">
+      {lines.map((line, index) => (
+        <Text key={`${index}:${line}`} className="text-base text-foreground">
           {line}
         </Text>
       ))}
@@ -195,7 +195,7 @@ function ConsentOverlay({ dispatch }: { readonly dispatch: Dispatch }): ReactEle
           <Text className="text-base text-danger">{`${CONSENT_COPY.privacy}: ${OWNER_VALUE_MARKER}`}</Text>
         ) : null}
       </ScrollView>
-      <View className="flex-row gap-3 border-t border-separator px-5 pt-3">
+      <View className="flex-row gap-3 border-t border-separator px-5 py-3">
         <Button className="flex-1" size="lg" variant="secondary" onPress={() => dispatch({ type: 'consent_declined' })}>
           <Button.Label>{CONSENT_COPY.notNow}</Button.Label>
         </Button>
