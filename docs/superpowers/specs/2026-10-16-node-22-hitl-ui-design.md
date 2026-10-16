@@ -1,0 +1,1732 @@
+# Node 22 · Human-in-the-loop UI (alpha subset): design
+
+**Date:** 2026-10-16
+**Status:** design for implementation. The base is arena candidate 1 ("one pure model"), with the grafts G1 to G10 of the synthesis.
+**Branch:** `abhay/node-22-hitl-ui`, cut from `origin/main` at `5322b8e`.
+**Inputs:** the context document `docs/superpowers/specs/2026-10-16-node-22-hitl-ui-context.md`, the arena synthesis `.audit/arena/synthesis.md`, the judge report `.audit/arena/judge.md`, the brief `.audit/arena/brief.md`, and the node 08 consent excerpt `.audit/node-08-consent-excerpt.md`.
+**Plan:** `docs/superpowers/plans/2026-10-16-node-22-hitl-ui.md`.
+
+Citation rules. A plain path is in the app worktree at `5322b8e`. A path that starts with `kyaloonAI:` is in the Worker worktree `kyaloonAI/.worktrees/abhay/node-22-read` at `b50f110`. `C:N` is line N of `src/agent/contracts/agent-contracts.ts` (release 4). "Context N" is a section of the context document. This document checks each code fact against the two worktrees. Where an arena file and the code disagree, this document follows the code.
+
+## Status and scope
+
+**Goal (Notion).** The user watches, takes over, approves and pays with native screens. Every approval is a native control, never a web control or model text (D35).
+
+**In scope (alpha).**
+
+1. The run route with Watch and take-over, and the step feed. A feed line shows a tick only when every action result is `ok` (Notion #15).
+2. The Start card: product, pack, store, quantity and caps. Start and Cancel answer the open Start through `AgentControls.start` and `cancelStart`.
+3. The review card from `stop_at_payment`: lines, fees, discount, coupon, total, address label, slot and the flags that the phone computes. "I will pay" switches to user mode and the full-screen frame.
+4. The login and OTP handoff sheet, the take-over and Resume.
+5. The UPI fallback text.
+6. The consent screen with the node 08 buying agent notice 1.0, before the first task.
+7. A minimal native answer for every other control request that the alpha Worker can send. No request waits 30 minutes for a UI that does not exist.
+
+**Out of scope.**
+
+- Mini mode, the profile screen and the delivery-pin screen.
+- Settings: limits, connected stores, consent withdrawal, licenses and the Live Activity.
+- Tool cards with "Buy with agent", and the sign-out prompt.
+- The Stop button (node 10).
+- The order confirmation card and order capture (node 23).
+- Background mode (node 24).
+
+**Stays out.** No code comments. No edit of `src/agent/contracts/`. No contract release. No new package. No edit of `ios/`.
+
+## Decisions
+
+The rows N22-D1 to N22-D15 restate the fixed decisions D1 to D15 of the brief. The rows N22-D16 to N22-D25 are the grafts G1 to G10. The rows from N22-D26 are rules of the base, the parent corrections, and the changes that this document makes after a check against the code.
+
+| ID | Decision | Reason | Source |
+|---|---|---|---|
+| N22-D1 | Node 22 owns only the UI. It uses `AgentControls` and `AgentUiPort` from `src/agent/client/index.ts` as they are. | The node 21 client owns every frame and every result. This design needs no client change. | Brief D1 |
+| N22-D2 | Consent is a phone-only gate. The app holds notice 1.0 as typed `NoticeBlock[]` data with its SHA-256. It stores the grant on the phone per signed-in user. A tap on Start without a grant opens the notice. Only "I agree" continues to `start()`. "Not now" returns to the Start card. | The port stays attached, so the Worker can offer the buying tools. `start()` does the first page load, so no browser tool runs before the grant (08-R3). The notice shows only at a tap (08-R12). | Brief D2 |
+| N22-D3 | One `AgentBrowserView` for the whole app. No second view with the same data store. No teleport package and no TrueSheet. | A second view takes the web view and leaves `no_view` when it unmounts (context 1.1, point 3). | Brief D3 |
+| N22-D4 | `confirm_listing` with verdict `exact` answers `auto_accepted` with no UI. Every other request gets a native card or sheet with fixed copy per kind, from tables keyed by the contract enums. | The client asks the port for every verdict (`agentClient.ts:164-168`). A missing kind must fail the build. | Brief D4 |
+| N22-D5 | The UI never answers `approved` for kind `approval` with approval `commit_method_selected`. That card offers Take over, then Resume (answer `declined`), and End task (`cancelled`). | The selected method can place the order with no UPI step. Review focus 2 of the build plan. | Brief D5 |
+| N22-D6 | The Expo module and the controller gain one native call `takeOver()`. It sets the mode to `user` and returns the mode envelope, like `resume()`. A touch on the page in Watch also enters user mode. | No JS call enters user mode today (context 3.8). | Brief D6 |
+| N22-D7 | Before a `request_handoff` answer `resolved`, the UI calls `resume()` and checks the reply. On `no_view` or any reply other than mode `agent`, it does not answer `resolved`. | The client observes the page after `resolved`. A page in user mode is withheld (`StepRunner.swift:432`). | Brief D7 |
+| N22-D8 | The alpha never answers `confirmation_seen`. After "I will pay", the banner shows the UPI fallback text and "I paid" (`user_says_ordered`) and "I did not pay" (`user_says_not_ordered`). The review card offers "Do not buy" (`abandoned`). No highlight of Pay. | Order capture is node 23. The contract gives no ref for the Pay control. | Brief D8 |
+| N22-D9 | The UPI fallback text is "If no UPI app opens, choose the QR code or UPI ID option on the page." It shows on every payment take-over. | No signal reports a missing UPI app. Node 12 blocks `upi:` links (`NavigationRule.swift:4-7`). | Brief D9 |
+| N22-D10 | The Start settings are `DEFAULT_TASK_SETTINGS` with `max_total_inr` clamped to `spec.caps.max_total_inr`. The target is the first target with `policyMode === 'agent'`. | The Worker refuses settings above the cap (`kyaloonAI:src/buying/start-grant.ts:102`). `checkTaskSpec` refuses any target that is not in agent mode (C:1267), so the rule picks `targets[0]` in practice. | Brief D10, code check |
+| N22-D11 | The run route is `app/task/[id].tsx`. The `id` is the chat ID. | Every `AgentControls` method takes the chat ID. | Brief D11 |
+| N22-D12 | While the chat task is `created`, `running`, `needs_user`, `at_payment` or `user_paying`, the composer is off. The placeholder names the reason. | The chat run waits on the task. A message in that window has no defined outcome in the alpha (node 21 Q-b). | Brief D12 |
+| N22-D13 | Tests run in vitest node on `.ts` files. No render harness and no new test package. UI logic lives in plain `.ts` modules. New UI files join `MIGRATED` in `src/ui-guard.test.ts`. | No React testing library is installed (context 6, constraint 21). | Brief D13 |
+| N22-D14 | A Debug-only lab path shows every sheet and card on the simulator with the real components. The lab Worker gains commands for `confirm_listing`, `request_handoff` and `stop_at_payment`. | The node test cannot show a sheet. | Brief D14 |
+| N22-D15 | No code comments. No edit of `src/agent/contracts/`. Strict TypeScript with no casts that lie. HeroUI Native only, theme classes, no hex colors. No edit of `ios/`. The release 5 mirror is a separate change. | Repo rules. | Brief D15 |
+| N22-D16 | The port rejects its promise when the client aborts the ask. The client then returns `ABORTED` and sends nothing. The store never rejects for any other reason. | `askControl` awaits the port (`agentClient.ts:493`). A promise that never settles keeps the `asks` entry and blocks the serial queue of that call key (`agentClient.ts:293-307`). A rejection without an abort sends `cancelled` (`agentClient.ts:495`). | G1, judge C1-2 |
+| N22-D17 | Mode `unknown` counts as `agent` for the free Take over guard. The store reads the mode when the view mounts, not at boot. | Before a view attaches, `getMode()` returns `no_view` (`AgentBrowserModule.swift:49-53`). Swift sends `onModeChange` only on a change (`Ports.swift:22-29`). | G2, judge C1-1 |
+| N22-D18 | D7 is a type. `AnswerRule<'resolved'>` must carry `before: 'resume_required'`. The reducer reads every choice of every family from one typed `ANSWER_TABLE`. | A `resolved` rule without a resume does not compile. | G3 |
+| N22-D19 | When the mode is `user` at a Start, the model puts `resume` before `start`. | In user mode, `loadUrl` loads nothing and replies `user_control` with a withheld page (`StepRunner.swift:119-121`). | G4 |
+| N22-D20 | The payment take-over offers "Give control back". It resumes and returns to the review card with no answer. | A wrong "I will pay" tap must not end the task. | G5 |
+| N22-D21 | A Release build cannot open the notice or start while an owner value stays null (`noticeReady`). A Debug build shows a visible marker in place of the value. The tests stay green. | The notice must not ship with a placeholder (08 excerpt, section 4.1). | G6 |
+| N22-D22 | A recovered `stop_at_payment` shows "I paid" and "I did not pay" first, then "I will pay". | An app kill during the UPI switch is the common case. | G7 |
+| N22-D23 | `frameOf` turns page touches off while a `resume` call is in flight. | It narrows the race where a touch lands between the resume reply and the observe. | G8 |
+| N22-D24 | `history-decode.ts` reads the Start result of each Start card. A reloaded card shows started or cancelled. | History drops the card today (`history-decode.ts:176-211`). | G9 |
+| N22-D25 | When the ask chat is not the chat on screen, the sheet shows "Another chat needs you." and an "Open chat" button. | The answer goes to the right call anyway. The line tells the user which chat asks. | G10 |
+| N22-D26 | One pure transition function `reduceAgentUi` holds every rule. A view sends a `UiAction`. The model decides. The store runs the effects. | One owner for each rule. The rules test in node. | Base |
+| N22-D27 | `HANDOFF_FAMILY`, `APPROVAL_FAMILY`, `STATUS_RULES` and every copy table use mapped types over the contract enums. | A new contract kind or status fails the build until a table names it. | Base |
+| N22-D28 | One field `modeCall` owns "a native mode call is in flight". At most one call runs. Each call carries a sequence number. A reply with another sequence number changes nothing. | The native work queue is concurrent (`AgentBrowserModule.swift:4`). Two calls can interleave (judge C3-1). The sequence number keeps a late reply from settling the next call. | Base, this document |
+| N22-D29 | When the last holder of user mode ends, the model puts `resume` before every other effect of that event (the hand-back). A failed hand-back sets the mode to `unknown`, so the rule does not loop. | "I paid", "I cannot do this", "End task", an abort and a final task all return the view to the agent before the next step. | Base |
+| N22-D30 | "End task", "I cannot do this", Decline and the payment answers have no `modeCall` guard. | A slow native call must never block an exit (judge C2-3, C3-2). | Base |
+| N22-D31 | Each native mode call races `QUICK_CALL_BACKSTOP_MS` (15 s). A timeout or a rejection counts as `failed`. | Every native call in the codebase has a backstop (`agentBrowser.ts:56-77`). | Base |
+| N22-D32 | The view changes its size only in the user frame. Hidden and Watch give the view the same size. Only the clip changes. | A step never meets a relayout while the agent can act. | Base |
+| N22-D33 | The browser layer renders after the `Stack`. It never unmounts while a user stays signed in. It never uses `display: 'none'` and never changes `zIndex`. Hidden is the named constant `HIDDEN_PLACEMENT`. | A `zIndex` change on Fabric reorders the native subviews. An unmount strands the web view. | Base, synthesis |
+| N22-D34 | The ask surface shows one ask at a time, in arrival order. The sheet has no dismiss path. | An approval must stay on screen until a button answers it (judge C2-2). | Base |
+| N22-D35 | The consent notice is an overlay, not an Expo Router route. | A route adds a second owner of "the notice is open" and dismiss paths to map. | Base |
+| N22-D36 | `agentUiFor` keeps one store per agent object in a `WeakMap`. A provider remount gets the same store and the same port. | The client asks once (`agentClient.ts:485-503`). A new port never sees an old ask. | Base |
+| N22-D37 | Effects of one batch run in order, and the runner awaits each one. Batches run side by side. | `[save_consent, start]` stores the grant before the first page load. A 30 s Start never blocks an answer. | Base |
+| N22-D38 | `user_ms` is `round(at - askedAt)`, clamped to 0 to 86,400,000. | A value outside the range fails every rung of the ladder (`results.ts:164-172`). The client then halts. | Base |
+| N22-D39 | `familyOf` maps kind `approval` with no `approval` field to the `commit` family. | The contract parse makes this case impossible (C:3121-3131). If it happens, the family with no Approve button wins. | Base |
+| N22-D40 | The step feed comes from `lastStep(chatId)`. A new task ID resets it. It keeps the newest 50 lines. A relaunch empties it. | The client keeps only the newest step (context 2). | Base |
+| N22-D41 | The review card flags come from the phone: total above the settings limit, unit price above the cap, quantity not the task quantity, total not equal to the lines. All amounts use paise. The cart-total gap flag is out. | No `AgentControls` method exposes page signals (context 7.3, gap 1). | Base |
+| N22-D42 | The Start card reads `task(chatId)`. It joins the card to the task by `pending.tool_use_id`. | The tool input is `{}` (C:3097). The card can arrive before its snapshot. | Base, constraint 12 |
+| N22-D43 | `ChatProvider.tsx` does not change. `AgentBrowserHost` moves from `production.ts` into `AgentBrowserLayer.tsx`. `app/_layout.tsx` still imports `createProductionAgent`. | The boundary test keeps its known edge (`boundary.test.ts:76`). | Base |
+| N22-D44 | `AgentLab` gets a "Node 22 UI" switch. With the switch on, it attaches a node 22 store in place of `labUiPort`. `labUiPort`, `LAB_ANSWERS` and `autoStart` stay. | `lab-driver.test.ts` uses them. The node 21 lab run must still work. | Base, synthesis reject |
+| N22-D45 | The model `reason` shows only as secondary text under "The agent says:". It never forms a title or a button. | Native cards use fixed copy and verified facts (C:3133). | Base |
+| N22-D46 | Assumption: one live task per user. Two chats never drive two tasks on one view at the same time. | The Worker reserves the task at the Start grant through the UserDO (`kyaloonAI:src/buying/start-grant.ts:122`, `kyaloonAI:src/durable-objects/user.ts:107-110`). | Parent correction |
+| N22-D47 | `support@kyaloon.com` stays in the notice. The privacy policy URL is an owner value behind the `noticeReady` gate, like `PROVIDER_RETENTION`. | The email is in the node 08 text. The URL is in no source (node 08 Q17). | Parent correction |
+| N22-D48 | The store keeps one map of waiters keyed by `AskKey`. A type guard `isAnswerFor(tool, answer)` narrows each answer. | A per-tool mapped table cannot take a write through a deferred index type without a cast. | This document |
+| N22-D49 | `history-decode.ts` gets a dedicated `start_purchase_task` branch. The tool does not join `RENDER_TOOL_MAP`. | `renderToolToChatMessage` builds content without `tool_use_id` (`history-decode.ts:47-61`). The card would lose its join key. | This document, code check |
+| N22-D50 | `ConsentStore` lives in `consent-notice.ts`. It reuses `KeyStore` and the user ID check of `userDataStoreKey` from `src/agent/browser/dataStore.ts`. | One SecureStore pattern. Owner K writes it before owner S needs it. | This document |
+| N22-D51 | `composerLockOf` returns `start_open`, `shopping` or null. Each lock has its own placeholder. | A user with an open Start must answer the card, not wait. | This document |
+| N22-D52 | The free Take over button needs an empty ask surface. | An open sheet covers the run screen. A free take-over under a sheet leaves two owners of the page. | This document |
+| N22-D53 | One seed file `src/agent/client/testing/control-seeds.ts` holds a valid input for every handoff kind, approval kind, verdict and payment case. The lab Worker and the tests import it. | One source. The file has no node-only import, so the lab bundle can load it. | This document |
+| N22-D54 | `fake-native.ts` gets a persistent mode per process. `touch(n)` keeps its one-shot meaning. A new `touchPage(process)` sets the persistent mode. In user mode, a step refuses every action, `observe` returns the withheld page, and `loadUrl` fails like Swift. | Node 21 tests use `touch(n)` as a one-shot. Node 22 tests need the real user-mode rules (context 7.2, gap 7). | This document, code check |
+| N22-D55 | `chats_known` carries the active chat ID too. | G10 needs the chat on screen. | This document |
+
+## Usage (caller's view)
+
+### README for `src/components/agent/`
+
+The node 22 UI is one model, one store and thin views.
+
+- `agent-ui-model.ts` is pure. It holds the state, the events, the effects, the transition function `reduceAgentUi`, the answer table, and every selector that a view reads.
+- `agent-ui-copy.ts` holds every fixed string, keyed by the contract enums and the model unions.
+- `agent-ui-store.ts` is the shell. `createAgentUiStore(deps)` attaches the one `AgentUiPort`. It feeds client snapshots and native mode events into the model, and it runs the effects. `agentUiFor(deps)` returns one store per agent object.
+- `consent-notice.ts` holds notice 1.0 as data, its hash, the owner values, the `noticeReady` gate and the grant store.
+- `AgentUiProvider.tsx` gives the store to React. `ChatAgentUi` builds the production store from `useChatContext().agent`.
+- The views (`AgentBrowserLayer`, `AgentAskSurface`, `StartCard`, `RunScreen`) read the state with `useAgentUiState()`, derive what they show with a selector, and send user actions with `useAgentUiDispatch()`.
+
+A view never calls `AgentControls`, never calls the native module, and never answers a request. A view sends a `UiAction`. The model decides. The store acts.
+
+### Call site 1: the root layout (`app/_layout.tsx`)
+
+```tsx
+<ChatProvider>
+  <StatusBar style="dark" />
+  <ChatAgentUi>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
+    <AgentBrowserLayer />
+  </ChatAgentUi>
+</ChatProvider>
+```
+
+`ChatAgentUi` makes one store per agent and attaches the port. `AgentBrowserLayer` replaces `AgentBrowserHost`. It renders after the `Stack`, so it sits above the navigator in sibling order. `AgentUiProvider` renders `AgentAskSurface` after its children, so the consent overlay sits above the layer. The HeroUI portal host is the last child of `HeroUINativeProvider`, so a HeroUI sheet draws above all of them. The file keeps one `style={{` (`src/ui-guard.test.ts:18`).
+
+### Call site 2: the chat screen (`src/components/chat/ChatScreen.tsx`)
+
+```tsx
+case 'start_purchase_task':
+  return activeChatId === null ? null : <StartCard chatId={activeChatId} toolUseId={content.tool_use_id} decoded={content.result ?? null} />
+```
+
+```tsx
+const agentUi = useAgentUiState()
+const lock = agentUi === null || activeChatId === null ? null : composerLockOf(agentUi, activeChatId)
+const composerDisabled = !isInitialized || loading || activeEntry.isStreaming || activeEntry.chatEnded || Boolean(activeEntry.pendingToolUseId) || lock !== null
+const placeholder = activeEntry.chatEnded ? 'This chat has ended' : lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
+```
+
+`ChatTool` reads `activeChatId` from `useChatContext()`. The file keeps two `style={{` (`src/ui-guard.test.ts:21`).
+
+### Call site 3: a view (`src/components/agent/StartCard.tsx`)
+
+```tsx
+export function StartCard({ chatId, toolUseId, decoded }: StartCardProps): ReactElement {
+  const state = useAgentUiState()
+  const dispatch = useAgentUiDispatch()
+  const card = useMemo(() => (state === null ? UNAVAILABLE_CARD : startCardOf(state, chatId, toolUseId, decoded)), [state, chatId, toolUseId, decoded])
+  if (card.kind !== 'open') return <StartCardClosed card={card} chatId={chatId} />
+  return (
+    <Card>
+      <StartFacts task={card.task} request={card.request} />
+      <Button isDisabled={!card.canStart} onPress={() => dispatch({ type: 'start_tapped', chatId, toolUseId })}>
+        <Button.Label>{START_CARD_COPY.start}</Button.Label>
+      </Button>
+      <Button variant="secondary" isDisabled={!card.canCancel} onPress={() => dispatch({ type: 'cancel_tapped', chatId, toolUseId })}>
+        <Button.Label>{START_CARD_COPY.cancel}</Button.Label>
+      </Button>
+    </Card>
+  )
+}
+```
+
+The view does not know about consent. The model opens the notice when the grant is absent (N22-D2).
+
+### Call site 4: the run route (`app/task/[id].tsx`)
+
+```tsx
+export default function TaskRoute(): ReactElement {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  if (typeof id !== 'string' || id.length === 0) return <Redirect href="/" />
+  return <RunScreen chatId={id} />
+}
+```
+
+`RunScreen` sends `route_focused` and `route_blurred` from `useFocusEffect`. The model derives Watch from the focused chat and its task status.
+
+### Call site 5: the lab (`src/agent/lab/AgentLab.tsx`)
+
+The lab makes its client inside a `useEffect` and keeps it in `clientRef` (`AgentLab.tsx:105-171`). With the switch on, the same effect makes the store in place of `client.attachUi(labUiPort(write))`:
+
+```tsx
+const store = createAgentUiStore({
+  agent: client,
+  native: AgentBrowserModule,
+  consent: consentStoreOf(SecureStore),
+  debug: true,
+  now: Date.now,
+  openRun: (chatId) => write(`openRun ${chatId}`),
+  log: (event, fields) => write(`${event} ${JSON.stringify(fields)}`),
+})
+store.setChats([LAB_CHAT_ID], LAB_CHAT_ID)
+store.dispatch({ type: 'route_focused', chatId: LAB_CHAT_ID })
+setStore(store)
+return () => store.dispose()
+```
+
+```tsx
+<AgentUiProvider store={store}>
+  <LabView frame={labFrame} dataStoreId={viewStore} onMounted={() => store?.viewMounted()} />
+  <TakeoverBanner />
+  {openStartId === null ? null : <StartCard chatId={LAB_CHAT_ID} toolUseId={openStartId} decoded={null} />}
+  <StepFeed chatId={LAB_CHAT_ID} />
+</AgentUiProvider>
+```
+
+The lab URL `kyaloon://agent-lab?ui=node22` turns the switch on at mount. So a relaunch keeps the node 22 store, and `labUiPort` never answers a recovered ask. The lab keeps its own visible view (context 1.1, point 5). It mounts no `AgentBrowserLayer`. The root `ChatAgentUi` has a null store while the lab runs, because the lab refuses to run while a production agent exists (`src/agent/browser/lab.ts:10-14`). A "View frame" button cycles the lab view through full, Watch and hidden, with the styles that `frameOf` gives. The device check uses it for the opacity 0 question.
+
+### Call site 6: a node test (`src/components/agent/agent-ui-store.test.ts`)
+
+```ts
+const rig = track(createRig())
+const process = rig.process({ ui: false })
+const store = createAgentUiStore({
+  agent: process.client,
+  native: rig.native.modeFor(process.id),
+  consent: memoryConsent(true),
+  debug: true,
+  now: rig.now,
+  openRun: () => undefined,
+  log: () => undefined,
+})
+const link = await process.connect()
+if (link === null) throw new Error('the store attached no port')
+await rig.serverStart(process, link)
+const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
+await rig.heal()
+const key = askKey(RIG_CHAT, id)
+store.dispatch({ type: 'choose', key, choice: 'take_over' })
+await rig.heal()
+store.dispatch({ type: 'choose', key, choice: 'resume' })
+await rig.heal()
+expect(rigPayload(rig.results(id)[0]?.text ?? '')).toMatchObject({ outcome: 'resolved' })
+expect(rig.worker.dispositions(id)).toEqual(['accepted'])
+```
+
+The store must exist before `connect()`. Without a port, `hello()` returns null (`agentClient.ts:865-870`), and the rig `connect()` returns null (`client-rig.ts:279`).
+
+## Shape
+
+### Module map
+
+New files:
+
+| Path | Kind | Owns |
+|---|---|---|
+| `src/components/agent/agent-ui-model.ts` | pure `.ts` | State, events, effects, `reduceAgentUi`, `ANSWER_TABLE`, the family tables, every selector, `frameOf`, `HIDDEN_PLACEMENT`, `startRequestOf`, `paymentFlagsOf`. |
+| `src/components/agent/agent-ui-copy.ts` | pure `.ts` | Every fixed string, keyed by the contract enums and the model unions. |
+| `src/components/agent/agent-ui-store.ts` | plain `.ts` shell | The port, the waiters, the effect runner, the subscriptions, `agentUiFor`, `isAnswerFor`. |
+| `src/components/agent/consent-notice.ts` | pure `.ts` | Notice 1.0 as `NoticeBlock[]`, its SHA-256, the owner values, `noticeReady`, the grant record, `ConsentStore`, `consentStoreOf`. |
+| `src/components/agent/AgentUiProvider.tsx` | React glue | The context, `ChatAgentUi`, `useAgentUiState`, `useAgentUiDispatch`, `useAgentUiStore`. |
+| `src/components/agent/AgentBrowserLayer.tsx` | view | The one `AgentBrowserView`, the data store load, its frame, `TakeoverBanner`, `layerStyle`, `viewStyle`. |
+| `src/components/agent/AgentAskSurface.tsx` | view | The consent overlay and the one ask sheet with `ListingCard`, `HandoffCard` and `ReviewCard`. |
+| `src/components/agent/StartCard.tsx` | view | The Start card. |
+| `src/components/agent/RunScreen.tsx` | view | The run screen: Watch spacer, status, `StepFeed`, Take over, Back to chat. |
+| `app/task/[id].tsx` | route | Renders `RunScreen` with the chat ID (N22-D11). |
+| `src/agent/client/testing/control-seeds.ts` | test kit | A valid input for each handoff kind, approval kind, verdict and payment case. |
+| `src/components/agent/agent-ui-model.test.ts` | test | Transitions, properties, tables against the contract. |
+| `src/components/agent/agent-ui-copy.test.ts` | test | Copy totality and the fixed texts. |
+| `src/components/agent/agent-ui-store.test.ts` | test | The shell against the node 21 rig. |
+| `src/components/agent/consent-notice.test.ts` | test | The hash, the notice text, the gate, the grant store. |
+
+Changed files:
+
+| Path | Change |
+|---|---|
+| `modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/AgentBrowserController.swift` | One method `takeOver()`, next to `resume()`. |
+| `modules/agent-browser/ios/AgentBrowserModule.swift` | One `AsyncFunction("takeOver")`, next to `resume`. |
+| `modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift` | One test for `takeOver()`. |
+| `modules/agent-browser/index.ts` | `AgentBrowserNativeModule` extends `AgentBrowserModeNative`. |
+| `src/agent/browser/agentBrowser.ts` | `AgentBrowserModeNative`, `ModeReply`, `readModeReply`, `modeReplyOf`. |
+| `src/agent/browser/agentBrowser.test.ts` | Tests of the mode reply parse and the backstop. |
+| `src/agent/client/testing/log.ts` | `NativeOp` gains `takeOver` and `resume`. |
+| `src/agent/client/testing/fake-native.ts` | The persistent mode per process, `modeFor`, `touchPage`, `failModeNext`, `mode`. |
+| `src/agent/client/testing/kit.test.ts` | Tests of the fake mode and the seeds. |
+| `src/agent/client/testing/lab-worker.ts` | Commands `listing`, `handoff`, `approval` and `pay` with arguments. |
+| `src/agent/client/testing/lab-worker.test.ts` | One case per new command. |
+| `src/agent/client/production.ts` | Delete `AgentBrowserHost` and its imports. Keep `createProductionAgent`. |
+| `src/agent/lab/AgentLab.tsx` | The "Node 22 UI" switch and the "View frame" button. |
+| `app/_layout.tsx` | `ChatAgentUi` around the `Stack` and `AgentBrowserLayer`. |
+| `src/lib/chat-types.ts` | `StartPurchaseTaskContent` joins `ToolUseContent`. |
+| `src/lib/chat/history-decode.ts` | The Start branch and the Start result map (N22-D24, N22-D49). |
+| `src/lib/chat/history-decode.test.ts` | Tests of the Start decode. |
+| `src/components/chat/ChatScreen.tsx` | One `ChatTool` case and the composer lock. |
+| `src/ui-guard.test.ts` | The new `.tsx` files and the route join `MIGRATED`. |
+| `CLAUDE.md` | The lab line under "Commands" names the new lab Worker commands. |
+
+`ChatProvider.tsx`, `src/agent/client/*` other than `production.ts`, and `src/lib/chat/reduce-entry.ts` do not change. The live Start render already builds `{ tool_type: 'start_purchase_task', tool_use_id }` (`reduce-entry.ts:90-93`).
+
+### The data structure first
+
+The model has one state value. `reduceAgentUi` is the only writer of every field. The table names the events that change each field and the readers.
+
+| Field | Changed by | Read by |
+|---|---|---|
+| `agent` | `snapshot` | Every selector, normalization. |
+| `mode` | `mode_changed`, `mode_replied` | `presentationOf`, `runViewOf`, normalization, the free rows. |
+| `modeCall`, `modeSeq` | `choose`, `free_take_over`, `free_resume`, `view_mounted`, `start_tapped`, `consent_agreed`, normalization (each starts a call), `mode_replied` (clears it). | `choicesOf`, `presentationOf`, `layerOf`, `bannerOf`, `runViewOf`. |
+| `freeTakeOver`, `freeNotice` | `mode_changed`, `mode_replied`, `ask_opened`, every answer row. | `presentationOf`, `bannerOf`, normalization. |
+| `asks` | `ask_opened`, `ask_aborted`, `choose`, `mode_replied`, `mode_changed`. | `surfaceOf`, `bannerOf`, `presentationOf`, `runViewOf`, `chatsToRead`. |
+| `knownChats`, `activeChat` | `chats_known` | `chatsToRead`, `liveChat`, `surfaceOf`. |
+| `chats` | `snapshot` | `startCardOf`, `runViewOf`, `composerLockOf`, `presentationOf`, `surfaceOf`. |
+| `route` | `route_focused`, `route_blurred` | `presentationOf`, `surfaceOf`, `chatsToRead`. |
+| `consent.grant`, `consent.openFor` | `consent_loaded`, `start_tapped`, `consent_agreed`, `consent_declined`, `cancel_tapped`, `snapshot` | `surfaceOf`, `startCardOf`. |
+| `consent.noticeReady` | `initialState` only | The Start rows. |
+| `starts` | `start_tapped`, `consent_agreed`, `cancel_tapped`, `start_settled`, `cancel_settled` | `startCardOf`. |
+
+The store holds two things outside the state. The waiters are functions, so the state stays plain data. The listeners are React subscriptions. The model refers to an ask only by its `AskKey`.
+
+Dominant access patterns:
+
+1. A request arrives. `askPort` calls `port.answer(request, signal)`. The store adds a waiter and applies `ask_opened`. The model appends one `OpenAsk`. `surfaceOf` returns it. `AgentAskSurface` renders the card. One lookup by key and one append.
+2. The user taps a button. The view sends `choose { key, choice }`. The model reads the rule from `ANSWER_TABLE`, checks the choice against `choicesOf`, and returns an `answer` effect or a mode effect. The store settles the waiters of that key. The client builds the frame.
+3. The client notifies. The store reads `phase()`, `task(chatId)` and `lastStep(chatId)` for each chat in `chatsToRead(state)` and applies `snapshot`. One map write per chat.
+4. A frame. `AgentBrowserLayer` calls `frameOf(layerOf(state), screen, insets, bannerHeight)`. Pure arithmetic.
+
+The ask list is short. The Worker allows one open device call per task (`fake-worker.ts:926` mirrors the rule), and one user has one live task (N22-D46). A linear scan is enough.
+
+### Type sketch: `agent-ui-model.ts`
+
+In every sketch, a function body is `throw new Error('not implemented')`. The rules follow in the tables after the sketch.
+
+```ts
+import {
+  DEFAULT_TASK_SETTINGS,
+  toPaise,
+  type ActionStatus,
+  type ApprovalKind,
+  type ConfirmListingInput,
+  type ConfirmListingResult,
+  type HandoffKind,
+  type NativeMode,
+  type RequestHandoffInput,
+  type RequestHandoffResult,
+  type StartPurchaseTaskResult,
+  type StopAtPaymentInput,
+  type StopAtPaymentResult,
+  type TaskState,
+  type TaskStatus,
+} from '../../agent/agent-contracts'
+import type { ModeReply } from '../../agent/browser/agentBrowser'
+import type { AgentPhase, CancelStartOutcome, ControlAnswer, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
+
+export type AskKey = `ask:${string}:${string}`
+export type StartKey = `start:${string}:${string}`
+
+export function askKey(chatId: string, toolUseId: string): AskKey {
+  throw new Error('not implemented')
+}
+
+export function startKey(chatId: string, toolUseId: string): StartKey {
+  throw new Error('not implemented')
+}
+
+export type ListingVerdict = ConfirmListingInput['verdict']
+export type DecodedStart = StartPurchaseTaskResult['status']
+
+export const HANDOFF_FAMILY = {
+  login: 'resolve',
+  otp: 'resolve',
+  captcha: 'resolve',
+  location: 'resolve',
+  identity_check: 'resolve',
+  cart_cta: 'resolve',
+  stuck: 'resolve',
+  address: 'approve',
+  approval: 'approve',
+  outside_host: 'approve',
+} as const satisfies { readonly [K in HandoffKind]: 'resolve' | 'approve' }
+
+export const APPROVAL_FAMILY = {
+  unit_price_over_cap: 'approve',
+  total_over_cap: 'approve',
+  unexpected_cart_line: 'approve',
+  substitute: 'approve',
+  coupon_side_effect: 'approve',
+  commit_method_selected: 'commit',
+} as const satisfies { readonly [K in ApprovalKind]: 'approve' | 'commit' }
+
+export interface FamilyChoices {
+  readonly listing: 'accept' | 'reject' | 'end'
+  readonly resolve: 'take_over' | 'resume' | 'cannot' | 'end'
+  readonly commit: 'take_over' | 'resume' | 'end'
+  readonly approve: 'approve' | 'decline' | 'end'
+  readonly payment: 'pay' | 'give_back' | 'do_not_buy' | 'paid' | 'not_paid'
+}
+
+export type AskFamily = keyof FamilyChoices
+export type Choice = FamilyChoices[AskFamily]
+
+export interface FamilyOutcomes {
+  readonly listing: Exclude<ConfirmListingResult['decision'], 'auto_accepted'>
+  readonly resolve: Extract<RequestHandoffResult['outcome'], 'resolved' | 'declined' | 'cancelled'>
+  readonly commit: Extract<RequestHandoffResult['outcome'], 'declined' | 'cancelled'>
+  readonly approve: Extract<RequestHandoffResult['outcome'], 'approved' | 'declined' | 'cancelled'>
+  readonly payment: Extract<StopAtPaymentResult['outcome'], 'abandoned' | 'user_says_ordered' | 'user_says_not_ordered'>
+}
+
+export type AnswerRule<O extends string> = O extends 'resolved'
+  ? { readonly kind: 'answer'; readonly outcome: O; readonly before: 'resume_required' }
+  : { readonly kind: 'answer'; readonly outcome: O; readonly before: 'none' | 'resume_required' }
+
+export interface ModeRule {
+  readonly kind: 'mode'
+  readonly call: 'take_over' | 'resume'
+}
+
+export type Rule<F extends AskFamily> = ModeRule | AnswerRule<FamilyOutcomes[F]>
+
+export type AnswerTable = { readonly [F in AskFamily]: { readonly [C in FamilyChoices[F]]: Rule<F> } }
+
+export const ANSWER_TABLE = {
+  listing: {
+    accept: { kind: 'answer', outcome: 'user_accepted', before: 'none' },
+    reject: { kind: 'answer', outcome: 'user_rejected', before: 'none' },
+    end: { kind: 'answer', outcome: 'cancelled', before: 'none' },
+  },
+  resolve: {
+    take_over: { kind: 'mode', call: 'take_over' },
+    resume: { kind: 'answer', outcome: 'resolved', before: 'resume_required' },
+    cannot: { kind: 'answer', outcome: 'declined', before: 'none' },
+    end: { kind: 'answer', outcome: 'cancelled', before: 'none' },
+  },
+  commit: {
+    take_over: { kind: 'mode', call: 'take_over' },
+    resume: { kind: 'answer', outcome: 'declined', before: 'resume_required' },
+    end: { kind: 'answer', outcome: 'cancelled', before: 'none' },
+  },
+  approve: {
+    approve: { kind: 'answer', outcome: 'approved', before: 'none' },
+    decline: { kind: 'answer', outcome: 'declined', before: 'none' },
+    end: { kind: 'answer', outcome: 'cancelled', before: 'none' },
+  },
+  payment: {
+    pay: { kind: 'mode', call: 'take_over' },
+    give_back: { kind: 'mode', call: 'resume' },
+    do_not_buy: { kind: 'answer', outcome: 'abandoned', before: 'none' },
+    paid: { kind: 'answer', outcome: 'user_says_ordered', before: 'none' },
+    not_paid: { kind: 'answer', outcome: 'user_says_not_ordered', before: 'none' },
+  },
+} as const satisfies AnswerTable
+
+export function familyOf(request: ControlRequest): AskFamily | 'auto' {
+  throw new Error('not implemented')
+}
+
+export type AskNotice = 'browser_not_ready'
+
+interface AskBase {
+  readonly key: AskKey
+  readonly chatId: string
+  readonly toolUseId: string
+  readonly askedAt: number
+  readonly recovered: boolean
+  readonly notice: AskNotice | null
+}
+
+export type OpenAsk =
+  | (AskBase & { readonly family: 'listing'; readonly input: ConfirmListingInput; readonly phase: 'asking' })
+  | (AskBase & { readonly family: 'resolve'; readonly input: RequestHandoffInput; readonly phase: 'asking' | 'taken_over' })
+  | (AskBase & { readonly family: 'commit'; readonly input: RequestHandoffInput; readonly phase: 'asking' | 'taken_over' })
+  | (AskBase & { readonly family: 'approve'; readonly input: RequestHandoffInput; readonly phase: 'asking' })
+  | (AskBase & { readonly family: 'payment'; readonly input: StopAtPaymentInput; readonly phase: 'asking' | 'paying' })
+
+export type ModeOwner =
+  | { readonly kind: 'ask'; readonly key: AskKey; readonly choice: Choice }
+  | { readonly kind: 'free' }
+  | { readonly kind: 'handback' }
+  | { readonly kind: 'start' }
+  | { readonly kind: 'mount' }
+
+export interface ModeCall {
+  readonly seq: number
+  readonly call: 'read' | 'take_over' | 'resume'
+  readonly owner: ModeOwner
+}
+
+export interface FeedLine {
+  readonly toolUseId: string
+  readonly statusLine: string
+  readonly outcome: ActionStatus
+}
+
+export interface ChatSlice {
+  readonly task: TaskState | null
+  readonly feedTaskId: string | null
+  readonly feed: readonly FeedLine[]
+  readonly seenStepId: string | null
+}
+
+export type ConsentGrant = 'loading' | 'absent' | 'granted'
+
+export interface ConsentState {
+  readonly grant: ConsentGrant
+  readonly openFor: StartKey | null
+  readonly noticeReady: boolean
+}
+
+export type StartFailure =
+  | Exclude<StartOutcome, { readonly kind: 'started' } | { readonly kind: 'cancelled' }>
+  | { readonly kind: 'cancel_failed' }
+  | { readonly kind: 'consent_unavailable' }
+
+export type StartPhase =
+  | { readonly kind: 'idle'; readonly failure: StartFailure | null }
+  | { readonly kind: 'starting' }
+  | { readonly kind: 'cancelling' }
+  | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' }
+
+export interface AgentUiState {
+  readonly agent: AgentPhase
+  readonly mode: NativeMode | 'unknown'
+  readonly modeCall: ModeCall | null
+  readonly modeSeq: number
+  readonly freeTakeOver: boolean
+  readonly freeNotice: AskNotice | null
+  readonly asks: readonly OpenAsk[]
+  readonly knownChats: readonly string[]
+  readonly activeChat: string | null
+  readonly chats: ReadonlyMap<string, ChatSlice>
+  readonly route: string | null
+  readonly consent: ConsentState
+  readonly starts: ReadonlyMap<StartKey, StartPhase>
+}
+
+export type UiAction =
+  | { readonly type: 'choose'; readonly key: AskKey; readonly choice: Choice }
+  | { readonly type: 'free_take_over' }
+  | { readonly type: 'free_resume' }
+  | { readonly type: 'start_tapped'; readonly chatId: string; readonly toolUseId: string }
+  | { readonly type: 'cancel_tapped'; readonly chatId: string; readonly toolUseId: string }
+  | { readonly type: 'consent_agreed' }
+  | { readonly type: 'consent_declined' }
+  | { readonly type: 'route_focused'; readonly chatId: string }
+  | { readonly type: 'route_blurred'; readonly chatId: string }
+
+export interface ChatRead {
+  readonly chatId: string
+  readonly task: TaskState | null
+  readonly step: StepView | null
+}
+
+export type SystemEvent =
+  | { readonly type: 'ask_opened'; readonly request: ControlRequest }
+  | { readonly type: 'ask_aborted'; readonly key: AskKey }
+  | { readonly type: 'snapshot'; readonly agent: AgentPhase; readonly chats: readonly ChatRead[] }
+  | { readonly type: 'chats_known'; readonly chatIds: readonly string[]; readonly activeChatId: string | null }
+  | { readonly type: 'view_mounted' }
+  | { readonly type: 'mode_changed'; readonly mode: NativeMode }
+  | { readonly type: 'mode_replied'; readonly seq: number; readonly reply: ModeReply }
+  | { readonly type: 'consent_loaded'; readonly granted: boolean }
+  | { readonly type: 'start_settled'; readonly key: StartKey; readonly outcome: StartOutcome }
+  | { readonly type: 'cancel_settled'; readonly key: StartKey; readonly outcome: CancelStartOutcome }
+
+export type AgentUiEvent = (UiAction | SystemEvent) & { readonly at: number }
+
+export type AgentUiEffect =
+  | { readonly type: 'answer'; readonly key: AskKey; readonly answer: ControlAnswer }
+  | { readonly type: 'take_over'; readonly seq: number }
+  | { readonly type: 'resume'; readonly seq: number }
+  | { readonly type: 'read_mode'; readonly seq: number }
+  | { readonly type: 'start'; readonly key: StartKey; readonly request: StartRequest }
+  | { readonly type: 'cancel_start'; readonly key: StartKey; readonly chatId: string; readonly toolUseId: string }
+  | { readonly type: 'save_consent' }
+  | { readonly type: 'open_run'; readonly chatId: string }
+
+export interface Reduced {
+  readonly state: AgentUiState
+  readonly effects: readonly AgentUiEffect[]
+}
+
+export const MAX_USER_MS = 86_400_000
+export const FEED_LIMIT = 50
+
+export function initialState(noticeReady: boolean): AgentUiState {
+  throw new Error('not implemented')
+}
+
+export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {
+  throw new Error('not implemented')
+}
+
+export function choicesOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
+  throw new Error('not implemented')
+}
+
+export function answerOf<A extends OpenAsk>(ask: A, outcome: FamilyOutcomes[A['family']], at: number): ControlAnswer {
+  throw new Error('not implemented')
+}
+
+export type ComposerLock = 'start_open' | 'shopping'
+
+export const STATUS_RULES = {
+  created: { lock: 'start_open', watch: false },
+  running: { lock: 'shopping', watch: true },
+  needs_user: { lock: 'shopping', watch: true },
+  at_payment: { lock: 'shopping', watch: true },
+  user_paying: { lock: 'shopping', watch: true },
+  awaiting_confirmation: { lock: null, watch: false },
+  ordered: { lock: null, watch: false },
+  abandoned: { lock: null, watch: false },
+  aborted: { lock: null, watch: false },
+  expired: { lock: null, watch: false },
+  failed: { lock: null, watch: false },
+} as const satisfies { readonly [S in TaskStatus]: { readonly lock: ComposerLock | null; readonly watch: boolean } }
+
+export type Presentation =
+  | { readonly kind: 'hidden' }
+  | { readonly kind: 'watch'; readonly chatId: string }
+  | { readonly kind: 'take_over'; readonly chatId: string; readonly ask: AskKey | null }
+  | { readonly kind: 'paying'; readonly chatId: string; readonly ask: AskKey }
+
+export function presentationOf(state: AgentUiState): Presentation {
+  throw new Error('not implemented')
+}
+
+export interface LayerInput {
+  readonly presentation: Presentation
+  readonly resuming: boolean
+}
+
+export function layerOf(state: AgentUiState): LayerInput {
+  throw new Error('not implemented')
+}
+
+export type Surface =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'consent' }
+  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly task: TaskState | null; readonly choices: readonly Choice[]; readonly elsewhere: boolean }
+
+export function surfaceOf(state: AgentUiState): Surface {
+  throw new Error('not implemented')
+}
+
+export type Banner =
+  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[] }
+  | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null }
+
+export function bannerOf(state: AgentUiState): Banner | null {
+  throw new Error('not implemented')
+}
+
+export type StartCardView =
+  | { readonly kind: 'unavailable'; readonly reason: 'no_agent' | 'halted' }
+  | { readonly kind: 'waiting' }
+  | {
+      readonly kind: 'open'
+      readonly task: TaskState
+      readonly request: StartRequest | null
+      readonly busy: 'starting' | 'cancelling' | 'consent' | null
+      readonly failure: StartFailure | null
+      readonly canStart: boolean
+      readonly canCancel: boolean
+    }
+  | { readonly kind: 'closed'; readonly outcome: 'started' | 'cancelled' | 'gone'; readonly canWatch: boolean }
+
+export const UNAVAILABLE_CARD: StartCardView = { kind: 'unavailable', reason: 'no_agent' }
+
+export function startCardOf(state: AgentUiState, chatId: string, toolUseId: string, decoded: DecodedStart | null): StartCardView {
+  throw new Error('not implemented')
+}
+
+export function startRequestOf(chatId: string, task: TaskState | null): StartRequest | null {
+  throw new Error('not implemented')
+}
+
+export interface RunView {
+  readonly agent: AgentPhase
+  readonly task: TaskState | null
+  readonly feed: readonly FeedLine[]
+  readonly nowLine: string | null
+  readonly canTakeOver: boolean
+}
+
+export function runViewOf(state: AgentUiState, chatId: string): RunView {
+  throw new Error('not implemented')
+}
+
+export function composerLockOf(state: AgentUiState, chatId: string): ComposerLock | null {
+  throw new Error('not implemented')
+}
+
+export function chatsToRead(state: AgentUiState): readonly string[] {
+  throw new Error('not implemented')
+}
+
+export type PaymentFlag = 'total_over_limit' | 'unit_over_cap' | 'quantity_differs' | 'total_differs_from_lines'
+
+export function paymentFlagsOf(input: StopAtPaymentInput, task: TaskState | null): readonly PaymentFlag[] {
+  throw new Error('not implemented')
+}
+
+export const WATCH_FRACTION = 0.55
+
+export type HiddenPlacement = 'transparent' | 'offscreen'
+
+export const HIDDEN_PLACEMENT: HiddenPlacement = 'transparent'
+
+export interface Rect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface LayerFrame {
+  readonly opacity: 0 | 1
+  readonly touches: boolean
+  readonly accessible: boolean
+  readonly clip: Rect
+  readonly view: Rect
+  readonly banner: boolean
+}
+
+export function frameOf(
+  layer: LayerInput,
+  screen: { readonly width: number; readonly height: number },
+  insets: { readonly top: number; readonly bottom: number },
+  bannerHeight: number,
+  hidden: HiddenPlacement = HIDDEN_PLACEMENT,
+): LayerFrame {
+  throw new Error('not implemented')
+}
+
+export function watchHeight(screen: { readonly height: number }, insets: { readonly top: number }): number {
+  throw new Error('not implemented')
+}
+```
+
+Notes on the types:
+
+- `OpenAsk` makes illegal phases unrepresentable. A listing or approve ask is only `asking`. Only `resolve` and `commit` reach `taken_over`. Only `payment` reaches `paying`. "A mode call in flight" is not a phase. It lives in the one `modeCall`.
+- `FamilyOutcomes['commit']` has no `approved` (N22-D5). `FamilyOutcomes['payment']` has no `confirmation_seen` and no `cancelled` (N22-D8). `FamilyOutcomes['listing']` has no `auto_accepted`. Only row A1 builds `auto_accepted`, and only for verdict `exact`.
+- `AnswerRule<'resolved'>` forces `before: 'resume_required'` (N22-D18). A table row with `outcome: 'resolved', before: 'none'` does not compile.
+- `ANSWER_TABLE` uses `satisfies AnswerTable`. A new choice in `FamilyChoices` fails the build until the table has a rule for it.
+- `AskKey` and `StartKey` are template literal types. A plain string does not fit, and the two keys do not mix.
+- `AgentUiEvent` carries `at`. The store stamps it. The model never reads a clock.
+- `DecodedStart` derives from the contract result type, so the history decode and the model use one union.
+- `initialState(noticeReady)` is the only writer of `consent.noticeReady`. The store computes the value once at creation.
+
+### Type sketch: `agent-ui-copy.ts`
+
+```ts
+import type { ActionStatus, ApprovalKind, HandoffKind, TaskStatus } from '../../agent/agent-contracts'
+import type { AskFamily, AskNotice, Choice, ComposerLock, ListingVerdict, PaymentFlag, StartFailure } from './agent-ui-model'
+
+export interface CardCopy {
+  readonly title: string
+  readonly body: string
+}
+
+export declare const HANDOFF_COPY: { readonly [K in HandoffKind]: CardCopy }
+export declare const APPROVAL_COPY: { readonly [K in ApprovalKind]: CardCopy }
+export declare const VERDICT_COPY: { readonly [V in Exclude<ListingVerdict, 'exact'>]: CardCopy }
+export declare const CHOICE_LABEL: { readonly [C in Choice]: string }
+export declare const BANNER_COPY: { readonly resolve: string; readonly commit: string; readonly payment: string; readonly free: string }
+export declare const RECOVERED_COPY: { readonly [F in AskFamily]: string }
+export declare const ACTION_STATUS_COPY: { readonly [S in ActionStatus]: string }
+export declare const STATUS_COPY: { readonly [S in TaskStatus]: string }
+export declare const PAYMENT_FLAG_COPY: { readonly [F in PaymentFlag]: string }
+export declare const NOTICE_COPY: { readonly [N in AskNotice]: string }
+export declare const COMPOSER_LOCK_COPY: { readonly [L in ComposerLock]: string }
+export declare const START_CARD_COPY: Readonly<Record<StartCardKey, string>>
+export declare const RUN_COPY: Readonly<Record<RunKey, string>>
+export declare const SHEET_COPY: Readonly<Record<SheetKey, string>>
+export declare const CONSENT_COPY: Readonly<Record<ConsentKey, string>>
+
+export const UPI_FALLBACK = 'If no UPI app opens, choose the QR code or UPI ID option on the page.'
+export const TAP_PAY = 'Tap Pay on the page. Kyaloon never pays for you.'
+
+export function startFailureCopy(failure: StartFailure): string {
+  throw new Error('not implemented')
+}
+
+export function fill(template: string, values: Readonly<Record<string, string>>): string {
+  throw new Error('not implemented')
+}
+```
+
+In this sketch, `declare const` marks a table. The section "Copy" gives every row. `StartCardKey`, `RunKey`, `SheetKey` and `ConsentKey` are the string unions of the keys in those sections. `fill` replaces `{name}` with the value. A missing value is a programming error: the copy test fills every template with its real fields and checks that no `{` stays.
+
+### Type sketch: `agent-ui-store.ts`
+
+```ts
+import { parseContract } from '../../agent/agent-contracts'
+import { modeReplyOf, type AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
+import type { AgentControls, AnswerFor, ControlAnswer, ControlRequest, ControlTool } from '../../agent/client'
+import { OWNER_VALUES, noticeReady, type ConsentStore } from './consent-notice'
+import { askKey, chatsToRead, initialState, reduceAgentUi, type AgentUiEffect, type AgentUiState, type AskKey, type SystemEvent, type UiAction } from './agent-ui-model'
+
+export interface AgentUiDeps {
+  readonly agent: AgentControls & { readonly userId: string }
+  readonly native: AgentBrowserModeNative
+  readonly consent: ConsentStore
+  readonly debug: boolean
+  readonly now: () => number
+  readonly openRun: (chatId: string) => void
+  readonly log: (event: string, fields: Record<string, unknown>) => void
+}
+
+export interface AgentUiStore {
+  getState(): AgentUiState
+  subscribe(listener: () => void): () => void
+  dispatch(action: UiAction): void
+  setChats(chatIds: readonly string[], activeChatId: string | null): void
+  viewMounted(): void
+  dispose(): void
+}
+
+export class AskAborted extends Error {}
+
+export function isAnswerFor<T extends ControlTool>(tool: T, answer: ControlAnswer): answer is AnswerFor<T> {
+  throw new Error('not implemented')
+}
+
+export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
+  throw new Error('not implemented')
+}
+
+export function agentUiFor(deps: AgentUiDeps): AgentUiStore {
+  throw new Error('not implemented')
+}
+```
+
+The shell:
+
+```
+createAgentUiStore(deps):
+  state = initialState(noticeReady(OWNER_VALUES, deps.debug))
+  waiters: Map<AskKey, Waiter[]>, Waiter = { settle(answer: ControlAnswer): void, abort(): void }
+  disposed = false
+  apply(event):
+    if disposed: return
+    before = chatsToRead(state)
+    { state, effects } = reduceAgentUi(state, { ...event, at: deps.now() })
+    notify listeners
+    void runBatch(effects)
+    if chatsToRead(state) has a chat that before did not have: readSnapshot()
+  runBatch(effects): for each effect in order: await perform(effect); on a throw, log agent_ui.effect_failed and go on
+  perform(effect):
+    answer       -> list = waiters.get(key) ?? []; waiters.delete(key); each waiter.settle(effect.answer)
+    take_over    -> apply mode_replied { seq, reply: await modeReplyOf(deps.native.takeOver()) }
+    resume       -> apply mode_replied { seq, reply: await modeReplyOf(deps.native.resume()) }
+    read_mode    -> apply mode_replied { seq, reply: await modeReplyOf(deps.native.getMode()) }
+    start        -> apply start_settled { key, outcome: await deps.agent.start(request) }
+    cancel_start -> apply cancel_settled { key, outcome: await deps.agent.cancelStart(chatId, toolUseId) }
+    save_consent -> await deps.consent.save(deps.agent.userId, deps.now()); on failure log, do not throw
+    open_run     -> deps.openRun(chatId)
+  function answer<R extends ControlRequest>(request: R, signal: AbortSignal): Promise<AnswerFor<R['tool']>>
+    key = askKey(request.chatId, request.toolUseId)
+    tool: R['tool'] = request.tool
+    return new Promise((resolve, reject) =>
+      if signal.aborted: reject(new AskAborted()); return
+      waiter = { settle: (a) => { if isAnswerFor(tool, a): resolve(a) }, abort: () => reject(new AskAborted()) }
+      waiters.set(key, [...(waiters.get(key) ?? []), waiter])
+      signal.addEventListener('abort', () =>
+        rest = (waiters.get(key) ?? []) without waiter
+        rest is empty ? waiters.delete(key) : waiters.set(key, rest)
+        waiter.abort()
+        if rest is empty: apply ask_aborted { key }
+      , { once: true })
+      apply ask_opened { request })
+  readSnapshot(): apply snapshot { agent: deps.agent.phase(), chats: chatsToRead(state).map(id => ({ chatId: id, task: deps.agent.task(id), step: deps.agent.lastStep(id) })) }
+  on create:
+    detachUi = deps.agent.attachUi({ answer })
+    unsubscribe = deps.agent.subscribe(readSnapshot)
+    modeListener = deps.native.addListener('onModeChange', e => parse e.mode with NativeMode, then apply mode_changed)
+    deps.consent.load(deps.agent.userId) -> apply consent_loaded { granted }, on failure consent_loaded { granted: false }
+    readSnapshot()
+  dispatch(action) = apply(action)
+  setChats(ids, active) = apply chats_known { chatIds: ids, activeChatId: active }, then readSnapshot()
+  viewMounted() = apply view_mounted
+  dispose(): disposed = true, detachUi(), unsubscribe(), modeListener.remove()
+```
+
+Key points of the shell:
+
+- The port is a named generic function (context 6, constraint 4). The waiter narrows each answer with `isAnswerFor`, so the code needs no cast (N22-D48).
+- The store rejects a waiter only on an abort (N22-D16). The client then returns `ABORTED` (`agentClient.ts:495`). `dispose()` rejects nothing, because a rejection without an abort sends `cancelled`.
+- There is no boot read of the mode (N22-D17). `viewMounted()` starts the first read.
+- `modeReplyOf` never rejects. It resolves once, with `failed` after the backstop. So each mode call gets exactly one `mode_replied`.
+- `agentUiFor` keeps one store per `deps.agent` object in a `WeakMap` (N22-D36).
+- `chatsToRead` is `knownChats`, plus the chats of open asks, plus the route chat. The store reads again when that set grows, so an ask for a chat that `ChatProvider` has not loaded still gets its task facts.
+
+### Type sketch: `consent-notice.ts`
+
+```ts
+import { canonicalJson, parseContract } from '../../agent/agent-contracts'
+import { userDataStoreKey, type KeyStore } from '../../agent/browser/dataStore'
+
+export type NoticeBlock =
+  | { readonly kind: 'title'; readonly text: string }
+  | { readonly kind: 'paragraph'; readonly text: string }
+  | { readonly kind: 'list'; readonly heading: string; readonly items: readonly string[] }
+  | { readonly kind: 'note'; readonly text: string }
+
+export interface OwnerValues {
+  readonly providerRetention: string | null
+  readonly privacyPolicyUrl: string | null
+}
+
+export const OWNER_VALUES: OwnerValues = { providerRetention: null, privacyPolicyUrl: null }
+export const OWNER_VALUE_MARKER = '[owner value missing]'
+export const MODEL_PROVIDER = 'Cloudflare Workers AI'
+export const CONTACT_EMAIL = 'support@kyaloon.com'
+
+export function noticeBlocks(values: OwnerValues): readonly NoticeBlock[] {
+  const retention = values.providerRetention ?? OWNER_VALUE_MARKER
+  return [
+    { kind: 'title', text: 'Let Kyaloon shop for you' },
+    {
+      kind: 'paragraph',
+      text: "Kyaloon can open a store's website in this app, add the product you chose to your cart, and fill in checkout for you. You check the order and tap Pay yourself. Kyaloon never pays for you.",
+    },
+    {
+      kind: 'list',
+      heading: 'What the agent uses, and why',
+      items: [
+        "Your saved details: your name, phone number, email, and delivery addresses with their map pins. The agent types them into the store's checkout form.",
+        'The store pages that the agent works on. They can show your name, address, and phone number. Our AI reads them to find your product and to fill in checkout.',
+        'Sometimes a picture of the page, with private fields hidden.',
+        'The product, pack, price, and what is in your cart.',
+        'Your map pin, to check which quick-delivery stores deliver to you.',
+        'A record of each step, with the store pages. We use it to fix problems and to test and improve the agent.',
+        'Your order details after you pay: the store, order number, items, total, and the text of the confirmation page. We use them to show your orders, to help you if something goes wrong, and to check store commissions.',
+      ],
+    },
+    {
+      kind: 'list',
+      heading: 'What Kyaloon never gets',
+      items: ['Your store passwords and OTPs.', 'Your card number, expiry date, CVV, UPI PIN, and UPI ID.', 'Your PAN and Aadhaar numbers.'],
+    },
+    {
+      kind: 'paragraph',
+      text: 'You type these yourself when the store asks for them. Our AI never sees them. Your store logins stay on your phone, and Kyaloon never saves a payment method.',
+    },
+    {
+      kind: 'list',
+      heading: 'Who gets this data',
+      items: [
+        'Cloudflare runs our servers and the agent.',
+        `${MODEL_PROVIDER} runs the AI model. It reads the store pages and your saved details.`,
+        'TypeSafe checks each step against what you asked for. It sees the step, the product, and short button labels. It also sees a detail that a step types, such as your address. It does not see the whole page.',
+        'Supabase and Railway store and move our data.',
+        'The store gets your checkout details and uses them under its own privacy policy.',
+        'When we check stock, Blinkit and Zepto get your map pin, without your name, through a proxy company.',
+      ],
+    },
+    { kind: 'paragraph', text: 'These companies can process data outside India, for example in Singapore or the US.' },
+    {
+      kind: 'list',
+      heading: 'How long we keep it',
+      items: [
+        'Your saved details: until you delete them.',
+        'Step records: 90 days during the beta, then 1 year.',
+        'A short log of each step, with no page text: 1 year, because the law asks for it.',
+        'Order records: until you delete them or turn off the agent.',
+        `${MODEL_PROVIDER} keeps page text for ${retention}.`,
+      ],
+    },
+    {
+      kind: 'list',
+      heading: 'Your choices',
+      items: [
+        'Change or delete your saved details at any time in Settings → Your details.',
+        'Turn off the agent at any time in Settings → Privacy. It stops at once. We delete your agent data within 30 days, except what the law makes us keep.',
+        `Ask for a copy of your data, or ask us to correct or delete it: ${CONTACT_EMAIL}.`,
+        'If we do not solve a problem, you can complain to the Data Protection Board of India.',
+      ],
+    },
+    { kind: 'note', text: 'You must be 18 or older to use the agent.' },
+  ]
+}
+
+export interface BuyingAgentNotice {
+  readonly purpose: 'buying_agent'
+  readonly version: '1.0'
+  readonly locale: 'en'
+  readonly sha256: string
+  readonly blocks: readonly NoticeBlock[]
+  readonly links: { readonly privacy_policy_url: string | null; readonly contact_email: string }
+}
+
+export const NOTICE_SHA256 = '<64 hex characters, computed in task K4 and checked by consent-notice.test.ts>'
+
+export const BUYING_AGENT_NOTICE: BuyingAgentNotice = {
+  purpose: 'buying_agent',
+  version: '1.0',
+  locale: 'en',
+  sha256: NOTICE_SHA256,
+  blocks: noticeBlocks(OWNER_VALUES),
+  links: { privacy_policy_url: OWNER_VALUES.privacyPolicyUrl, contact_email: CONTACT_EMAIL },
+}
+
+export function canonicalNoticeJson(blocks: readonly NoticeBlock[]): string {
+  throw new Error('not implemented')
+}
+
+export function noticeReady(values: OwnerValues, debug: boolean): boolean {
+  throw new Error('not implemented')
+}
+
+export interface ConsentStore {
+  load(userId: string): Promise<boolean>
+  save(userId: string, at: number): Promise<void>
+}
+
+export function consentKey(userId: string): string | null {
+  throw new Error('not implemented')
+}
+
+export function isCurrentGrant(stored: string | null): boolean {
+  throw new Error('not implemented')
+}
+
+export function consentStoreOf(secure: KeyStore): ConsentStore {
+  throw new Error('not implemented')
+}
+```
+
+Rules:
+
+- The blocks above are the node 08 section 4.1 text word for word, with three substitutions. `MODEL_PROVIDER` becomes "Cloudflare Workers AI". `PROVIDER_RETENTION` becomes the owner value, or `OWNER_VALUE_MARKER` while the value is null. The contact email is the one in the source. The notice links "Read our privacy policy" to `privacyPolicyUrl`. The Hindi link stays out until a Hindi text exists.
+- `canonicalNoticeJson` parses the blocks as `JsonValue` and returns `canonicalJson` of the result, the pattern of `fake-native.ts:70-74`. `NOTICE_SHA256` is the committed hex SHA-256 of that text. The test computes it with `node:crypto`. The app does no hashing at run time.
+- `noticeReady(values, debug)` is true when `debug` is true, or when the owner gives both values. A Release build with a null value cannot open the notice and cannot start (N22-D21). A Debug build shows the marker text in the notice.
+- When the owner sets a value, the blocks change, so `NOTICE_SHA256` must change. The hash test fails until it does. A grant from a build with the marker does not count after the change (08-R9).
+- The grant record is `{ purpose: 'buying_agent', version: '1.0', sha256, granted_at }` as JSON under `agent_consent.buying_agent.<userId>`. `consentKey` returns null when `userDataStoreKey(userId)` is null. A null key loads as absent and saves nothing. The in-memory grant still holds for the session.
+- `isCurrentGrant` parses the stored JSON at the boundary. A grant counts only when the purpose, the version and the hash match `BUYING_AGENT_NOTICE`.
+
+### Type sketch: the mode boundary in `agentBrowser.ts` and the module
+
+```ts
+export interface AgentBrowserModeNative {
+  takeOver(): Promise<string>
+  resume(): Promise<string>
+  getMode(): Promise<string>
+  addListener(event: 'onModeChange', listener: (event: { mode: string }) => void): { remove(): void }
+}
+
+export type ModeReply = { readonly kind: 'mode'; readonly mode: NativeMode } | { readonly kind: 'no_view' } | { readonly kind: 'failed' }
+
+export function readModeReply(text: string): ModeReply {
+  throw new Error('not implemented')
+}
+
+export function modeReplyOf(reply: Promise<string>, backstopMs: number = QUICK_CALL_BACKSTOP_MS): Promise<ModeReply> {
+  throw new Error('not implemented')
+}
+```
+
+- `readModeReply` calls `unwrap('NativeMode', text)`. An `AgentBrowserError` with code `no_view` gives `no_view`. Every other error gives `failed`. This is the boundary parse of the native reply.
+- `modeReplyOf` races the reply against the backstop with `withBackstop` (`agentBrowser.ts:91-105`). A rejection or a timeout gives `failed`. It never rejects.
+
+`modules/agent-browser/index.ts`:
+
+```ts
+export interface AgentBrowserNativeModule extends AgentBrowserNative, AgentBrowserModeNative {
+  timeSignals(json: string): Promise<string>
+  addListener(event: 'onModeChange', listener: (event: { mode: string }) => void): { remove(): void }
+  addListener(event: 'onProcessTerminated', listener: (event: { reloaded: boolean }) => void): { remove(): void }
+}
+```
+
+`resume()` and `getMode()` now come from the two parents. Both parents declare `getMode()` with the same signature.
+
+### Type sketch: the Swift additions
+
+`AgentBrowserController.swift`, next to `resume()` (`AgentBrowserController.swift:73-75`):
+
+```swift
+public func takeOver() {
+  mode.set(.user)
+}
+```
+
+`AgentBrowserModule.swift`, next to `resume` (`AgentBrowserModule.swift:36-40`):
+
+```swift
+AsyncFunction("takeOver") { () -> String in
+  DispatchQueue.main.sync { AgentBrowserController.current?.takeOver() }
+  return Self.withBridge { $0.getMode() }
+}
+.runOnQueue(Self.work)
+```
+
+With no current view, the function returns the `no_view` envelope and changes no mode. `ModeState.set` notifies only on a change (`Ports.swift:22-29`), and the observer sends `onModeChange` on main (`AgentBrowserController.swift:57-59`). A new XCTest in `AgentBrowserWebKitTests.swift` checks `takeOver()` next to the touch test (`AgentBrowserWebKitTests.swift:54-71`).
+
+### Type sketch: the fake native additions (`src/agent/client/testing/fake-native.ts`)
+
+```ts
+export type ModeFailure = 'no_view' | 'unresponsive'
+
+export interface FakeNative {
+  forProcess(process: number): AgentBrowserNative
+  kill(process: number): void
+  release(id?: string): void
+  touch(afterAction: number): void
+  failNext(code: FakeFailure): void
+  answerWith(golden: string): void
+  steps(toolUseId: string): number
+  loads(requestId: string): number
+  held(): number
+  modeFor(process: number): AgentBrowserModeNative
+  touchPage(process: number): void
+  failModeNext(code: ModeFailure): void
+  mode(process: number): NativeMode
+}
+```
+
+Rules:
+
+- Each process has its own mode, `agent` by default. A new process ID starts in `agent`, as Swift does after a kill (context 3.8, item 6).
+- `forProcess(p).getMode()` returns the mode of process `p`.
+- A step that the fake answers while the mode is `user` refuses every action with `refused_user_control/user_control` and the withheld page (`StepRunner.swift:154-156`, `:432`).
+- `observe` in user mode answers the withheld page of `StepReply.takeover.json`.
+- `loadUrl` in user mode answers the `LoadUrlReply` `{ ok: false, error: 'user_control', page }` with the withheld page, as Swift does (`StepRunner.swift:119-121`). The client takes `.page` of any reply (`agentClient.ts:607`), so without N22-D19 the Start result carries a withheld page.
+- `modeFor(p).takeOver()` and `resume()` log a native entry with op `takeOver` or `resume`, and set the mode. They send `onModeChange` to the listeners of `p` only on a change. Then they return the mode envelope.
+- `touchPage(p)` sets `user` only from `agent`, like the recognizer (`AgentBrowserController.swift:53-56`), and sends the event.
+- `failModeNext('no_view')` makes the next mode call return the `no_view` envelope with no mode change. `failModeNext('unresponsive')` makes it never settle.
+- `touch(afterAction)` keeps its one-shot meaning for the node 21 tests.
+- `log.ts`: `NativeOp` gains `'takeOver' | 'resume'`.
+
+`src/agent/client/testing/control-seeds.ts`:
+
+```ts
+export declare const HANDOFF_SEEDS: { readonly [K in HandoffKind]: RequestHandoffInput }
+export declare const APPROVAL_SEEDS: { readonly [A in ApprovalKind]: RequestHandoffInput }
+export declare const LISTING_SEEDS: { readonly [V in ConfirmListingInput['verdict']]: ConfirmListingInput }
+export declare const PAYMENT_SEEDS: { readonly plain: StopAtPaymentInput; readonly flagged: StopAtPaymentInput }
+```
+
+Each seed passes its contract schema and the `checkHandoffInput` refinement (C:3121-3131). The seeds for `cart_cta`, `stuck` and `commit_method_selected` carry `target_ref`. The `outside_host` seed carries `host`. Kind `approval` carries `approval`, and `HANDOFF_SEEDS.approval` uses `unit_price_over_cap`. `PAYMENT_SEEDS.plain` is one line of 2499 with total 2499. `PAYMENT_SEEDS.flagged` has quantity 2 at 1700 (line total 3400), fees 40 and total 3500. Against the rig settings (3000) it shows `total_over_limit`, `quantity_differs` and `total_differs_from_lines`. Every total stays under the lab and rig cap of 5000 (`src/agent/browser/lab.ts:56`).
+
+### Type sketch: the lab Worker commands (`src/agent/client/testing/lab-worker.ts`)
+
+```ts
+export const LAB_COMMANDS = ['task', 'step', 'step-drop-ack', 'status', 'listing', 'handoff', 'approval', 'pay'] as const
+
+export interface LabLine {
+  readonly name: LabCommand
+  readonly args: readonly string[]
+}
+
+export function parseLabLine(line: string): LabLine | null {
+  throw new Error('not implemented')
+}
+```
+
+| Command | Issues | Input |
+|---|---|---|
+| `listing <verdict>` | `confirm_listing` | `LISTING_SEEDS[verdict]` |
+| `handoff <kind>` | `request_handoff` | `HANDOFF_SEEDS[kind]` |
+| `approval <approval>` | `request_handoff` kind `approval` | `APPROVAL_SEEDS[approval]` |
+| `pay` | `stop_at_payment` | `PAYMENT_SEEDS.plain` |
+| `pay flagged` | `stop_at_payment` | `PAYMENT_SEEDS.flagged` |
+
+Today the lab matches the whole trimmed line against `LAB_COMMANDS` (`lab-worker.ts:147-152`). `parseLabLine` splits the line into words and checks the argument against the seed table keys. A bad argument writes one error line with the allowed values. The fake Worker issues only while the task is `running`, or `at_payment` for `stop_at_payment` (`fake-worker.ts:936-937`). So `pay` is the last command of a run.
+
+### The transition table
+
+`reduceAgentUi(state, event)` runs the first row that matches, then runs one normalization step. A row with no effect column sends no effect.
+
+Shorthand:
+
+- "Answer X" means: remove the ask, set `freeTakeOver = false`, and emit `answer` with `answerOf(ask, X, at)`.
+- "Open C for O" means: `modeSeq + 1`, `modeCall = { seq: modeSeq + 1, call: C, owner: O }`, and emit the effect C with that `seq`.
+- "rule" means `ANSWER_TABLE[ask.family][choice]`.
+
+`answerOf(ask, outcome, at)`:
+
+- Listing: `{ tool: 'confirm_listing', decision: outcome }`.
+- Handoff (`resolve`, `commit`, `approve`): `{ tool: 'request_handoff', outcome, user_ms: clamp(round(at - askedAt), 0, MAX_USER_MS) }`, plus `host_approved: input.host` only for kind `outside_host` with outcome `approved`.
+- Payment: `{ tool: 'stop_at_payment', outcome }`.
+
+**Ask rows.**
+
+| # | State | Event | Guard | Next | Effects |
+|---|---|---|---|---|---|
+| A1 | no ask with the key | `ask_opened` | `confirm_listing`, verdict `exact` | no change | `answer` with decision `auto_accepted` |
+| A2 | no ask with the key | `ask_opened` | mode `user`, `freeTakeOver`, family `resolve` or `commit` | append the ask in phase `taken_over`, `freeTakeOver = false` | |
+| A3 | no ask with the key | `ask_opened` | mode `user`, `freeTakeOver`, family `payment` | append the ask in phase `paying`, `freeTakeOver = false` | |
+| A4 | no ask with the key | `ask_opened` | otherwise | append the ask in phase `asking`, `askedAt = at`, `recovered` from the request | |
+| A5 | ask with the key | `ask_opened` | | no change | |
+| A6 | ask with the key | `ask_aborted` | | remove the ask | |
+| A7 | ask `a` | `choose c` | `c` not in `choicesOf(state, a)` | no change | |
+| A8 | ask `a` | `choose c` | rule is mode C | open C for `ask(a.key, c)` | C |
+| A9 | ask `a` | `choose c` | rule is an answer with `before: 'resume_required'` | open `resume` for `ask(a.key, c)` | `resume` |
+| A10 | ask `a` | `choose c` | rule is an answer with `before: 'none'` | answer `rule.outcome` | `answer` |
+
+**Mode reply rows.** `mode_replied { seq, reply }`.
+
+| # | Guard | Next | Effects |
+|---|---|---|---|
+| M1 | `modeCall` is null or `modeCall.seq !== seq` | no change | |
+| M2 | always, before the rows below | `modeCall = null`, and `mode = reply.mode` for a `mode` reply | |
+| M3 | owner `mount`, reply not `mode` | `mode = 'unknown'` | |
+| M4 | owner `ask(k, c)`, no ask with key `k` | only M2 | |
+| M5 | owner `ask(k, take_over or pay)`, reply mode `user` | `resolve` or `commit` to `taken_over`, `payment` to `paying`, `notice = null` | |
+| M6 | owner `ask(k, take_over or pay)`, other reply | `notice = 'browser_not_ready'` | |
+| M7 | owner `ask(k, c)`, rule of `c` is an answer, reply mode `agent` | answer `rule.outcome` | `answer` |
+| M8 | owner `ask(k, c)`, rule of `c` is an answer, other reply | phase stays `taken_over`, `notice = 'browser_not_ready'` | |
+| M9 | owner `ask(k, give_back)`, reply mode `agent` | `payment` back to `asking`, `notice = null` | |
+| M10 | owner `ask(k, give_back)`, other reply | phase stays `paying`, `notice = 'browser_not_ready'` | |
+| M11 | owner `free`, call `take_over`, reply mode `user` | `freeTakeOver = true`, `freeNotice = null` | |
+| M12 | owner `free`, call `take_over`, other reply | `freeNotice = 'browser_not_ready'` | |
+| M13 | owner `free`, call `resume`, reply mode `agent` | `freeTakeOver = false`, `freeNotice = null` | |
+| M14 | owner `free`, call `resume`, other reply | `freeNotice = 'browser_not_ready'` | |
+| M15 | owner `handback`, reply not `mode` | `mode = 'unknown'` | |
+| M16 | owner `start` | only M2 | |
+
+**Mode event and free rows.**
+
+| # | State | Event | Guard | Next | Effects |
+|---|---|---|---|---|---|
+| E1 | any | `mode_changed m` | `m === mode` | no change | |
+| E2 | `modeCall !== null` | `mode_changed m` | | `mode = m` only | |
+| E3 | `modeCall === null` | `mode_changed user` | an ask in `asking` with family `resolve` or `commit` | `mode = user`, the first such ask to `taken_over` | |
+| E4 | `modeCall === null` | `mode_changed user` | else an ask in `asking` with family `payment` | `mode = user`, that ask to `paying` | |
+| E5 | `modeCall === null` | `mode_changed user` | no such ask | `mode = user`, `freeTakeOver = true` | |
+| E6 | `modeCall === null` | `mode_changed agent` | | `mode = agent`, every `taken_over` or `paying` ask back to `asking`, `freeTakeOver = false` | |
+| F1 | `modeCall === null`, `mode !== 'user'`, `!freeTakeOver` | `free_take_over` | presentation `watch`, surface `none` | open `take_over` for `free` | `take_over` |
+| F2 | `modeCall === null`, `freeTakeOver` | `free_resume` | | open `resume` for `free` | `resume` |
+| V1 | `modeCall === null` | `view_mounted` | | open `read` for `mount` | `read_mode` |
+| V2 | `modeCall !== null` | `view_mounted` | | no change | |
+
+In F1, mode `unknown` passes the guard (N22-D17).
+
+**Start and consent rows.** `key = startKey(chatId, toolUseId)`, `request = startRequestOf(chatId, task of chatId)`, `phase = starts.get(key)`. "Idle" means no phase or phase `idle`. "Start effects" means `[resume, start]` with open `resume` for `start` when `mode === 'user'` and `modeCall === null`, else `[start]` (N22-D19).
+
+| # | Event | Guard | Next | Effects |
+|---|---|---|---|---|
+| S1 | `start_tapped` | `agent !== 'running'` or `request === null` | no change | |
+| S2 | `start_tapped` | grant `loading`, or phase not idle | no change | |
+| S3 | `start_tapped` | `!noticeReady` | phase `idle` with failure `consent_unavailable` | |
+| S4 | `start_tapped` | grant `absent` | `consent.openFor = key` | |
+| S5 | `start_tapped` | grant `granted` | phase `starting` | start effects |
+| S6 | `consent_agreed` | `openFor === null` | no change | |
+| S7 | `consent_agreed` | request not null, phase idle | grant `granted`, `openFor = null`, phase `starting` | `save_consent`, then start effects |
+| S8 | `consent_agreed` | otherwise | grant `granted`, `openFor = null` | `save_consent` |
+| S9 | `consent_declined` | | `openFor = null` | |
+| S10 | `start_settled started` | phase `starting` | phase `done started` | `open_run` |
+| S11 | `start_settled cancelled` | phase `starting` or `cancelling` | phase `done cancelled` | |
+| S12 | `start_settled refused or unavailable` | phase `starting` | phase `idle` with that failure | |
+| S13 | `start_settled` | otherwise | no change | |
+| S14 | `cancel_tapped` | `agent === 'running'`, phase idle or `starting` | phase `cancelling`, `openFor = null` if it was this key | `cancel_start` |
+| S15 | `cancel_settled cancelled` | phase `cancelling` | phase `done cancelled` | |
+| S16 | `cancel_settled already_answered` | phase `cancelling` | phase `idle`, no failure | |
+| S17 | `cancel_settled unavailable` | phase `cancelling` | phase `idle`, failure `cancel_failed` | |
+| S18 | `consent_loaded g` | grant `loading` | grant `granted` or `absent` | |
+
+**Other rows.**
+
+| # | Event | Next |
+|---|---|---|
+| O1 | `snapshot` | Set `agent`. For each read, set `task`. If `task?.task_id !== feedTaskId`, reset the feed, set `feedTaskId`, and set `seenStepId` to the current step ID, so a step of an older task never enters the new feed. Else if `step !== null` and `step.toolUseId !== seenStepId`, append a feed line (outcome: the first status that is not `ok`, else `ok`), keep the newest `FEED_LIMIT` lines, and set `seenStepId`. If `agent !== 'running'`, set `openFor = null`. |
+| O2 | `chats_known` | Set `knownChats` and `activeChat`. |
+| O3 | `route_focused c` | `route = c`. |
+| O4 | `route_blurred c` | `route = null` if `route === c`. |
+
+**Normalization** runs after every row:
+
+```
+if agent === 'running' and mode === 'user' and modeCall === null and not holdsUser(state):
+  open resume for handback
+  effects = [resume, ...effects]
+holdsUser(state) = some ask in phase taken_over or paying
+                   or (freeTakeOver and liveChat(state) !== null)
+liveChat(state) = the route chat if STATUS_RULES[its status].watch,
+                  else the first known chat with STATUS_RULES[status].watch, else null
+```
+
+This rule returns the view to the agent when the last reason for user mode ends. The reasons end on an answer, an abort, a final task or a stop. Because the rule puts `resume` first, "I paid", "I cannot do this" and "End task" send `[resume, answer]` in that order (N22-D29). A failed hand-back sets `mode = 'unknown'` (M15), so the rule does not loop on a missing view.
+
+### Selectors
+
+`choicesOf(state, ask)`. A choice marked * shows only while `modeCall === null`.
+
+| Family and phase | Choices |
+|---|---|
+| `listing` `asking` | `accept`, `reject`, `end` |
+| `resolve` `asking` | `take_over`*, `cannot`, `end` |
+| `resolve` `taken_over` | `resume`*, `cannot`, `end` |
+| `commit` `asking` | `take_over`*, `end` |
+| `commit` `taken_over` | `resume`*, `end` |
+| `approve` `asking` | `approve`, `decline`, `end` |
+| `payment` `asking`, not recovered | `pay`*, `do_not_buy` |
+| `payment` `asking`, recovered | `paid`, `not_paid`, `pay`* |
+| `payment` `paying` | `paid`, `not_paid`, `give_back`* |
+
+The views render exactly `choicesOf`. Row A7 checks the same list again. One function is the source for both.
+
+`presentationOf(state)`:
+
+```
+owned = first ask in phase taken_over or paying, unless modeCall is a resume owned by that ask
+if owned is payment: paying { chatId, ask }
+if owned: take_over { chatId, ask }
+if mode === 'user' and freeTakeOver and modeCall is not a resume owned by free and liveChat !== null:
+  take_over { chatId: liveChat, ask: null }
+if route !== null and STATUS_RULES[task(route).status].watch: watch { chatId: route }
+hidden
+```
+
+Two facts follow. The user frame starts only after the native mode is `user`, because a reply or an event confirms it. The user frame ends when the resume starts, while the mode is still `user`. So the view changes its size only while the step engine refuses every action (`StepRunner.swift:154-156`). A model property test checks this.
+
+`layerOf(state)` is `{ presentation: presentationOf(state), resuming: modeCall?.call === 'resume' }`.
+
+`surfaceOf(state)`:
+
+```
+if consent.openFor !== null: consent
+p = presentationOf(state)
+if p is paying, or p is take_over with an ask: none     (the banner owns the controls)
+ask = first ask in phase asking
+if ask: ask { ask, task: chats.get(ask.chatId)?.task ?? null, choices: choicesOf(state, ask),
+              elsewhere: ask.chatId !== (route ?? activeChat) }
+none
+```
+
+The surface shows one thing at a time. Other asks wait in arrival order. During a free take-over, a listing or approve ask still shows its sheet.
+
+`bannerOf(state)`: `ask` with `choicesOf` for an owned take-over or paying ask, `free` for a free take-over with `canResume = modeCall === null`, else null.
+
+`startCardOf(state, chatId, toolUseId, decoded)`:
+
+```
+if agent !== 'running': unavailable halted
+key = startKey(chatId, toolUseId); phase = starts.get(key); task = chats.get(chatId)?.task ?? null
+canWatch = task !== null and STATUS_RULES[task.status].watch
+if phase is done: closed { outcome: phase.outcome, canWatch }
+if task holds the open Start for toolUseId (status created, pending.phase start, pending.tool_use_id equal):
+  open { task, request: startRequestOf(chatId, task), busy, failure: phase idle failure or null,
+         canStart: grant !== 'loading' and request !== null and phase is idle,
+         canCancel: phase is idle or starting }
+if decoded !== null: closed { outcome: decoded === 'contract_mismatch' ? 'gone' : decoded, canWatch }
+if task === null: waiting
+closed { outcome: 'gone', canWatch }
+```
+
+`busy` is `consent` when `consent.openFor` is this key, `starting` in phase `starting` or while `task.start_grant` exists, and `cancelling` in phase `cancelling`.
+
+`startRequestOf(chatId, task)` (N22-D10):
+
+```
+if task is null or task.status !== created or task.pending?.phase !== start or task.start_grant !== undefined: null
+target = first t in task.spec.targets with t.policyMode === 'agent'
+if no target: null
+settings = { ...DEFAULT_TASK_SETTINGS, max_total_inr: min in paise of DEFAULT_TASK_SETTINGS.max_total_inr and task.spec.caps.max_total_inr }
+{ chatId, toolUseId: task.pending.tool_use_id, targetId: target.targetId, settings }
+```
+
+`runViewOf(state, chatId)` gives the task, the feed, `nowLine` and `canTakeOver`.
+
+- `nowLine` is the `status_line` (or `summary_line`) of the open ask of this chat. Else it is `RUN_COPY.working` while the status is `running`. Else it is null.
+- `canTakeOver` needs presentation `watch` for this chat, `modeCall === null`, `mode !== 'user'`, `!freeTakeOver` and surface `none`.
+
+`composerLockOf(state, chatId)` is `STATUS_RULES[task.status].lock` for the chat task, else null (N22-D12, N22-D51).
+
+`paymentFlagsOf(input, task)`, in paise with `toPaise`:
+
+- `total_over_limit` when `task.settings` is not null and `total_inr > settings.max_total_inr`. The Worker screens the caps (`kyaloonAI:src/buying/runtime.ts:93-103`) but not the settings.
+- `unit_over_cap` when a line has `unit_price_inr > spec.caps.max_unit_price_inr`.
+- `quantity_differs` when the sum of line quantities is not `spec.caps.quantity`.
+- `total_differs_from_lines` when the sum of line totals plus fees minus discount differs from `total_inr` by more than 100 paise.
+- With `task === null`, only `total_differs_from_lines` applies.
+
+### `frameOf` and the hidden placement
+
+`W` and `H` are the window size. `top` and `bottom` are the safe area insets. `banner` is the measured banner height. `touches` is false in every row while `layer.resuming` is true (N22-D23).
+
+| Presentation | `opacity` | `touches` | `accessible` | `clip` | `view` (relative to `clip`) | `banner` |
+|---|---|---|---|---|---|---|
+| `hidden`, `transparent` | 0 | false | false | `{0, top, W, H - top}` | `{0, 0, W, H - top}` | false |
+| `hidden`, `offscreen` | 1 | false | false | `{W, top, W, H - top}` | `{0, 0, W, H - top}` | false |
+| `watch` | 1 | true | true | `{0, top, W, watchHeight}` | `{0, 0, W, H - top}` | false |
+| `take_over`, `paying` | 1 | true | true | `{0, 0, W, H}` | `{0, top + banner, W, H - top - banner - bottom}` | true |
+
+`watchHeight(screen, insets)` is `round((H - top) * WATCH_FRACTION)`. `RunScreen` uses it for its spacer, so the two layouts cannot drift.
+
+`HIDDEN_PLACEMENT` is one named constant. Today it is `'transparent'`. The layer stays in the window at opacity 0, with no touches and no accessibility. The device check runs a step with the view hidden. If WebKit does not run the step under an opacity 0 ancestor, the one-line fallback is `'offscreen'`. Then the opacity is 1, and the clip moves past the right edge of the window. The view stays in the window in both values. Hidden and Watch give the view the same size, so a step never meets a relayout while the agent can act (N22-D32).
+
+### The browser layer (`AgentBrowserLayer.tsx`)
+
+```tsx
+export function AgentBrowserLayer(): ReactElement | null {
+  const { agent } = useChatContext()
+  const state = useAgentUiState()
+  const store = useAgentUiStore()
+  const dataStoreId = useUserDataStoreId(agent?.userId ?? null)
+  const screen = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const [bannerHeight, setBannerHeight] = useState(BANNER_ESTIMATE)
+  useEffect(() => {
+    if (dataStoreId !== null) store?.viewMounted()
+  }, [store, dataStoreId])
+  if (dataStoreId === null) return null
+  const frame = frameOf(state === null ? HIDDEN_LAYER : layerOf(state), screen, insets, bannerHeight)
+  return (
+    <View pointerEvents={frame.touches ? 'box-none' : 'none'} accessibilityElementsHidden={!frame.accessible} importantForAccessibility={frame.accessible ? 'auto' : 'no-hide-descendants'} style={layerStyle(frame)}>
+      <AgentBrowserView key={dataStoreId} dataStoreId={dataStoreId} style={viewStyle(frame)} />
+      {frame.banner ? <TakeoverBanner onHeight={setBannerHeight} /> : null}
+    </View>
+  )
+}
+```
+
+Rules that the layer keeps:
+
+- One `AgentBrowserView`, always the first child, with the data store key of the current host (`production.ts:54-60`). The banner is a later sibling, so its mount never moves the view.
+- No conditional render of the view while the user ID holds. No `display: 'none'`. No `zIndex` change.
+- In Watch, the wrapper takes no touches (`box-none`) and the view takes them. A touch reaches the native recognizer and sets user mode (`AgentBrowserController.swift:53-56`). The model moves to the take-over frame on the mode event (row E3 or E5).
+- `useUserDataStoreId` holds the data store effect of the current `AgentBrowserHost` (`production.ts:33-54`), with no change.
+- The file exports the plain functions `layerStyle(frame)` and `viewStyle(frame)`, so the lab can use them. The file uses no `style={{`.
+
+`TakeoverBanner` reads `bannerOf(state)` and renders a HeroUI `Surface` at the top under the safe area. Its `onHeight` prop is optional. For an owned ask it shows the card title, `BANNER_COPY` of the family, the notice, and one button per choice. For `paying` it shows `TAP_PAY`, `UPI_FALLBACK` (N22-D9) and the payment choices. For a free take-over it shows `BANNER_COPY.free` and "Resume agent" (`free_resume`). The banner is a plain view, not a sheet, so the page below it takes touches and the keyboard (context 6, constraint 30).
+
+### The ask surface (`AgentAskSurface.tsx`)
+
+`AgentUiProvider` renders it after its children. It reads `surfaceOf(state)`:
+
+- `consent`: a full-screen plain overlay with the theme background. One `ScrollView` shows the `NoticeBlock[]` in order, with body text at 16 pt or more. The privacy link shows under the blocks. Two buttons of the same size and weight sit pinned at the bottom: "Not now" sends `consent_declined`, and "I agree" sends `consent_agreed` (08-R11, 08-R16).
+- `ask`: one HeroUI `BottomSheet`, controlled by the model. `isOpen` is true while the surface is `ask`. `onOpenChange(false)` does nothing. `BottomSheet.Overlay` gets `isCloseOnPress={false}`, and `BottomSheet.Content` gets `enablePanDownToClose={false}`. A dismissal never answers and never rejects. The content is `ListingCard`, `HandoffCard` or `ReviewCard` by family. Each card renders only the `choicesOf` buttons. With `elsewhere`, the sheet shows `SHEET_COPY.elsewhere` and an "Open chat" button. The button calls `switchConversation(ask.chatId)` from `useChatContext()`, then `router.back()` when `state.route` is not null.
+
+`ReviewCard` shows the lines (title, pack, seller, quantity, unit price, line total), fees, discount, coupon, total, address label, slot and `paymentFlagsOf`. It offers "I will pay" and "Do not buy" (N22-D8), or the recovered choices (N22-D22).
+
+`ListingCard` shows "You chose" from `task.spec.identity` (verified) and "On the page" from `input.observed`, labeled as the agent report. `evidence` shows as secondary text.
+
+`HandoffCard` shows the copy, the verified facts (`host`, the unit cap or the settings limit), and the `reason` as secondary text.
+
+### The run screen (`RunScreen.tsx`)
+
+`useFocusEffect` sends `route_focused` on focus and `route_blurred` on blur. The screen renders a spacer of `watchHeight(screen, insets)` at the top, then the status line from `STATUS_COPY`, `nowLine`, and `StepFeed`. A feed line shows a tick only when its outcome is `ok`. Any other outcome shows `ACTION_STATUS_COPY`. A "Take over" button sends `free_take_over` when `canTakeOver`. A "Back to chat" button calls `router.back()`. With `agent === 'halted'`, the screen shows `RUN_COPY.halted` (context 3.10). The file exports `StepFeed` for the lab.
+
+### The provider (`AgentUiProvider.tsx`)
+
+```tsx
+export function AgentUiProvider({ store, children }: { readonly store: AgentUiStore | null; readonly children: ReactNode }): ReactElement {
+  throw new Error('not implemented')
+}
+
+export function ChatAgentUi({ children }: { readonly children: ReactNode }): ReactElement {
+  throw new Error('not implemented')
+}
+
+export function useAgentUiState(): AgentUiState | null {
+  throw new Error('not implemented')
+}
+
+export function useAgentUiDispatch(): (action: UiAction) => void {
+  throw new Error('not implemented')
+}
+
+export function useAgentUiStore(): AgentUiStore | null {
+  throw new Error('not implemented')
+}
+```
+
+`ChatAgentUi`:
+
+```
+{ agent, chats, activeChatId } = useChatContext()
+store = useMemo(agent === null ? null : agentUiFor({ agent, native: AgentBrowserModule, consent: consentStoreOf(SecureStore),
+        debug: __DEV__, now: Date.now, openRun: id => router.push({ pathname: '/task/[id]', params: { id } }),
+        log: (event, fields) => console.info(event, fields) }), [agent])
+useEffect(store?.setChats([...chats.keys()], activeChatId), [store, chats, activeChatId])
+useEffect(cleanup: if agent?.phase() === 'stopped' then store?.dispose(), [store, agent])
+<AgentUiProvider store={store}>{children}</AgentUiProvider>
+```
+
+`useAgentUiState` uses `useSyncExternalStore(store.subscribe, store.getState)`. The state object changes identity only when a reduction changes it. With `agent === null` (proxied transport, or signed out), the store is null, `StartCard` shows `unavailable`, and no port attaches.
+
+### The effect runner order rules
+
+1. The effects of one batch run in the order that the reducer emits them. The runner awaits each one.
+2. Batches run side by side. A 30 s `start` never blocks an `answer`.
+3. Normalization puts a hand-back `resume` first in its batch. So an answer that ends user mode leaves only after the mode reply.
+4. A `start` batch is `[save_consent?, resume?, start]`. The grant write ends before `start()` does the first page load (08-R3). The resume ends before `loadUrl` (N22-D19).
+5. The model allows one mode call at a time. Each mode effect gets exactly one `mode_replied`, because `modeReplyOf` resolves once and never rejects.
+6. An `answer` effect settles the waiters at once and removes them. A second `answer` for the same key finds no waiter and does nothing.
+7. A failed `save_consent` logs `agent_ui.consent_save_failed` and the batch goes on. The in-memory grant holds for the session.
+8. A thrown effect logs `agent_ui.effect_failed` and the batch goes on.
+9. After every apply, the store notifies the listeners. If `chatsToRead` grew, it reads the snapshot.
+
+## Copy
+
+Fixed copy only (D35). The model `reason` shows under "The agent says:" as secondary text. `{name}` marks a value that `fill` puts in. Amounts show as ₹ with Indian digit grouping.
+
+### `HANDOFF_COPY`
+
+| Kind | Title | Body |
+|---|---|---|
+| `login` | Log in to the store | The store asks you to log in. Tap Take over and log in on the page. The agent cannot see what you type. |
+| `otp` | Enter the code | The store sent you a one-time code. Tap Take over and type it on the page. The agent cannot see what you type. |
+| `captcha` | Solve the check | The store shows a check for people. Tap Take over and solve it. The agent never solves one. |
+| `location` | Set the delivery location | The store asks where to deliver. Tap Take over and pick your address or type your pincode. |
+| `identity_check` | The store asks who acts | The page asks if a person or an agent acts. The agent was in control. Tap Take over to answer it yourself. |
+| `cart_cta` | Tap the cart button | The cart button says that it places the order, but it opens checkout. Tap Take over and tap it yourself. |
+| `stuck` | Tap one control | A control on the page does not respond to the agent. Tap Take over and tap it yourself. |
+| `address` | Use this address? | The agent wants to choose or type a delivery address. Check the address on the page. |
+| `approval` | The agent needs your approval | Read the details and choose. |
+| `outside_host` | Open another website? | The page leads to {host}. Allow the agent to work on {host} for this task? |
+
+### `APPROVAL_COPY`
+
+| Approval | Title | Body |
+|---|---|---|
+| `unit_price_over_cap` | The price is above your limit | The unit price is above ₹{max_unit_price_inr}. |
+| `total_over_cap` | The total is above your limit | The total is above ₹{max_total_inr}. |
+| `unexpected_cart_line` | The cart has an extra item | The cart has an item that you did not ask for. |
+| `substitute` | The store offers a substitute | The store offers another item, pack or seller. |
+| `coupon_side_effect` | The coupon changes your order | The coupon adds items or starts a subscription. |
+| `commit_method_selected` | A payment method is already selected | Checkout has COD, a wallet, a saved card or UPI Reserve Pay selected. The agent does not tap Continue. Tap Take over to change the method or to tap Continue yourself. Then tap Resume. |
+
+### `VERDICT_COPY`
+
+| Verdict | Title | Body |
+|---|---|---|
+| `different_pack` | The pack is different | The listing shows another pack size. |
+| `different_product` | This can be another product | The listing does not match the product that you chose. |
+| `unsure` | The agent is not sure | The agent cannot confirm that this listing is your product. |
+
+### `CHOICE_LABEL`
+
+| Choice | Label |
+|---|---|
+| `accept` | Use this listing |
+| `reject` | Find another listing |
+| `end` | End task |
+| `take_over` | Take over |
+| `resume` | Resume |
+| `cannot` | I cannot do this |
+| `approve` | Approve |
+| `decline` | Decline |
+| `pay` | I will pay |
+| `give_back` | Give control back |
+| `do_not_buy` | Do not buy |
+| `paid` | I paid |
+| `not_paid` | I did not pay |
+
+### Banner, payment and notices
+
+| Key | Text |
+|---|---|
+| `BANNER_COPY.resolve` | You are in control. The agent cannot see the page. Tap Resume when you finish. |
+| `BANNER_COPY.commit` | You are in control. Change the payment method or tap Continue on the page. Then tap Resume. |
+| `BANNER_COPY.payment` | You are in control. Pay on the page. |
+| `BANNER_COPY.free` | You are in control. The agent waits. |
+| Free resume button | Resume agent |
+| `TAP_PAY` | Tap Pay on the page. Kyaloon never pays for you. |
+| `UPI_FALLBACK` | If no UPI app opens, choose the QR code or UPI ID option on the page. |
+| `NOTICE_COPY.browser_not_ready` | The browser is not ready. Try again. |
+| `RECOVERED_COPY.payment` | The app restarted during payment. Did you pay? |
+| `RECOVERED_COPY` (every other family) | The app restarted while this was open. Check the page, then answer again. |
+
+### `PAYMENT_FLAG_COPY` and the review card
+
+| Key | Text |
+|---|---|
+| `total_over_limit` | The total is above your limit of ₹{max_total_inr}. |
+| `unit_over_cap` | A unit price is above ₹{max_unit_price_inr}. |
+| `quantity_differs` | The quantity is not {quantity}. |
+| `total_differs_from_lines` | The total does not match the lines, fees and discount. Check the total on the page. |
+| Review caption | The agent read these values from the page. |
+| Row labels | Fees · Discount · Coupon · Total · Address · Delivery slot |
+
+### `SHEET_COPY`
+
+| Key | Text |
+|---|---|
+| `agentSays` | The agent says: |
+| `youChose` | You chose |
+| `onPage` | On the page (the agent read this) |
+| `website` | Website: {host} |
+| `unitLimit` | Unit price limit: ₹{max_unit_price_inr} |
+| `totalLimit` | Total limit: ₹{max_total_inr} |
+| `elsewhere` | Another chat needs you. |
+| `openChat` | Open chat |
+
+### `START_CARD_COPY` and `startFailureCopy`
+
+| Key | Text |
+|---|---|
+| `title` | Buy with the agent |
+| `product`, `pack`, `store`, `price`, `quantity`, `unitLimit`, `totalLimit` | Product · Pack · Store · Price · Quantity · Unit price limit · Total limit |
+| `estimate` | (estimate) |
+| `deadline` | This request closes at {time}. |
+| `start`, `cancel` | Start · Cancel |
+| `starting` | Starting |
+| `cancelling` | Cancelling |
+| `consent` | Read the notice to continue. |
+| `waiting` | The app waits for the order details. |
+| `started` | The agent works in the store. |
+| `watch` | Watch |
+| `cancelled` | You cancelled this order. |
+| `gone` | This order request is closed. |
+| `noAgent` | The buying agent is not available on this connection. |
+| `halted` | The agent stopped. Restart the app to continue. |
+
+| Failure | Text |
+|---|---|
+| `refused` (any code) | The store could not start this purchase. Try again. |
+| `unavailable` `not_ready` | The phone is not connected. Try again. |
+| `unavailable` `no_open_start` | This order request is closed. |
+| `unavailable` `stopped` | The agent stopped. Restart the app to continue. |
+| `cancel_failed` | The cancel did not go through. Try again. |
+| `consent_unavailable` | The agent is not ready yet. |
+
+### `STATUS_COPY`, `ACTION_STATUS_COPY`, `RUN_COPY` and `COMPOSER_LOCK_COPY`
+
+| Status | Text |
+|---|---|
+| `created` | The order waits for you to start it. |
+| `running` | The agent works in the store. |
+| `needs_user` | The agent needs you. |
+| `at_payment` | Ready to pay. |
+| `user_paying` | You pay on the page. |
+| `awaiting_confirmation` | Check your order in the store app. Kyaloon does not track orders yet. |
+| `ordered` | Order placed. |
+| `abandoned` | The purchase ended. |
+| `aborted` | The purchase stopped. |
+| `expired` | The purchase timed out. |
+| `failed` | The agent could not finish this purchase. |
+
+| Action status | Text |
+|---|---|
+| `ok` | Done |
+| `no_effect` | The page did not change. |
+| `refused_user_control` | Waited while you were in control. |
+| `not_run` | Not done. |
+| `commit_blocked` | Stopped before a checkout button. |
+| `scope_blocked` | Stopped at a page outside the store. |
+| `timeout` | Timed out. |
+| `outcome_unknown` | Not sure if this happened. |
+| `aborted` | Stopped. |
+
+| Key | Text |
+|---|---|
+| `RUN_COPY.working` | Working in the store |
+| `RUN_COPY.takeOver` | Take over |
+| `RUN_COPY.back` | Back to chat |
+| `RUN_COPY.halted` | The agent stopped. Restart the app to continue. |
+| `RUN_COPY.noTask` | No task in this chat. |
+| `COMPOSER_LOCK_COPY.start_open` | Start or cancel the order above. |
+| `COMPOSER_LOCK_COPY.shopping` | The agent works in the store. Wait until it stops. |
+
+### `CONSENT_COPY`
+
+| Key | Text |
+|---|---|
+| `agree` | I agree |
+| `notNow` | Not now |
+| `privacy` | Read our privacy policy |
+| `marker` | `OWNER_VALUE_MARKER` shows in place of a missing owner value, in Debug builds only. |
+
+The notice body is the `noticeBlocks` data in the section "Type sketch: `consent-notice.ts`". Do not restyle it.
+
+## Safety invariants
+
+Each item names the type or the test that enforces it.
+
+1. Every control request gets exactly one answer, or no answer after an abort. Enforced by: the model removes the ask before it emits `answer` (rows A10 and M7), and the `answer` effect deletes the waiters. Tests: the property "one answer per key" and the store test "no request waits".
+2. Every answer passes `validateControlResult` (C:3244). Enforced by: the `FamilyOutcomes` and `ANSWER_TABLE` types. Test: the M1 contract loop runs every kind, approval, verdict and choice through the contract.
+3. `resolved` goes out only after a `resume()` reply of mode `agent` for that ask (N22-D7). Enforced by: `AnswerRule<'resolved'>` with `before: 'resume_required'`, and rows A9, M7 and M8. Tests: the D7 property and the store test of `no_view` on resume.
+4. No `approved` for `commit_method_selected` (N22-D5). Enforced by: `FamilyOutcomes['commit']` has no `approved`. Tests: the D5 property and the store test of the commit card.
+5. No `confirmation_seen` and no `cancelled` from the payment card (N22-D8). Enforced by: `FamilyOutcomes['payment']`. Test: an `expectTypeOf` check.
+6. An abort rejects the port promise and sends nothing (N22-D16). Enforced by: the abort listener of the store, and the client maps the rejection to `ABORTED`. Test: the store test "abort rejects".
+7. A dismissal never answers and never rejects. Enforced by: the sheet has no dismiss path (`isCloseOnPress={false}`, `enablePanDownToClose={false}`, and `onOpenChange` ignores a close). The store rejects only on an abort.
+8. No `start()` before a stored grant of the current notice (08-R3). Enforced by: rows S5 and S7 are the only sources of `start`, and the batch order is `[save_consent, …, start]`. Tests: the M3 consent tests and the S2 Start tests.
+9. A Release build with a null owner value never starts (N22-D21). Enforced by: row S3 and `noticeReady`. Test: the store test with `debug: false`.
+10. `max_total_inr` never goes above `spec.caps.max_total_inr` (N22-D10). Enforced by: `startRequestOf` in paise. Test: the model test of the clamp.
+11. No UI code sends page data while the user holds control (D51). Enforced by: the UI never reads a page, `resolved` waits for mode `agent`, and the hand-back puts `resume` first. Test: the store test that the `resolved` page is not withheld.
+12. One native mode call at a time (N22-D28). Enforced by: `modeCall` and `modeSeq`. Test: a property over random event sequences.
+13. The view never unmounts while a user stays signed in, and never moves in the view tree. Enforced by: the layer structure, and `frameOf` changes only styles. Test: the frame property "the view size changes only while the mode is `user`".
+14. Only a native control answers (D35). Enforced by: the views render only `choicesOf`, row A7 checks it again, and the `reason` is secondary text.
+15. A touch on the page in Watch enters user mode. Enforced by: the `box-none` wrapper and rows E3 to E5. Tests: the model test of the touch and the store test with `touchPage`.
+16. `user_ms` stays in 0 to 86,400,000 (N22-D38). Enforced by: the clamp in `answerOf`. Test: a property with a clock that goes back.
+17. `host_approved` shows only for `outside_host` with `approved`, and it equals `input.host`. Enforced by: `answerOf`. Test: the M1 contract loop.
+18. Page touches are off while a resume is in flight (N22-D23). Enforced by: `frameOf` reads `layer.resuming`. Test: the model test of the frame.
+19. The UI never sends `abort` (context 6, constraint 18). Enforced by: the store has no path to a frame. It calls only `AgentControls` and the port.
+
+## Tradeoffs accepted
+
+- We accept a model copy of each task snapshot in exchange for pure transitions. The client stays the source of truth. The copy has one writer, the `snapshot` event, and the store reads it again on every client notify.
+- We accept a layer that always sits above the navigator, hidden at opacity 0, in exchange for no native reorder of the web view.
+- We accept one native round trip before the take-over frame shows, in exchange for a view that changes size only in user mode.
+- We accept one module-level `WeakMap` in `agentUiFor`, in exchange for one port per agent across a provider remount.
+- We accept one ask at a time, in arrival order, in exchange for one surface with one owner.
+- We accept a step feed that a relaunch empties, in exchange for no new storage.
+- We accept a consent overlay in place of an Expo Router route, in exchange for one owner of "the notice is open".
+- We accept the store as a layer between the client and the views. It is not a pass-through. It owns the waiters, the abort rule, the effect order and the subscriptions.
+- We accept that a Release build cannot start a task until the owner gives `PROVIDER_RETENTION` and the privacy URL (N22-D21).
+- We accept "The app waits for the order details." on an old Start card that has no decoded result and no task snapshot. An expired Start has no stored result, because the Worker drops server outcomes from history (`kyaloonAI:src/wire/public-content.ts:121`).
+- We accept a sheet over any screen for an ask of another chat, with the G10 line. In exchange, the ask path has no router step.
+- We accept that Watch shows the top 55 % of a full-height page. A highlight box below the clip line is not visible in Watch.
+
+## Alternatives considered
+
+- **Candidate 2, "routes are the state".** A dedupe rule in its presenter dropped a real ask (judge C2-1). A swipe could hide an ask until it expired (C2-2).
+- **Candidate 3, "the chat is the surface".** Its split Watch changes the page height while the agent acts. Its chat reducer gains buying logic with three owners.
+- **State per component.** Each card keeps its own answer state. Every card then owns the abort rule, the mode call order and the hand-back. Rejected on split ownership.
+- **A `zIndex` switch between "below the navigator" and "above it".** Fabric applies a `zIndex` change as a native reorder. Rejected on web view integrity.
+- **Consent as a modal route.** It adds a second owner of "the notice is open" and a swipe to map. The overlay can move into a route when Settings arrives.
+- **A state library.** It adds a package (N22-D3) and hides nothing that a reducer and `useSyncExternalStore` do not.
+- **Mode events alone, with no `takeOver()`.** "I will pay" would need a touch on a page that the review card covers. D6 asks for the call.
+
+## Open questions for the owner
+
+1. What is `PROVIDER_RETENTION`? The notice cannot ship with a placeholder.
+2. What is the privacy policy URL for "Read our privacy policy"? No source gives it (node 08 Q17).
+3. The 1.0 text names "Settings → Your details" and "Settings → Privacy". The alpha has no Settings and no withdrawal. Ship the 1.0 text as it is, or change the text first? A text change gives a new hash.
+4. Who cuts the release 5 contract mirror for the app before the first staging run (context 7.1, gap 1)?
+5. Which node builds the server consent record (`agent_consents`, `/api/consents`) and the proxy gate (08-R4, R5, R17 to R20)?
+6. Highlight Pay stays out of the alpha (N22-D8). Is a native highlight by rect wanted later?
+7. Mini mode stays out. Watch shows only on the run route. Confirm.
+8. Should "End task" also show on the review card? N22-D8 lists only "Do not buy". Both end the task `abandoned`.
+9. Should the run screen also show the live activity label from `entry.agentSteps` while a step runs? This design shows `nowLine` and keeps one source.
+10. Is the composer copy of N22-D51 right?
+
+## Device-check items
+
+The parent runs these on the simulator with the lab (plan task P2). Each item ends VERIFIED, NOT VERIFIED or INCONCLUSIVE.
+
+1. **WebKit under an opacity 0 ancestor.** Put the lab view in the hidden frame (`HIDDEN_PLACEMENT = 'transparent'`) and run `step`. The Worker log must show `ok` results. If not, set `HIDDEN_PLACEMENT = 'offscreen'`, rebuild, and run the step again. Record the value that works.
+2. **The Watch clip.** Put the lab view in the Watch frame. Check that the page shows its top 55 %, and that a touch on the page enters user mode. A highlight box below the clip line stays out of view. The lab step does not click, so the highlight part stays INCONCLUSIVE until the first staging run (node 28).
+3. **The banner over a page with a sticky header.** In the take-over frame, the page starts below the banner. Check that the banner covers no page control.
+4. **Each sheet and card.** Check every handoff kind, every approval kind and every listing verdict. Check the review card with flags, the consent overlay with the Debug marker, and the recovered payment card.
+5. **Focus from a hidden page.** A store page can focus an input on load, for example a phone number field. The hidden view must not raise the keyboard over the chat. The lab page has no input, so this item stays INCONCLUSIVE until the first staging run (node 28).
+
+## Implementation reconciliation
+
+Empty until implementation starts.
