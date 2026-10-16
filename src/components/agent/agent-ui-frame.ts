@@ -1,14 +1,4 @@
-import type { AgentUiState } from './agent-ui-state'
-import { presentationOf, type Presentation } from './agent-ui-select'
-
-export interface LayerInput {
-  readonly presentation: Presentation
-  readonly resuming: boolean
-}
-
-export function layerOf(state: AgentUiState): LayerInput {
-  return { presentation: presentationOf(state), resuming: state.modeCall?.call === 'resume' }
-}
+import type { Presentation } from './agent-ui-select'
 
 export const WATCH_FRACTION = 0.55
 
@@ -25,15 +15,13 @@ export interface Rect {
 
 export interface LayerFrame {
   readonly opacity: 0 | 1
-  readonly touches: boolean
-  readonly accessible: boolean
+  readonly full: boolean
   readonly clip: Rect
   readonly view: Rect
-  readonly banner: boolean
 }
 
 export function frameOf(
-  layer: LayerInput,
+  presentation: Presentation,
   screen: { readonly width: number; readonly height: number },
   insets: { readonly top: number; readonly bottom: number },
   bannerHeight: number,
@@ -41,24 +29,21 @@ export function frameOf(
 ): LayerFrame {
   const width = screen.width
   const below = screen.height - insets.top
-  const touches = !layer.resuming
   const page: Rect = { x: 0, y: 0, width, height: below }
-  switch (layer.presentation.kind) {
+  switch (presentation.kind) {
     case 'hidden':
       return hidden === 'transparent'
-        ? { opacity: 0, touches: false, accessible: false, clip: { x: 0, y: insets.top, width, height: below }, view: page, banner: false }
-        : { opacity: 1, touches: false, accessible: false, clip: { x: width, y: insets.top, width, height: below }, view: page, banner: false }
+        ? { opacity: 0, full: false, clip: { x: 0, y: insets.top, width, height: below }, view: page }
+        : { opacity: 1, full: false, clip: { x: width, y: insets.top, width, height: below }, view: page }
     case 'watch':
-      return { opacity: 1, touches: false, accessible: false, clip: { x: 0, y: insets.top, width, height: watchHeight(screen, insets) }, view: page, banner: false }
+      return { opacity: 1, full: false, clip: { x: 0, y: insets.top, width, height: watchHeight(screen, insets) }, view: page }
     case 'take_over':
     case 'paying':
       return {
         opacity: 1,
-        touches,
-        accessible: true,
+        full: true,
         clip: { x: 0, y: 0, width, height: screen.height },
         view: { x: 0, y: insets.top + bannerHeight, width, height: screen.height - insets.top - bannerHeight - insets.bottom },
-        banner: true,
       }
   }
 }

@@ -7,7 +7,6 @@ import {
   TAKES_USER_HOLD,
   answerOf,
   askKey,
-  canChoose,
   holdsUser,
   isHeld,
   isIdle,
@@ -38,7 +37,7 @@ import {
   type StartPhase,
   type UserHold,
 } from './agent-ui-state'
-import { canCancel, canFreeResume, canFreeTakeOver, canStart, presentationOf } from './agent-ui-select'
+import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, presentationOf } from './agent-ui-select'
 
 function unchanged(state: AgentUiState): Reduced {
   return { state, effects: [] }

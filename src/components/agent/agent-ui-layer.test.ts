@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { frameOf, type HiddenPlacement, type LayerInput, type Presentation } from './agent-ui-model'
+import { frameOf, type HiddenPlacement, type Presentation } from './agent-ui-model'
 import { layerProps } from './agent-ui-layer'
 import layerSource from './AgentBrowserLayer.tsx?raw'
 import runScreenSource from './RunScreen.tsx?raw'
@@ -16,13 +16,8 @@ const PRESENTATIONS: { readonly [K in Presentation['kind']]: Presentation } = {
   paying: { kind: 'paying', chatId: CHAT, ask: `ask:${CHAT}:toolu_pay` },
 }
 
-function layerOfKind(kind: Presentation['kind']): LayerInput {
-  return { presentation: PRESENTATIONS[kind], resuming: false }
-}
-
 function propsOf(kind: Presentation['kind'], hidden: HiddenPlacement = 'transparent') {
-  const layer = layerOfKind(kind)
-  return layerProps(frameOf(layer, SCREEN, INSETS, BANNER, hidden))
+  return layerProps(frameOf(PRESENTATIONS[kind], SCREEN, INSETS, BANNER, hidden))
 }
 
 const KINDS: readonly Presentation['kind'][] = ['hidden', 'watch', 'take_over', 'paying']
@@ -65,11 +60,6 @@ describe('layerProps', () => {
   it('in a take-over VoiceOver reaches the page', () => {
     const clip = propsOf('take_over').clip
     expect([clip.accessibilityElementsHidden, clip.importantForAccessibility]).toEqual([false, 'auto'])
-  })
-
-  it('while a resume runs, the page takes no touch', () => {
-    const frame = frameOf({ presentation: PRESENTATIONS.take_over, resuming: true }, SCREEN, INSETS, BANNER)
-    expect(layerProps(frame).clip.pointerEvents).toBe('none')
   })
 
   it('places the clip and the page at the frame rects, with the frame opacity', () => {

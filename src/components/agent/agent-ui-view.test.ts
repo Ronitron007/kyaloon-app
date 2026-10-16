@@ -379,17 +379,14 @@ describe('the choice button rows', () => {
 
 describe('the choice buttons', () => {
   it('End task and Do not buy are never primary, and no choice list has two primary buttons', () => {
-    const idle: AgentUiState = initialState(true)
-    const busy: AgentUiState = { ...idle, modeCall: { seq: 1, call: 'take_over', owner: { kind: 'free', chatId: 'chat-a' } } }
     const phased = everyAsk().flatMap((ask) => (ask.family === 'listing' || ask.family === 'approve' ? [ask] : [ask, heldAsk(ask)]))
-    const lists = phased.flatMap((ask) => [choicesOf(idle, ask), choicesOf(busy, ask)])
+    const lists = phased.map((ask) => choicesOf(ask))
     const tones = lists.map((choices) => choices.map((choice) => [choice, choiceTone(choices, choice)] as const))
     expect(tones.flat().filter(([choice, tone]) => (choice === 'end' || choice === 'do_not_buy') && tone === 'primary')).toEqual([])
     expect(tones.filter((list) => list.filter(([, tone]) => tone === 'primary').length > 1)).toEqual([])
   })
 
   it('the forward choice leads each card: Take over, Use this listing, Approve, I will pay, and I paid after a restart', () => {
-    const idle = initialState(true)
     const leads = [
       askOf({ tool: 'request_handoff', input: HANDOFF_SEEDS.login }),
       askOf({ tool: 'confirm_listing', input: LISTING_SEEDS.unsure }),
@@ -397,7 +394,7 @@ describe('the choice buttons', () => {
       askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }),
       askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }, true),
     ].map((ask) => {
-      const choices = choicesOf(idle, ask)
+      const choices = choicesOf(ask)
       return choices.find((choice) => choiceTone(choices, choice) === 'primary') ?? null
     })
     expect(leads).toEqual(['take_over', 'accept', 'approve', 'pay', 'paid'])

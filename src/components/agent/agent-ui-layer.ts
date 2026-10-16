@@ -29,12 +29,12 @@ function rectStyle(rect: Rect): Style {
 export function layerProps(frame: LayerFrame): LayerProps {
   const { clip } = frame
   return {
-    root: { pointerEvents: 'box-none', collapsable: false, accessibilityViewIsModal: frame.banner, style: ROOT_STYLE },
+    root: { pointerEvents: 'box-none', collapsable: false, accessibilityViewIsModal: frame.full, style: ROOT_STYLE },
     clip: {
-      pointerEvents: frame.touches ? 'auto' : 'none',
+      pointerEvents: frame.full ? 'auto' : 'none',
       collapsable: false,
-      accessibilityElementsHidden: !frame.accessible,
-      importantForAccessibility: frame.accessible ? 'auto' : 'no-hide-descendants',
+      accessibilityElementsHidden: !frame.full,
+      importantForAccessibility: frame.full ? 'auto' : 'no-hide-descendants',
       style: { position: 'absolute', left: clip.x, top: clip.y, width: clip.width, height: clip.height, opacity: frame.opacity, overflow: 'hidden' },
     },
     page: { style: rectStyle(frame.view) },

@@ -308,7 +308,7 @@ export function initialState(noticeReady: boolean): AgentUiState {
   }
 }
 
-export function choicesOf(_state: AgentUiState, ask: OpenAsk): readonly Choice[] {
+export function choicesOf(ask: OpenAsk): readonly Choice[] {
   switch (ask.family) {
     case 'listing':
       return ['accept', 'reject', 'end']
@@ -322,15 +322,6 @@ export function choicesOf(_state: AgentUiState, ask: OpenAsk): readonly Choice[]
       if (ask.phase === 'paying') return ['paid', 'not_paid', 'give_back']
       return ask.recovered ? ['paid', 'not_paid', 'pay'] : ['pay', 'do_not_buy']
   }
-}
-
-function needsModeCall(ask: OpenAsk, choice: Choice): boolean {
-  const rule = ruleOf(ask.family, choice)
-  return rule !== null && (rule.kind === 'mode' || rule.before === 'resume_required')
-}
-
-export function canChoose(state: AgentUiState, ask: OpenAsk, choice: Choice): boolean {
-  return choicesOf(state, ask).includes(choice) && (state.modeCall === null || !needsModeCall(ask, choice))
 }
 
 export function userMs(askedAt: number, at: number): number {

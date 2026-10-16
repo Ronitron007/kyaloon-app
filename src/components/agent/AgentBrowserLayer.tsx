@@ -9,11 +9,11 @@ import { AgentBrowserView } from '../../../modules/agent-browser'
 import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../../agent/browser/dataStore'
 import { useChatContext } from '../chat/ChatProvider'
 import { bannerSlotStyle, layerProps } from './agent-ui-layer'
-import { bannerOf, frameOf, layerOf, type Banner, type LayerInput, type UiAction } from './agent-ui-model'
+import { bannerOf, frameOf, presentationOf, type Banner, type Presentation, type UiAction } from './agent-ui-model'
 import { bannerTextOf, choiceButtonsOf, freeActionOf } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
-const HIDDEN_LAYER: LayerInput = { presentation: { kind: 'hidden' }, resuming: false }
+const HIDDEN: Presentation = { kind: 'hidden' }
 const BANNER_ESTIMATE = 160
 
 function useUserDataStoreId(userId: string | null): string | null {
@@ -87,14 +87,13 @@ export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId }: { r
   }, [store, dataStoreId])
 
   if (dataStoreId === null) return null
-  const layer = state === null ? HIDDEN_LAYER : layerOf(state)
-  const frame = frameOf(layer, screen, insets, bannerHeight)
+  const frame = frameOf(state === null ? HIDDEN : presentationOf(state), screen, insets, bannerHeight)
   const props = layerProps(frame)
   const banner = state === null ? null : bannerOf(state)
   const task = state === null || banner?.kind !== 'ask' ? null : (state.chats.get(banner.ask.chatId)?.task ?? null)
   return (
     <View {...props.root}>
-      <View {...props.clip} className={frame.banner ? 'bg-background' : undefined}>
+      <View {...props.clip} className={frame.full ? 'bg-background' : undefined}>
         <AgentBrowserView key={dataStoreId} dataStoreId={dataStoreId} style={props.page.style} />
       </View>
       {banner === null ? null : (

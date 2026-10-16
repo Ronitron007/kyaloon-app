@@ -508,10 +508,10 @@ function sentSettings(rig: Rig): unknown[] {
   })
 }
 
-function directChoice(state: AgentUiState, ask: OpenAsk): Choice | null {
+function directChoice(ask: OpenAsk): Choice | null {
   const rules: { readonly [C in Choice]?: Rule<AskFamily> } = ANSWER_TABLE[ask.family]
   return (
-    choicesOf(state, ask).find((choice) => {
+    choicesOf(ask).find((choice) => {
       const rule = rules[choice]
       return rule?.kind === 'answer' && rule.before === 'none'
     }) ?? null
@@ -812,7 +812,7 @@ describe.each(ECHO_ORDERS)('every control flow through the store and the rig, wi
     const id = rig.issue(tool, input)
     await rig.heal()
     const asks = store.getState().asks
-    const chosen = asks.map((ask) => ({ ask, choice: directChoice(store.getState(), ask) }))
+    const chosen = asks.map((ask) => ({ ask, choice: directChoice(ask) }))
     for (const { choice } of chosen) if (choice !== null) choose(store, choice)
     await rig.heal()
     const expected = chosen.map(({ ask, choice }) => (choice === null ? null : ruleOutcome(ask, choice)))

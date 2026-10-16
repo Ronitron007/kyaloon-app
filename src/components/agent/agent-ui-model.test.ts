@@ -27,11 +27,11 @@ import {
   answerOf,
   askKey,
   bannerOf,
+  canChoose,
   chatsToRead,
   choicesOf,
   composerLockOf,
   frameOf,
-  layerOf,
   paymentFlagsOf,
   presentationOf,
   runViewOf,
@@ -51,7 +51,6 @@ import {
   type AnswerRule,
   type AskKey,
   type HiddenPlacement,
-  type LayerInput,
   type Presentation,
   type Surface,
   type AskFamily,
@@ -223,7 +222,7 @@ describe('M1: the answer table and the family rules', () => {
     expect(answerOf(approveAsk(HANDOFF_SEEDS.address), 'approved', AT + 10)).toStrictEqual({ tool: 'request_handoff', outcome: 'approved', user_ms: 10 })
   })
 
-  it('choicesOf gives each row of the spec table, also the recovered payment and the rule that a starred choice needs modeCall === null', () => {
+  it('choicesOf gives each row of the spec table, also the recovered payment, and canChoose turns off only the starred choice while a mode call runs', () => {
     const idle = initialState(true)
     const busy: AgentUiState = { ...idle, modeCall: { seq: 1, call: 'read', owner: { kind: 'mount' } } }
     const rows: readonly (readonly [string, OpenAsk])[] = [
@@ -237,17 +236,18 @@ describe('M1: the answer table and the family rules', () => {
       ['payment asking recovered', paymentAsk('asking', true)],
       ['payment paying', paymentAsk('paying')],
     ]
-    const table = Object.fromEntries(rows.map(([name, ask]) => [name, { idle: choicesOf(idle, ask), busy: choicesOf(busy, ask) }]))
+    const offWhen = (state: AgentUiState, ask: OpenAsk) => choicesOf(ask).filter((choice) => !canChoose(state, ask, choice))
+    const table = Object.fromEntries(rows.map(([name, ask]) => [name, { choices: choicesOf(ask), idleOff: offWhen(idle, ask), busyOff: offWhen(busy, ask) }]))
     expect(table).toEqual({
-      'listing asking': { idle: ['accept', 'reject', 'end'], busy: ['accept', 'reject', 'end'] },
-      'resolve asking': { idle: ['take_over', 'cannot', 'end'], busy: ['take_over', 'cannot', 'end'] },
-      'resolve taken_over': { idle: ['resume', 'cannot', 'end'], busy: ['resume', 'cannot', 'end'] },
-      'commit asking': { idle: ['take_over', 'end'], busy: ['take_over', 'end'] },
-      'commit taken_over': { idle: ['resume', 'end'], busy: ['resume', 'end'] },
-      'approve asking': { idle: ['approve', 'decline', 'end'], busy: ['approve', 'decline', 'end'] },
-      'payment asking': { idle: ['pay', 'do_not_buy'], busy: ['pay', 'do_not_buy'] },
-      'payment asking recovered': { idle: ['paid', 'not_paid', 'pay'], busy: ['paid', 'not_paid', 'pay'] },
-      'payment paying': { idle: ['paid', 'not_paid', 'give_back'], busy: ['paid', 'not_paid', 'give_back'] },
+      'listing asking': { choices: ['accept', 'reject', 'end'], idleOff: [], busyOff: [] },
+      'resolve asking': { choices: ['take_over', 'cannot', 'end'], idleOff: [], busyOff: ['take_over'] },
+      'resolve taken_over': { choices: ['resume', 'cannot', 'end'], idleOff: [], busyOff: ['resume'] },
+      'commit asking': { choices: ['take_over', 'end'], idleOff: [], busyOff: ['take_over'] },
+      'commit taken_over': { choices: ['resume', 'end'], idleOff: [], busyOff: ['resume'] },
+      'approve asking': { choices: ['approve', 'decline', 'end'], idleOff: [], busyOff: [] },
+      'payment asking': { choices: ['pay', 'do_not_buy'], idleOff: [], busyOff: ['pay'] },
+      'payment asking recovered': { choices: ['paid', 'not_paid', 'pay'], idleOff: [], busyOff: ['pay'] },
+      'payment paying': { choices: ['paid', 'not_paid', 'give_back'], idleOff: [], busyOff: ['give_back'] },
     })
   })
 
@@ -818,7 +818,7 @@ function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent 
     case 'choose': {
       const key = askKey(chatOf(command.chat), ASK_IDS[command.id] ?? 'toolu_a')
       const ask = state.asks.find((candidate) => candidate.key === key)
-      const offered = ask === undefined ? [] : choicesOf(state, ask)
+      const offered = ask === undefined ? [] : choicesOf(ask)
       const choice = command.offered && offered.length > 0 ? offered[command.choice % offered.length] : CHOICES[command.choice]
       return { type: 'choose', key, choice: choice ?? 'end' }
     }
@@ -1348,8 +1348,8 @@ const PRESENTATIONS: readonly Presentation[] = [
   { kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY },
 ]
 
-function frame(layer: LayerInput, hidden: HiddenPlacement) {
-  return frameOf(layer, SCREEN, INSETS, BANNER, hidden)
+function frame(presentation: Presentation, hidden: HiddenPlacement) {
+  return frameOf(presentation, SCREEN, INSETS, BANNER, hidden)
 }
 
 type NativeOutcome = 'ok' | 'no_view' | 'failed'
@@ -1494,74 +1494,66 @@ describe('M5: the selectors and the layer frame', () => {
   test.prop([arbNativeScript], params(300))('if the frame view differs before and after an event, the native mode after the event is user and the model mode is not agent', (commands) => {
     for (const { before, after, native } of nativeRunOf(commands).steps) {
       for (const hidden of PLACEMENTS) {
-        const moved = JSON.stringify(frame(layerOf(before), hidden).view) !== JSON.stringify(frame(layerOf(after), hidden).view)
+        const moved = JSON.stringify(frame(presentationOf(before), hidden).view) !== JSON.stringify(frame(presentationOf(after), hidden).view)
         if (moved) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
       }
     }
   })
 
-  it('the page takes touches and is accessible only in a user frame, and never while a resume is in flight (B4, B5)', () => {
-    const rows = PLACEMENTS.flatMap((hidden) =>
-      PRESENTATIONS.map((presentation) => {
-        const idle = frame({ presentation, resuming: false }, hidden)
-        const resuming = frame({ presentation, resuming: true }, hidden)
-        return [presentation.kind, idle.touches, idle.accessible, resuming.touches]
-      }),
-    )
+  it('only a user frame is full, so only a user frame takes touches and VoiceOver (B4, B5)', () => {
+    const rows = PLACEMENTS.flatMap((hidden) => PRESENTATIONS.map((presentation) => [presentation.kind, frame(presentation, hidden).full]))
     expect(rows).toEqual([
-      ['hidden', false, false, false],
-      ['watch', false, false, false],
-      ['take_over', true, true, false],
-      ['take_over', true, true, false],
-      ['paying', true, true, false],
-      ['hidden', false, false, false],
-      ['watch', false, false, false],
-      ['take_over', true, true, false],
-      ['take_over', true, true, false],
-      ['paying', true, true, false],
+      ['hidden', false],
+      ['watch', false],
+      ['take_over', true],
+      ['take_over', true],
+      ['paying', true],
+      ['hidden', false],
+      ['watch', false],
+      ['take_over', true],
+      ['take_over', true],
+      ['paying', true],
     ])
   })
 
+  test.prop([arbScript], params(300))('while a resume runs, the frame is never full, so the page takes no touch (N22-D23)', (commands) => {
+    for (const { after } of traceOf(commands)) {
+      if (after.modeCall?.call === 'resume') expect({ owner: after.modeCall.owner.kind, full: frame(presentationOf(after), 'transparent').full }).toEqual({ owner: after.modeCall.owner.kind, full: false })
+    }
+  })
+
   it('transparent hidden has opacity 0, offscreen hidden has opacity 1 and clip x equal to the width, and hidden and Watch give the same view size', () => {
-    const hidden: LayerInput = { presentation: { kind: 'hidden' }, resuming: false }
-    const watch: LayerInput = { presentation: { kind: 'watch', chatId: CHAT }, resuming: false }
+    const hidden: Presentation = { kind: 'hidden' }
+    const watch: Presentation = { kind: 'watch', chatId: CHAT }
     expect(frame(hidden, 'transparent')).toEqual({
       opacity: 0,
-      touches: false,
-      accessible: false,
+      full: false,
       clip: { x: 0, y: 47, width: 390, height: 797 },
       view: { x: 0, y: 0, width: 390, height: 797 },
-      banner: false,
     })
     expect(frame(hidden, 'offscreen')).toEqual({
       opacity: 1,
-      touches: false,
-      accessible: false,
+      full: false,
       clip: { x: 390, y: 47, width: 390, height: 797 },
       view: { x: 0, y: 0, width: 390, height: 797 },
-      banner: false,
     })
     expect(frame(watch, 'transparent')).toEqual({
       opacity: 1,
-      touches: false,
-      accessible: false,
+      full: false,
       clip: { x: 0, y: 47, width: 390, height: 438 },
       view: { x: 0, y: 0, width: 390, height: 797 },
-      banner: false,
     })
-    expect(frame({ presentation: { kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY }, resuming: false }, 'transparent')).toEqual({
+    expect(frame({ kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY }, 'transparent')).toEqual({
       opacity: 1,
-      touches: true,
-      accessible: true,
+      full: true,
       clip: { x: 0, y: 0, width: 390, height: 844 },
       view: { x: 0, y: 167, width: 390, height: 643 },
-      banner: true,
     })
   })
 
   it('watchHeight equals the Watch clip height', () => {
     for (const screen of [SCREEN, { width: 375, height: 667 }, { width: 430, height: 932 }]) {
-      const clip = frameOf({ presentation: { kind: 'watch', chatId: CHAT }, resuming: false }, screen, INSETS, BANNER).clip
+      const clip = frameOf({ kind: 'watch', chatId: CHAT }, screen, INSETS, BANNER).clip
       expect(watchHeight(screen, INSETS)).toBe(clip.height)
     }
     expect(watchHeight(SCREEN, INSETS)).toBe(438)

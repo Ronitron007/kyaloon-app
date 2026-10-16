@@ -8,11 +8,11 @@ import { RUN_COPY } from './agent-ui-copy'
 import {
   EMPTY_SLICE,
   STATUS_RULES,
-  canChoose,
   choicesOf,
   isHeld,
   isIdle,
   openStartRequest,
+  ruleOf,
   startKey,
   startRequestOf,
   totalLimitOf,
@@ -31,8 +31,17 @@ import {
   type StartPhase,
 } from './agent-ui-state'
 
+function needsModeCall(ask: OpenAsk, choice: Choice): boolean {
+  const rule = ruleOf(ask.family, choice)
+  return rule !== null && (rule.kind === 'mode' || rule.before === 'resume_required')
+}
+
+export function canChoose(state: AgentUiState, ask: OpenAsk, choice: Choice): boolean {
+  return choicesOf(ask).includes(choice) && (state.modeCall === null || !needsModeCall(ask, choice))
+}
+
 function enabledOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
-  return choicesOf(state, ask).filter((choice) => canChoose(state, ask, choice))
+  return choicesOf(ask).filter((choice) => canChoose(state, ask, choice))
 }
 
 export function canFreeResume(state: AgentUiState): boolean {
@@ -94,7 +103,7 @@ export function surfaceOf(state: AgentUiState): Surface {
     kind: 'ask',
     ask,
     task: state.chats.get(ask.chatId)?.task ?? null,
-    choices: choicesOf(state, ask),
+    choices: choicesOf(ask),
     pending: state.modeCall !== null,
     enabled: enabledOf(state, ask),
     elsewhere: ask.chatId !== (state.route ?? state.activeChat),
@@ -106,7 +115,7 @@ export type Banner =
   | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null; readonly stopped: boolean }
 
 function askBanner(state: AgentUiState, ask: OpenAsk, handingBack: boolean): Banner {
-  return { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask), handingBack }
+  return { kind: 'ask', ask, choices: choicesOf(ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask), handingBack }
 }
 
 function resumingAsk(state: AgentUiState): OpenAsk | null {

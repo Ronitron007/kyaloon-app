@@ -30,7 +30,7 @@ export class AskAborted extends Error {
   }
 }
 
-export function isAnswerFor<T extends ControlTool>(tool: T, answer: ControlAnswer): answer is AnswerFor<T> {
+function isAnswerFor<T extends ControlTool>(tool: T, answer: ControlAnswer): answer is AnswerFor<T> {
   return answer.tool === tool
 }
 
