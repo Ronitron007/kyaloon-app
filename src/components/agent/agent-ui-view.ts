@@ -16,7 +16,21 @@ import {
   fill,
   type CardCopy,
 } from './agent-ui-copy'
-import { agentTargetOf, paymentFlagsOf, totalLimitOf, type AskFamily, type AskOf, type Banner, type Choice, type OpenAsk } from './agent-ui-model'
+import {
+  UNAVAILABLE_CARD,
+  agentTargetOf,
+  paymentFlagsOf,
+  startCardOf,
+  totalLimitOf,
+  type AgentUiState,
+  type AskFamily,
+  type AskOf,
+  type Banner,
+  type Choice,
+  type DecodedStart,
+  type OpenAsk,
+  type StartCardView,
+} from './agent-ui-model'
 
 export interface FactRow {
   readonly label: string
@@ -113,6 +127,56 @@ export function startFactsOf(task: TaskState): readonly FactRow[] {
 
 export function startDeadlineOf(task: TaskState): string | null {
   return task.pending === null ? null : fill(START_CARD_COPY.deadline, { time: clockTime(task.pending.expires_at) })
+}
+
+export type ClosedStartCard = Exclude<StartCardView, { readonly kind: 'open' }>
+
+export type StartBusy = NonNullable<Extract<StartCardView, { readonly kind: 'open' }>['busy']>
+
+type ClosedOutcome = Extract<StartCardView, { readonly kind: 'closed' }>['outcome']
+
+const DECODED_OUTCOME: { readonly [D in DecodedStart]: ClosedOutcome } = {
+  started: 'started',
+  cancelled: 'cancelled',
+  contract_mismatch: 'gone',
+}
+
+export function startCardFor(state: AgentUiState | null, chatId: string, toolUseId: string, decoded: DecodedStart | null): StartCardView {
+  const card = state === null ? UNAVAILABLE_CARD : startCardOf(state, chatId, toolUseId, decoded)
+  if (card.kind !== 'unavailable' || decoded === null) return card
+  return { kind: 'closed', outcome: DECODED_OUTCOME[decoded], canWatch: false, cancelLate: false }
+}
+
+const OUTCOME_LINE: { readonly [O in ClosedOutcome]: string } = {
+  started: START_CARD_COPY.started,
+  cancelled: START_CARD_COPY.cancelled,
+  gone: START_CARD_COPY.gone,
+}
+
+const UNAVAILABLE_LINE: { readonly [R in Extract<StartCardView, { readonly kind: 'unavailable' }>['reason']]: string } = {
+  no_agent: START_CARD_COPY.noAgent,
+  halted: START_CARD_COPY.halted,
+}
+
+export function closedLineOf(card: ClosedStartCard): string {
+  switch (card.kind) {
+    case 'unavailable':
+      return UNAVAILABLE_LINE[card.reason]
+    case 'waiting':
+      return START_CARD_COPY.waiting
+    case 'closed':
+      return card.cancelLate ? START_CARD_COPY.cancelLate : OUTCOME_LINE[card.outcome]
+  }
+}
+
+const BUSY_LINE: { readonly [B in StartBusy]: string } = {
+  starting: START_CARD_COPY.starting,
+  cancelling: START_CARD_COPY.cancelling,
+  consent: START_CARD_COPY.consent,
+}
+
+export function busyLineOf(busy: StartBusy): string {
+  return BUSY_LINE[busy]
 }
 
 function limitValues(task: TaskState | null): Readonly<Record<string, string>> {

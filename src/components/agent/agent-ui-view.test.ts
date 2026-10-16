@@ -5,7 +5,7 @@ import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
 import { choicesOf, initialState, openAskOf, startRequestOf, type AgentUiState, type OpenAsk } from './agent-ui-model'
-import { askCopyOf, bannerTextOf, choiceTone, clockTime, inrDigits, listingRowsOf, reviewOf, rupees, startDeadlineOf, startFactsOf } from './agent-ui-view'
+import { askCopyOf, bannerTextOf, busyLineOf, choiceTone, clockTime, closedLineOf, inrDigits, listingRowsOf, reviewOf, rupees, startCardFor, startDeadlineOf, startFactsOf } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const START = 'toolu_start'
@@ -136,6 +136,35 @@ describe('the Start card facts', () => {
 
   it('the deadline names the local close time of the open Start', () => {
     expect(startDeadlineOf(seedStartTask())).toBe('This request closes at 3:05 pm.')
+  })
+})
+
+describe('the Start card state and lines', () => {
+  const halted: AgentUiState = { ...initialState(true), agent: 'halted' }
+
+  it('a card in history shows the decoded result when no agent store exists or the agent halted', () => {
+    const cards = [startCardFor(null, CHAT, START, 'started'), startCardFor(halted, CHAT, START, 'cancelled'), startCardFor(null, CHAT, START, 'contract_mismatch')]
+    expect(cards.map((card) => (card.kind === 'open' ? null : closedLineOf(card)))).toEqual([
+      'The agent works in the store.',
+      'You cancelled this order.',
+      'This order request is closed.',
+    ])
+  })
+
+  it('with no decoded result, a card says that the agent is not available or stopped', () => {
+    const cards = [startCardFor(null, CHAT, START, null), startCardFor(halted, CHAT, START, null)]
+    expect(cards.map((card) => (card.kind === 'open' ? null : closedLineOf(card)))).toEqual([
+      'The buying agent is not available on this connection.',
+      'The agent stopped. Restart the app to continue.',
+    ])
+  })
+
+  it('a Start that the cancel did not stop says that the cancel came too late', () => {
+    expect(closedLineOf({ kind: 'closed', outcome: 'started', canWatch: true, cancelLate: true })).toBe('The cancel came too late. The agent works in the store.')
+  })
+
+  it('each busy phase has its own line', () => {
+    expect([busyLineOf('starting'), busyLineOf('cancelling'), busyLineOf('consent')]).toEqual(['Starting', 'Cancelling', 'Read the notice to continue.'])
   })
 })
 
