@@ -19,9 +19,10 @@ import {
   listingRowsOf,
   reviewOf,
   rupees,
+  SWAP_INERT_MS,
   sheetLive,
   sheetOf,
-  sheetSettled,
+  sheetWakeIn,
   startCardFor,
   startDeadlineOf,
   startFactsOf,
@@ -401,26 +402,31 @@ describe('the choice buttons', () => {
   })
 })
 
-describe('the ask sheet between two asks (B2-5)', () => {
+describe('the ask sheet between two asks (B2-5, C3-4)', () => {
   const B = 'chat-b'
+  const T = 1_760_000_000_000
   const known: SystemEvent = { type: 'chats_known', chatIds: [CHAT, B], activeChatId: CHAT }
   const address: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_address', recovered: false, input: HANDOFF_SEEDS.address } }
   const host: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: B, toolUseId: 'toolu_host', recovered: false, input: HANDOFF_SEEDS.outside_host } }
+  const location: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_location', recovered: false, input: HANDOFF_SEEDS.location } }
   const approveAddress: UiAction = { type: 'choose', key: askKey(CHAT, 'toolu_address'), choice: 'approve' }
+  const approveHost: UiAction = { type: 'choose', key: askKey(B, 'toolu_host'), choice: 'approve' }
 
-  function buttonsOf(sheet: SheetState): readonly { readonly choice: string; readonly disabled: boolean }[] {
+  function after(state: AgentUiState, action: UiAction): AgentUiState {
+    return reduceAgentUi(state, { ...action, at: 0 }).state
+  }
+
+  function buttonsAt(sheet: SheetState, now: number): readonly { readonly choice: string; readonly disabled: boolean }[] {
     const card = sheet.card
     if (card === null) return []
-    return choiceButtonsOf(card.choices, card.enabled, sheetLive(sheet)).map(({ choice, disabled }) => ({ choice, disabled }))
+    return choiceButtonsOf(card.choices, card.enabled, sheetLive(sheet, now)).map(({ choice, disabled }) => ({ choice, disabled }))
   }
 
   it('a card that replaces another card in the open sheet takes no tap until it settles, so a second tap on the same slot never answers the next ask', () => {
     const both = stateAfter([known, address, host])
-    const first = sheetOf(CLOSED_SHEET, surfaceOf(both))
-    const answered = reduceAgentUi(both, { ...approveAddress, at: 0 }).state
-    const swapped = sheetOf(first, surfaceOf(answered))
-    const settled = sheetSettled(swapped, askKey(B, 'toolu_host'))
-    expect({ first: buttonsOf(first), swapped: { key: swapped.card?.ask.key, buttons: buttonsOf(swapped) }, settled: buttonsOf(settled) }).toEqual({
+    const first = sheetOf(CLOSED_SHEET, surfaceOf(both), T)
+    const swapped = sheetOf(first, surfaceOf(after(both, approveAddress)), T + 40)
+    expect({ first: buttonsAt(first, T), swapped: { key: swapped.card?.ask.key, buttons: buttonsAt(swapped, T + 40) }, settled: buttonsAt(swapped, T + 40 + SWAP_INERT_MS) }).toEqual({
       first: [
         { choice: 'approve', disabled: false },
         { choice: 'decline', disabled: false },
@@ -442,19 +448,51 @@ describe('the ask sheet between two asks (B2-5)', () => {
     })
   })
 
-  it('a sheet that opens from closed takes a tap at once, a new surface of the same ask keeps the card state, and a stale settle does nothing', () => {
-    const one = stateAfter([known, address])
-    const opened = sheetOf(sheetOf(CLOSED_SHEET, { kind: 'none' }), surfaceOf(one))
+  it('a swapped card is not live 299 ms after the swap and is live 300 ms after it, with a wake time that ends at the settle time', () => {
     const both = stateAfter([known, address, host])
-    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both)), surfaceOf(reduceAgentUi(both, { ...approveAddress, at: 0 }).state))
-    const surface = surfaceOf(stateAfter([known, host]))
-    const refreshed = surface.kind === 'ask' ? sheetOf(swapped, { ...surface, pending: true }) : swapped
-    const stale = sheetSettled(swapped, askKey(CHAT, 'toolu_address'))
-    expect({ opened: sheetLive(opened), refreshed: [refreshed.card?.pending, refreshed.inert], stale: stale.inert, closed: sheetOf(swapped, { kind: 'none' }) }).toEqual({
-      opened: true,
-      refreshed: [true, true],
-      stale: true,
-      closed: { card: swapped.card, open: false, inert: false },
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(after(both, approveAddress)), T + 40)
+    expect({
+      settleAt: swapped.settleAt,
+      live: [sheetLive(swapped, T + 40), sheetLive(swapped, T + 339), sheetLive(swapped, T + 340), sheetLive(swapped, T + 5000)],
+      wake: [sheetWakeIn(swapped, T + 40), sheetWakeIn(swapped, T + 339), sheetWakeIn(swapped, T + 340)],
+    }).toEqual({ settleAt: T + 340, live: [false, false, true, true], wake: [300, 1, null] })
+  })
+
+  it('a second swap inside the window moves the settle time to 300 ms after the second swap', () => {
+    const three = stateAfter([known, address, host, location])
+    const answered = after(three, approveAddress)
+    const first = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(three), T), surfaceOf(answered), T + 100)
+    const second = sheetOf(first, surfaceOf(after(answered, approveHost)), T + 200)
+    expect({ key: second.card?.ask.key, settleAt: second.settleAt, live: [sheetLive(second, T + 400), sheetLive(second, T + 499), sheetLive(second, T + 500)] }).toEqual({
+      key: askKey(CHAT, 'toolu_location'),
+      settleAt: T + 500,
+      live: [false, false, true],
     })
+  })
+
+  it('a sheet that opens from closed takes a tap at once, a new surface of the same ask keeps its settle time, and a close clears it', () => {
+    const one = stateAfter([known, address])
+    const opened = sheetOf(sheetOf(CLOSED_SHEET, { kind: 'none' }, T), surfaceOf(one), T)
+    const both = stateAfter([known, address, host])
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(after(both, approveAddress)), T + 10)
+    const surface = surfaceOf(stateAfter([known, host]))
+    const refreshed = surface.kind === 'ask' ? sheetOf(swapped, { ...surface, pending: true }, T + 20) : swapped
+    const closed = sheetOf(swapped, { kind: 'none' }, T + 30)
+    expect({
+      opened: [opened.settleAt, sheetLive(opened, T), sheetWakeIn(opened, T)],
+      refreshed: [refreshed.card?.pending, refreshed.settleAt],
+      closed: { sheet: closed, live: sheetLive(closed, T + 5000), wake: sheetWakeIn(closed, T + 30) },
+    }).toEqual({
+      opened: [null, true, null],
+      refreshed: [true, T + 310],
+      closed: { sheet: { card: swapped.card, open: false, settleAt: null }, live: false, wake: null },
+    })
+  })
+
+  it('the same surface at a later time returns the same sheet object, so the render-phase update cannot loop', () => {
+    const both = stateAfter([known, address, host])
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(after(both, approveAddress)), T + 10)
+    const card = swapped.card
+    expect(card === null ? null : sheetOf(swapped, card, T + 900)).toBe(swapped)
   })
 })

@@ -331,23 +331,35 @@ export const SWAP_INERT_MS = 300
 export interface SheetState {
   readonly card: AskSurface | null
   readonly open: boolean
-  readonly inert: boolean
+  readonly settleAt: number | null
 }
 
-export const CLOSED_SHEET: SheetState = { card: null, open: false, inert: false }
+export const CLOSED_SHEET: SheetState = { card: null, open: false, settleAt: null }
 
-export function sheetOf(sheet: SheetState, surface: Surface): SheetState {
-  if (surface.kind !== 'ask') return sheet.open ? { card: sheet.card, open: false, inert: false } : sheet
+function settleAfterSwap(shown: string | null, settleAt: number | null, next: string, now: number): number | null {
+  if (shown === null) return null
+  return shown === next ? settleAt : now + SWAP_INERT_MS
+}
+
+function liveAt(settleAt: number | null, now: number): boolean {
+  return settleAt === null || now >= settleAt
+}
+
+function wakeIn(settleAt: number | null, now: number): number | null {
+  return settleAt === null || now >= settleAt ? null : settleAt - now
+}
+
+export function sheetOf(sheet: SheetState, surface: Surface, now: number): SheetState {
+  if (surface.kind !== 'ask') return sheet.open ? { card: sheet.card, open: false, settleAt: null } : sheet
   if (sheet.open && sheet.card === surface) return sheet
-  const swapped = sheet.open && sheet.card !== null && sheet.card.ask.key !== surface.ask.key
-  const same = sheet.open && sheet.card?.ask.key === surface.ask.key
-  return { card: surface, open: true, inert: swapped || (same && sheet.inert) }
+  const shown = sheet.open && sheet.card !== null ? sheet.card.ask.key : null
+  return { card: surface, open: true, settleAt: settleAfterSwap(shown, sheet.settleAt, surface.ask.key, now) }
 }
 
-export function sheetSettled(sheet: SheetState, key: AskKey): SheetState {
-  return sheet.inert && sheet.card?.ask.key === key ? { ...sheet, inert: false } : sheet
+export function sheetLive(sheet: SheetState, now: number): boolean {
+  return sheet.open && liveAt(sheet.settleAt, now)
 }
 
-export function sheetLive(sheet: SheetState): boolean {
-  return sheet.open && !sheet.inert
+export function sheetWakeIn(sheet: SheetState, now: number): number | null {
+  return sheet.open ? wakeIn(sheet.settleAt, now) : null
 }

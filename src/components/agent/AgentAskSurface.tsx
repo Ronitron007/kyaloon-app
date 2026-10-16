@@ -4,7 +4,7 @@ import { BottomSheet, Button, LinkButton, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
 import type { Surface, UiAction } from './agent-ui-model'
-import { CLOSED_SHEET, SWAP_INERT_MS, askCopyOf, choiceButtonsOf, listingRowsOf, reviewOf, sheetLive, sheetOf, sheetSettled, type AskSurface, type FactRow, type SheetState } from './agent-ui-view'
+import { CLOSED_SHEET, askCopyOf, choiceButtonsOf, listingRowsOf, reviewOf, sheetLive, sheetOf, sheetWakeIn, type AskSurface, type FactRow, type SheetState } from './agent-ui-view'
 import { pressHandlers, sheetMotion } from './agent-ui-trace'
 import { BUYING_AGENT_NOTICE, OWNER_VALUE_MARKER, type NoticeBlock } from './consent-notice'
 
@@ -142,21 +142,23 @@ interface AskSheetProps {
 
 function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElement {
   const [kept, setKept] = useState<SheetState>(CLOSED_SHEET)
-  const sheet = sheetOf(kept, surface)
+  const [, setTick] = useState(0)
+  const now = Date.now()
+  const sheet = sheetOf(kept, surface, now)
   if (sheet !== kept) setKept(sheet)
   const card = sheet.card
-  const settling = sheet.inert && card !== null ? card.ask.key : null
+  const wake = sheetWakeIn(sheet, now)
   useEffect(() => {
-    if (settling === null) return
-    const timer = setTimeout(() => setKept((current) => sheetSettled(current, settling)), SWAP_INERT_MS)
+    if (wake === null) return
+    const timer = setTimeout(() => setTick((tick) => tick + 1), wake)
     return () => clearTimeout(timer)
-  }, [settling])
+  }, [wake])
   return (
     <BottomSheet isOpen={sheet.open} onOpenChange={ignoreClose}>
       <BottomSheet.Portal>
         <BottomSheet.Overlay isCloseOnPress={false} />
         <BottomSheet.Content enablePanDownToClose={false} enableOverDrag={false} {...SHEET_MOTION}>
-          {card === null ? null : <AskCard key={card.ask.key} surface={card} live={sheetLive(sheet)} onOpenChat={onOpenChat} dispatch={dispatch} />}
+          {card === null ? null : <AskCard key={card.ask.key} surface={card} live={sheetLive(sheet, now)} onOpenChat={onOpenChat} dispatch={dispatch} />}
         </BottomSheet.Content>
       </BottomSheet.Portal>
     </BottomSheet>
