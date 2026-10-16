@@ -326,6 +326,49 @@ export function choiceButtonsOf(choices: readonly Choice[], enabled: readonly Ch
 
 export type AskSurface = Extract<Surface, { readonly kind: 'ask' }>
 
+export type CardBlock =
+  | { readonly kind: 'heading'; readonly title: string; readonly body: string | null }
+  | { readonly kind: 'note'; readonly text: string }
+  | { readonly kind: 'listing'; readonly rows: ListingRows }
+  | { readonly kind: 'review'; readonly review: ReviewView }
+  | { readonly kind: 'fact'; readonly text: string }
+  | { readonly kind: 'agent_says'; readonly text: string }
+  | { readonly kind: 'elsewhere'; readonly chatId: string }
+
+export interface AskCardView {
+  readonly key: AskKey
+  readonly live: boolean
+  readonly body: readonly CardBlock[]
+  readonly footer: readonly ChoiceButton[]
+}
+
+function familyBlocks(ask: OpenAsk, task: TaskState | null): readonly CardBlock[] {
+  switch (ask.family) {
+    case 'listing':
+      return [{ kind: 'listing', rows: listingRowsOf(ask.input, task) }]
+    case 'payment':
+      return [{ kind: 'review', review: reviewOf(ask.input, task) }]
+    case 'resolve':
+    case 'commit':
+    case 'approve':
+      return []
+  }
+}
+
+export function askCardOf(surface: AskSurface, live: boolean): AskCardView {
+  const { ask, task } = surface
+  const copy = askCopyOf(ask, task)
+  const body: readonly CardBlock[] = [
+    { kind: 'heading', title: copy.title, body: copy.body },
+    ...copy.notes.map((text): CardBlock => ({ kind: 'note', text })),
+    ...familyBlocks(ask, task),
+    ...copy.facts.map((text): CardBlock => ({ kind: 'fact', text })),
+    ...(copy.agentSays === null ? [] : [{ kind: 'agent_says', text: copy.agentSays } satisfies CardBlock]),
+    ...(surface.elsewhere ? [{ kind: 'elsewhere', chatId: ask.chatId } satisfies CardBlock] : []),
+  ]
+  return { key: ask.key, live, body, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
+}
+
 export const SWAP_INERT_MS = 300
 
 export interface SheetState {
@@ -362,6 +405,24 @@ export function sheetLive(sheet: SheetState, now: number): boolean {
 
 export function sheetWakeIn(sheet: SheetState, now: number): number | null {
   return sheet.open ? wakeIn(sheet.settleAt, now) : null
+}
+
+export function sheetCardOf(sheet: SheetState, now: number): AskCardView | null {
+  return sheet.card === null ? null : askCardOf(sheet.card, sheetLive(sheet, now))
+}
+
+const SHEET_HANDLE_HEIGHT = 24
+
+const SHEET_TOP_GAP = 12
+
+export interface SheetBounds {
+  readonly sheet: number
+  readonly content: number
+}
+
+export function sheetBoundsOf(screen: { readonly height: number }, insets: { readonly top: number }): SheetBounds {
+  const sheet = screen.height - insets.top - SHEET_TOP_GAP
+  return { sheet, content: sheet - SHEET_HANDLE_HEIGHT }
 }
 
 export type BannerKey = AskKey | 'free'

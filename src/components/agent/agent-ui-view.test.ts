@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseContract, type TaskState } from '../../agent/agent-contracts'
 import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
-import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
+import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
 import { askKey, bannerOf, choicesOf, initialState, openAskOf, reduceAgentUi, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
 import {
@@ -21,16 +21,21 @@ import {
   rupees,
   NO_BANNER,
   SWAP_INERT_MS,
+  askCardOf,
   bannerSwapOf,
   bannerViewOf,
   bannerWakeIn,
+  sheetBoundsOf,
+  sheetCardOf,
   sheetLive,
   sheetOf,
   sheetWakeIn,
   startCardFor,
   startDeadlineOf,
   startFactsOf,
+  type AskSurface,
   type BannerSwap,
+  type CardBlock,
   type SheetState,
 } from './agent-ui-view'
 
@@ -579,5 +584,108 @@ describe('the take-over banner between a free hold and an ask (B3-2)', () => {
     const shown = bannerSwapOf(bannerSwapOf(NO_BANNER, bannerOf(stateAfter(holding)), T), ask, T + 10)
     const again = ask?.kind === 'ask' ? bannerSwapOf(shown, { ...ask, pending: true }, T + 900) : null
     expect(again).toBe(shown)
+  })
+})
+
+describe('a tall ask card scrolls its body and keeps its buttons in a fixed footer (B3-1)', () => {
+  const B = 'chat-b'
+  const known: SystemEvent = { type: 'chats_known', chatIds: [CHAT, B], activeChatId: CHAT }
+  const running: SystemEvent = {
+    type: 'snapshot',
+    agent: 'running',
+    chats: [
+      { chatId: CHAT, task: runningTask(), step: null },
+      { chatId: B, task: runningTask(), step: null },
+    ],
+  }
+
+  function surfaceFor(event: SystemEvent): AskSurface {
+    const surface = surfaceOf(stateAfter([known, running, event]))
+    if (surface.kind !== 'ask') throw new Error(`expected an ask surface, got ${surface.kind}`)
+    return surface
+  }
+
+  function shapeOf(block: CardBlock): string {
+    switch (block.kind) {
+      case 'review':
+        return `review ${block.review.lines.length} lines ${block.review.flags.length} flags`
+      case 'listing':
+        return `listing ${block.rows.chose.length} chose ${block.rows.onPage.length} on page`
+      default:
+        return block.kind
+    }
+  }
+
+  const tallPay: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: false, input: TALL_SEEDS.payment } }
+  const tallListing: SystemEvent = { type: 'ask_opened', request: { tool: 'confirm_listing', chatId: B, toolUseId: 'toolu_listing', recovered: false, input: TALL_SEEDS.listing } }
+
+  it('the tall seeds sit at the contract maximum and pass their schemas', () => {
+    const pay = TALL_SEEDS.payment
+    const observed = TALL_SEEDS.listing.observed
+    expect({
+      pay: parseContract('StopAtPaymentInput', pay).ok,
+      listing: parseContract('ConfirmListingInput', TALL_SEEDS.listing).ok,
+      lines: pay.lines.length,
+      sizes: [...new Set(pay.lines.map((line) => [line.title.length, line.pack?.length, line.seller?.length].join(' ')))],
+      fields: [pay.fees_inr, pay.discount_inr, pay.coupon?.length, pay.address_label?.length, pay.delivery_slot?.length],
+      evidence: TALL_SEEDS.listing.evidence.length,
+      observed: [observed?.title?.length, observed?.pack?.length, observed?.strength?.length, observed?.seller?.length],
+    }).toEqual({ pay: true, listing: true, lines: 10, sizes: ['120 60 80'], fields: [49, 150, 40, 40, 60], evidence: 300, observed: [200, 60, 60, 80] })
+  })
+
+  it('the payment card at the contract maximum puts every choice button in the footer, and the body holds every line and every flag', () => {
+    const shape = (event: SystemEvent) => {
+      const card = askCardOf(surfaceFor(event), true)
+      return { body: card.body.map(shapeOf), footer: card.footer.map((button) => [button.label, button.disabled]) }
+    }
+    const recovered: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: true, input: TALL_SEEDS.payment } }
+    expect({ fresh: shape(tallPay), recovered: shape(recovered) }).toEqual({
+      fresh: {
+        body: ['heading', 'review 10 lines 4 flags'],
+        footer: [
+          ['I will pay', false],
+          ['Do not buy', false],
+        ],
+      },
+      recovered: {
+        body: ['heading', 'note', 'review 10 lines 4 flags'],
+        footer: [
+          ['I paid', false],
+          ['I did not pay', false],
+          ['I will pay', false],
+        ],
+      },
+    })
+  })
+
+  it('the listing card at the contract maximum from another chat puts the evidence and the Open chat block in the body, and only the choices in the footer', () => {
+    const card = askCardOf(surfaceFor(tallListing), true)
+    expect({ body: card.body.map(shapeOf), footer: card.footer.map((button) => button.label), says: card.body.find((block) => block.kind === 'agent_says') }).toEqual({
+      body: ['heading', 'listing 2 chose 4 on page', 'agent_says', 'elsewhere'],
+      footer: ['Use this listing', 'Find another listing', 'End task'],
+      says: { kind: 'agent_says', text: TALL_SEEDS.listing.evidence },
+    })
+  })
+
+  it('the card of a sheet follows the settle rule, so a swapped tall card has every footer button off until it settles', () => {
+    const T = 1_760_000_000_000
+    const both = stateAfter([known, running, tallListing, tallPay])
+    const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(reduceAgentUi(both, { type: 'choose', key: askKey(B, 'toolu_listing'), choice: 'accept', at: 0 }).state), T + 10)
+    const at = (now: number) => {
+      const card = sheetCardOf(swapped, now)
+      return card === null ? null : { key: card.key, live: card.live, off: card.footer.map((button) => button.disabled) }
+    }
+    expect({ inert: at(T + 10), settled: at(T + 310), closed: sheetCardOf(CLOSED_SHEET, T) }).toEqual({
+      inert: { key: askKey(CHAT, 'toolu_pay'), live: false, off: [true, true] },
+      settled: { key: askKey(CHAT, 'toolu_pay'), live: true, off: [false, false] },
+      closed: null,
+    })
+  })
+
+  it('the sheet bounds keep the sheet top below the status bar and leave room for the handle above the content', () => {
+    expect([sheetBoundsOf({ height: 667 }, { top: 20 }), sheetBoundsOf({ height: 874 }, { top: 62 })]).toEqual([
+      { sheet: 635, content: 611 },
+      { sheet: 800, content: 776 },
+    ])
   })
 })

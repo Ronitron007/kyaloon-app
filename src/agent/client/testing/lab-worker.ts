@@ -7,7 +7,7 @@ import {
   type StopAtPaymentInput,
 } from '../../agent-contracts'
 import { buildLabContext, labTaskId } from '../../browser/lab'
-import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from './control-seeds'
+import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from './control-seeds'
 import { createFakeWorker, type WorkerOut } from './fake-worker'
 
 const LAB_PAGE_URL = 'https://example.com/'
@@ -48,15 +48,19 @@ const LAB_USAGES: readonly LabUsage[] = [
   { line: { name: 'step-drop-ack', args: [] }, call: { kind: 'step-drop-ack' } },
   { line: { name: 'status', args: [] }, call: { kind: 'status' } },
   ...usages('listing', LISTING_SEEDS, (input) => ({ tool: 'confirm_listing', input })),
+  { line: { name: 'listing', args: ['tall'] }, call: { kind: 'control', tool: 'confirm_listing', input: TALL_SEEDS.listing } },
   ...usages('handoff', HANDOFF_SEEDS, (input) => ({ tool: 'request_handoff', input })),
   ...usages('approval', APPROVAL_SEEDS, (input) => ({ tool: 'request_handoff', input })),
   { line: { name: 'pay', args: [] }, call: { kind: 'control', tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain } },
   { line: { name: 'pay', args: ['flagged'] }, call: { kind: 'control', tool: 'stop_at_payment', input: PAYMENT_SEEDS.flagged } },
+  { line: { name: 'pay', args: ['tall'] }, call: { kind: 'control', tool: 'stop_at_payment', input: TALL_SEEDS.payment } },
 ]
 
 function usageText(line: LabLine): string {
   return [line.name, ...line.args].join(' ')
 }
+
+export const LAB_USAGE_LINES: readonly string[] = LAB_USAGES.map((usage) => usageText(usage.line))
 
 export function parseLabLine(line: string): LabLine | null {
   const [name, ...args] = line.trim().split(/\s+/)

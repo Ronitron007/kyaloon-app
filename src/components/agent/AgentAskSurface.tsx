@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import { Linking, ScrollView, Text, View } from 'react-native'
+import { Linking, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { BottomSheet, Button, LinkButton, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
 import type { Surface, UiAction } from './agent-ui-model'
-import { CLOSED_SHEET, askCopyOf, choiceButtonsOf, listingRowsOf, reviewOf, sheetLive, sheetOf, sheetWakeIn, type AskSurface, type FactRow, type SheetState } from './agent-ui-view'
+import { CLOSED_SHEET, sheetBoundsOf, sheetCardOf, sheetOf, sheetWakeIn, type AskCardView, type CardBlock, type FactRow, type ListingRows as ListingRowsView, type ReviewView, type SheetState } from './agent-ui-view'
 import { pressHandlers, sheetMotion } from './agent-ui-trace'
 import { BUYING_AGENT_NOTICE, OWNER_VALUE_MARKER, type NoticeBlock } from './consent-notice'
 
@@ -39,9 +39,7 @@ function Lines({ heading, lines }: { readonly heading: string; readonly lines: r
   )
 }
 
-function ReviewRows({ surface }: { readonly surface: AskSurface }): ReactElement | null {
-  if (surface.ask.family !== 'payment') return null
-  const review = reviewOf(surface.ask.input, surface.task)
+function ReviewRows({ review }: { readonly review: ReviewView }): ReactElement {
   return (
     <View className="gap-3">
       <View className="gap-2">
@@ -66,9 +64,7 @@ function ReviewRows({ surface }: { readonly surface: AskSurface }): ReactElement
   )
 }
 
-function ListingRows({ surface }: { readonly surface: AskSurface }): ReactElement | null {
-  if (surface.ask.family !== 'listing') return null
-  const rows = listingRowsOf(surface.ask.input, surface.task)
+function ListingRows({ rows }: { readonly rows: ListingRowsView }): ReactElement {
   return (
     <View className="gap-3">
       <Lines heading={SHEET_COPY.youChose} lines={rows.chose} />
@@ -78,52 +74,66 @@ function ListingRows({ surface }: { readonly surface: AskSurface }): ReactElemen
   )
 }
 
-interface AskCardProps {
-  readonly surface: AskSurface
+interface CardBlockProps {
+  readonly block: CardBlock
   readonly live: boolean
+  readonly onOpenChat: (chatId: string) => void
+}
+
+function CardBlockView({ block, live, onOpenChat }: CardBlockProps): ReactElement {
+  switch (block.kind) {
+    case 'heading':
+      return (
+        <View className="gap-1.5">
+          <BottomSheet.Title>{block.title}</BottomSheet.Title>
+          {block.body === null ? null : <BottomSheet.Description className="text-base">{block.body}</BottomSheet.Description>}
+        </View>
+      )
+    case 'note':
+      return <Text className="text-base text-warning">{block.text}</Text>
+    case 'listing':
+      return <ListingRows rows={block.rows} />
+    case 'review':
+      return <ReviewRows review={block.review} />
+    case 'fact':
+      return <Text className="text-base text-foreground">{block.text}</Text>
+    case 'agent_says':
+      return (
+        <View className="gap-0.5">
+          <Text className="text-sm text-muted">{SHEET_COPY.agentSays}</Text>
+          <Text className="text-sm text-muted">{block.text}</Text>
+        </View>
+      )
+    case 'elsewhere':
+      return (
+        <View className="gap-2">
+          <Separator />
+          <Text className="text-base text-foreground">{SHEET_COPY.elsewhere}</Text>
+          <Button variant="outline" isDisabled={!live} onPress={() => onOpenChat(block.chatId)}>
+            <Button.Label>{SHEET_COPY.openChat}</Button.Label>
+          </Button>
+        </View>
+      )
+  }
+}
+
+interface AskCardProps {
+  readonly card: AskCardView
   readonly onOpenChat: (chatId: string) => void
   readonly dispatch: Dispatch
 }
 
-function AskCard({ surface, live, onOpenChat, dispatch }: AskCardProps): ReactElement {
-  const { ask } = surface
-  const copy = askCopyOf(ask, surface.task)
+function AskCard({ card, onOpenChat, dispatch }: AskCardProps): ReactElement {
   return (
-    <View pointerEvents={live ? 'auto' : 'none'} accessibilityElementsHidden={!live} className="gap-4 px-5 pb-8 pt-2">
-      <View className="gap-1.5">
-        <BottomSheet.Title>{copy.title}</BottomSheet.Title>
-        {copy.body === null ? null : <BottomSheet.Description className="text-base">{copy.body}</BottomSheet.Description>}
-      </View>
-      {copy.notes.map((note) => (
-        <Text key={note} className="text-base text-warning">
-          {note}
-        </Text>
-      ))}
-      <ListingRows surface={surface} />
-      <ReviewRows surface={surface} />
-      {copy.facts.map((fact) => (
-        <Text key={fact} className="text-base text-foreground">
-          {fact}
-        </Text>
-      ))}
-      {copy.agentSays === null ? null : (
-        <View className="gap-0.5">
-          <Text className="text-sm text-muted">{SHEET_COPY.agentSays}</Text>
-          <Text className="text-sm text-muted">{copy.agentSays}</Text>
-        </View>
-      )}
-      {surface.elsewhere ? (
-        <View className="gap-2">
-          <Separator />
-          <Text className="text-base text-foreground">{SHEET_COPY.elsewhere}</Text>
-          <Button variant="outline" isDisabled={!live} onPress={() => onOpenChat(ask.chatId)}>
-            <Button.Label>{SHEET_COPY.openChat}</Button.Label>
-          </Button>
-        </View>
-      ) : null}
+    <View pointerEvents={card.live ? 'auto' : 'none'} accessibilityElementsHidden={!card.live} className="shrink gap-4 px-5 pb-8 pt-2">
+      <ScrollView className="shrink grow-0" contentContainerClassName="gap-4">
+        {card.body.map((block, index) => (
+          <CardBlockView key={`${index}:${block.kind}`} block={block} live={card.live} onOpenChat={onOpenChat} />
+        ))}
+      </ScrollView>
       <View className="gap-2">
-        {choiceButtonsOf(surface.choices, surface.enabled, live).map((button) => (
-          <Button key={button.choice} variant={button.tone} isDisabled={button.disabled} {...pressHandlers('sheet', ask.key, button.choice, () => dispatch({ type: 'choose', key: ask.key, choice: button.choice }))}>
+        {card.footer.map((button) => (
+          <Button key={button.choice} variant={button.tone} isDisabled={button.disabled} {...pressHandlers('sheet', card.key, button.choice, () => dispatch({ type: 'choose', key: card.key, choice: button.choice }))}>
             <Button.Label>{button.label}</Button.Label>
           </Button>
         ))}
@@ -141,24 +151,34 @@ interface AskSheetProps {
 }
 
 function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElement {
+  const screen = useWindowDimensions()
+  const insets = useSafeAreaInsets()
   const [kept, setKept] = useState<SheetState>(CLOSED_SHEET)
   const [, setTick] = useState(0)
   const now = Date.now()
   const sheet = sheetOf(kept, surface, now)
   if (sheet !== kept) setKept(sheet)
-  const card = sheet.card
   const wake = sheetWakeIn(sheet, now)
   useEffect(() => {
     if (wake === null) return
     const timer = setTimeout(() => setTick((tick) => tick + 1), wake)
     return () => clearTimeout(timer)
   }, [wake])
+  const card = sheetCardOf(sheet, now)
+  const bounds = sheetBoundsOf(screen, insets)
   return (
     <BottomSheet isOpen={sheet.open} onOpenChange={ignoreClose}>
       <BottomSheet.Portal>
         <BottomSheet.Overlay isCloseOnPress={false} />
-        <BottomSheet.Content enablePanDownToClose={false} enableOverDrag={false} {...SHEET_MOTION}>
-          {card === null ? null : <AskCard key={card.ask.key} surface={card} live={sheetLive(sheet, now)} onOpenChat={onOpenChat} dispatch={dispatch} />}
+        <BottomSheet.Content
+          enablePanDownToClose={false}
+          enableOverDrag={false}
+          enableContentPanningGesture={false}
+          maxDynamicContentSize={bounds.sheet}
+          contentContainerProps={{ style: { maxHeight: bounds.content } }}
+          {...SHEET_MOTION}
+        >
+          {card === null ? null : <AskCard key={card.key} card={card} onOpenChat={onOpenChat} dispatch={dispatch} />}
         </BottomSheet.Content>
       </BottomSheet.Portal>
     </BottomSheet>
