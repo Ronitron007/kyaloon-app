@@ -71,6 +71,10 @@ function isFree(state: AgentUiState): boolean {
   return state.control.mode === 'user' && state.control.hold?.kind === 'free'
 }
 
+function holdOf(state: AgentUiState): { readonly kind: 'free' | 'stopped'; readonly chatId: string } | null {
+  return state.control.mode === 'user' ? state.control.hold : null
+}
+
 const FC_SEED = process.env.FC_SEED === undefined || process.env.FC_SEED === '' ? null : Number(process.env.FC_SEED)
 
 function params(numRuns: number): { readonly numRuns: number; readonly seed?: number } {
@@ -1134,6 +1138,18 @@ const CAP_TAILS: { readonly [P in CapPath]: readonly CapStep[] } = {
   held_ask: [() => ({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })],
 }
 
+function holdWithStart(hold: 'free' | 'stopped'): Driver {
+  const d = driver()
+  d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+  d.send({ type: 'route_focused', chatId: CHAT })
+  d.send({ type: 'consent_loaded', granted: true })
+  d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: startTask(), step: null }] })
+  d.send({ type: 'free_take_over' })
+  d.send({ type: 'mode_replied', seq: 1, reply: USER })
+  if (hold === 'stopped') d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+  return d
+}
+
 function heldLoginWithStart(): Driver {
   const d = driver()
   d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
@@ -1245,6 +1261,40 @@ describe('M3: the Start and consent transitions', () => {
       call: null,
       presentation: { kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY },
       start: 'starting',
+    })
+  })
+
+  it('a Start tapped during a free hold opens no resume of its own while the hold exists, and goes out after Resume agent hands the page back (C3-6)', () => {
+    const d = holdWithStart('free')
+    const tapped = d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
+    const during = [d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT_B }), d.send({ type: 'route_focused', chatId: CHAT_B })]
+    const waiting = { hold: holdOf(d.state), call: d.state.modeCall, phase: d.state.starts.get(B_START_KEY)?.kind }
+    const close = d.send({ type: 'free_resume' })
+    const owner = d.state.modeCall?.owner
+    expect({ tapped, during, waiting, close, owner, sent: d.send({ type: 'mode_replied', seq: 2, reply: AGENT }) }).toEqual({
+      tapped: [],
+      during: [[], []],
+      waiting: { hold: { kind: 'free', chatId: CHAT }, call: null, phase: 'starting' },
+      close: [{ type: 'resume', seq: 2 }],
+      owner: { kind: 'free', chatId: CHAT },
+      sent: [{ type: 'start', key: B_START_KEY, request: B_REQUEST }],
+    })
+  })
+
+  it('a Start tapped during a stopped hold opens no resume of its own while the hold exists, and goes out after Close hands the page back (C3-6)', () => {
+    const d = holdWithStart('stopped')
+    const tapped = d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
+    const during = [d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT_B }), d.send({ type: 'route_focused', chatId: CHAT_B })]
+    const waiting = { hold: holdOf(d.state), call: d.state.modeCall, phase: d.state.starts.get(B_START_KEY)?.kind }
+    const close = d.send({ type: 'free_resume' })
+    const owner = d.state.modeCall?.owner
+    expect({ tapped, during, waiting, close, owner, sent: d.send({ type: 'mode_replied', seq: 2, reply: AGENT }) }).toEqual({
+      tapped: [],
+      during: [[], []],
+      waiting: { hold: { kind: 'stopped', chatId: CHAT }, call: null, phase: 'starting' },
+      close: [{ type: 'resume', seq: 2 }],
+      owner: { kind: 'handback' },
+      sent: [{ type: 'start', key: B_START_KEY, request: B_REQUEST }],
     })
   })
 
