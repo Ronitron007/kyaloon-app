@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'WebKit'
+  s.frameworks = 'WebKit', 'CoreLocation'
 
   # The adapter files, plus the plain Swift core. The check program and the tests stay out.
   s.source_files = [

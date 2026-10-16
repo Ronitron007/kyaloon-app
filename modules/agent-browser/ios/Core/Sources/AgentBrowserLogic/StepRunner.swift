@@ -18,6 +18,7 @@ public final class StepRunner {
   private let clock: MonotonicClock
   public let settings: RuntimeSettings
   public let activity: AppActivity
+  private let location: LocationProvider?
   private let onHighlight: ((PageRect) -> Void)?
 
   private let lock = NSLock()
@@ -80,6 +81,7 @@ public final class StepRunner {
     clock: MonotonicClock,
     settings: RuntimeSettings = .standard,
     activity: AppActivity = AppActivity(),
+    location: LocationProvider? = nil,
     onHighlight: ((PageRect) -> Void)? = nil
   ) {
     self.driver = driver
@@ -88,6 +90,7 @@ public final class StepRunner {
     self.clock = clock
     self.settings = settings
     self.activity = activity
+    self.location = location
     self.onHighlight = onHighlight
   }
 
@@ -290,10 +293,38 @@ public final class StepRunner {
     case "switch_tab":
       guard let tab = action.index else { return refused(.notRun, "invalid_action") }
       return driver.switchTab(to: tab) ? Acted(result: ActionResult(index: index, type: action.type, status: .ok)) : refused(.notRun, "tab_missing")
+    case "get_location":
+      guard let location else { return refused(.notRun, "not_sent", "phase_unavailable") }
+      return locate(with: location, index: index, type: action.type, deadlineMs: deadline)
     case _ where Self.pageActions.contains(action.type):
       return pageAct(action, row: row, rawAction: rawAction, index: index, endMs: endMs)
     default:
       return refused(.notRun, "not_sent", "phase_unavailable")
+    }
+  }
+
+  private func locate(with location: LocationProvider, index: Int, type: String, deadlineMs: Int) -> Acted {
+    let end = clock.nowMs() + deadlineMs
+    let fix = location.locate(deadlineMs: deadlineMs)
+    while !activity.isActive, clock.nowMs() < end {
+      clock.pause(ms: settings.pollMs)
+    }
+    func result(_ status: ActionStatus, _ reason: String? = nil, _ detail: String? = nil) -> Acted {
+      Acted(result: ActionResult(index: index, type: type, status: status, reason: reason, detail: detail))
+    }
+    switch fix {
+    case .located(let latitude, let longitude, let accuracyM):
+      guard let line = LocationRead.line(latitude: latitude, longitude: longitude, accuracyM: accuracyM) else {
+        return result(.noEffect, "no_change", "location_unavailable")
+      }
+      var acted = result(.ok)
+      acted.read = ActRead(kind: LocationRead.kind, lines: [line])
+      return acted
+    case .denied: return result(.notRun, "location_denied")
+    case .restricted: return result(.notRun, "location_denied", "restricted")
+    case .servicesOff: return result(.notRun, "location_denied", "services_off")
+    case .unavailable: return result(.noEffect, "no_change", "location_unavailable")
+    case .timedOut: return result(.timeout, "deadline")
     }
   }
 
