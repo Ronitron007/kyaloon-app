@@ -155,6 +155,18 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
     expect(await process.connect()).not.toBeNull()
   })
 
+  it('the store disposes itself when the agent stops: a later page touch starts no hand-back, and the store state stays as it was (B9)', async () => {
+    const rig = track(createRig())
+    const { store, process } = await created(rig)
+    store.viewMounted()
+    await rig.heal()
+    const before = store.getState()
+    await process.client.stop({ forget: false })
+    rig.native.touchPage(process.id)
+    await rig.heal()
+    expect({ ops: modeOps(rig, process.id), same: store.getState() === before, native: rig.native.mode(process.id) }).toEqual({ ops: [], same: true, native: 'user' })
+  })
+
   it('an exact listing gets auto_accepted, and the store holds no ask', async () => {
     const rig = track(createRig())
     const { store } = await wired(rig)

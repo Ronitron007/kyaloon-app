@@ -48,6 +48,18 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
   let disposed = false
   const waiters = new Map<AskKey, Waiter[]>()
   const listeners = new Set<() => void>()
+  const cleanups: (() => void)[] = []
+
+  const own = (cleanup: () => void): void => {
+    if (disposed) cleanup()
+    else cleanups.push(cleanup)
+  }
+
+  const dispose = (): void => {
+    if (disposed) return
+    disposed = true
+    for (const cleanup of cleanups.splice(0)) cleanup()
+  }
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -61,6 +73,7 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
 
   const apply = (event: UiAction | SystemEvent): void => {
     if (disposed) return
+    if (deps.agent.phase() === 'stopped') return dispose()
     const previous = state
     const before = chatsToRead(state)
     const reduced = reduceAgentUi(state, { ...event, at: deps.now() })
@@ -175,12 +188,14 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
     })
   }
 
-  const detachUi = deps.agent.attachUi({ answer })
-  const unsubscribe = deps.agent.subscribe(readSnapshot)
+  own(deps.agent.attachUi({ answer }))
+  own(deps.agent.subscribe(readSnapshot))
   const modeListener = deps.native.addListener('onModeChange', (event) => {
     const mode = parseContract('NativeMode', event.mode)
     if (mode.ok) apply({ type: 'mode_changed', mode: mode.value })
   })
+  own(() => modeListener.remove())
+
   void deps.consent.load(deps.agent.userId).then(
     (granted) => apply({ type: 'consent_loaded', granted }),
     (error: unknown) => {
@@ -201,13 +216,7 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
     dispatch: apply,
     setChats: (chatIds, activeChatId) => apply({ type: 'chats_known', chatIds, activeChatId }),
     viewMounted: () => apply({ type: 'view_mounted' }),
-    dispose: () => {
-      if (disposed) return
-      disposed = true
-      detachUi()
-      unsubscribe()
-      modeListener.remove()
-    },
+    dispose,
   }
 }
 
