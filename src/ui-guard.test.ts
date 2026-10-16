@@ -10,6 +10,8 @@ import chatComposer from './components/chat/composer/ChatComposer.tsx?raw'
 import mentionPickList from './components/chat/composer/MentionPickList.tsx?raw'
 import historyDrawer from './components/chat/HistoryDrawer.tsx?raw'
 import chatIcons from './components/icons/ChatIcons.tsx?raw'
+import agentBrowserLayer from './components/agent/AgentBrowserLayer.tsx?raw'
+import agentUiProvider from './components/agent/AgentUiProvider.tsx?raw'
 import productSheet from './components/chat/ProductSheet.tsx?raw'
 import toolCards from './components/chat/ToolCards.tsx?raw'
 import userMessageText from './components/chat/UserMessageText.tsx?raw'
@@ -29,6 +31,8 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'src/components/chat/ChatHeader.tsx', source: chatHeader, styles: 0 },
   { file: 'src/components/chat/HistoryDrawer.tsx', source: historyDrawer, styles: 1 },
   { file: 'src/components/icons/ChatIcons.tsx', source: chatIcons, styles: 0 },
+  { file: 'src/components/agent/AgentUiProvider.tsx', source: agentUiProvider, styles: 0 },
+  { file: 'src/components/agent/AgentBrowserLayer.tsx', source: agentBrowserLayer, styles: 0 },
 ]
 
 describe('04c UI guard', () => {

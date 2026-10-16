@@ -1,0 +1,230 @@
+import { toPaise, type ConfirmListingInput, type Identity, type RequestHandoffInput, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
+import type { StartRequest } from '../../agent/client'
+import {
+  APPROVAL_COPY,
+  BANNER_COPY,
+  HANDOFF_COPY,
+  NOTICE_COPY,
+  PAYMENT_FLAG_COPY,
+  RECOVERED_COPY,
+  REVIEW_COPY,
+  SHEET_COPY,
+  START_CARD_COPY,
+  STATUS_COPY,
+  TAP_PAY,
+  UPI_FALLBACK,
+  VERDICT_COPY,
+  fill,
+  type CardCopy,
+} from './agent-ui-copy'
+import { paymentFlagsOf, type AskFamily, type Banner, type Choice, type OpenAsk } from './agent-ui-model'
+
+export interface FactRow {
+  readonly label: string
+  readonly value: string
+  readonly strong: boolean
+}
+
+export interface AskCopy {
+  readonly title: string
+  readonly body: string | null
+  readonly facts: readonly string[]
+  readonly agentSays: string | null
+  readonly notes: readonly string[]
+}
+
+export interface ListingRows {
+  readonly chose: readonly string[]
+  readonly onPage: readonly string[]
+}
+
+export interface ReviewLine {
+  readonly title: string
+  readonly detail: string
+  readonly amount: string
+}
+
+export interface ReviewView {
+  readonly lines: readonly ReviewLine[]
+  readonly before: readonly FactRow[]
+  readonly total: FactRow
+  readonly after: readonly FactRow[]
+  readonly flags: readonly string[]
+}
+
+export interface BannerText {
+  readonly title: string | null
+  readonly lines: readonly string[]
+  readonly notice: string | null
+}
+
+export type ChoiceTone = 'primary' | 'secondary' | 'danger-soft'
+
+export function inrDigits(amount: number): string {
+  const paise = toPaise(amount)
+  const whole = String(Math.floor(paise / 100))
+  const head = whole.slice(0, -3)
+  const grouped = head === '' ? whole : `${head.replace(/\B(?=(\d{2})+$)/g, ',')},${whole.slice(-3)}`
+  const rest = paise % 100
+  return rest === 0 ? grouped : `${grouped}.${String(rest).padStart(2, '0')}`
+}
+
+export function rupees(amount: number): string {
+  return `₹${inrDigits(amount)}`
+}
+
+export function clockTime(ms: number): string {
+  const at = new Date(ms)
+  const hour = at.getHours()
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(at.getMinutes()).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`
+}
+
+function row(label: string, value: string, strong = false): FactRow {
+  return { label, value, strong }
+}
+
+function productLine(identity: Identity): string {
+  return `${identity.brand} ${identity.name}`
+}
+
+function packLine(identity: Identity): string {
+  const pack = identity.packQuantity === undefined || identity.packUnit === undefined ? [] : [`${identity.packQuantity} ${identity.packUnit}`]
+  return [...pack, `${identity.strengthPerServing} ${identity.strengthUnit} ${identity.form}`].join(' · ')
+}
+
+export function startFactsOf(task: TaskState, request: StartRequest | null): readonly FactRow[] {
+  const targetId = request?.targetId ?? task.start_grant?.target_id
+  const target = task.spec.targets.find((candidate) => candidate.targetId === targetId) ?? task.spec.targets[0]
+  const totalLimit = request?.settings.max_total_inr ?? task.settings?.max_total_inr ?? task.spec.caps.max_total_inr
+  const price = target === undefined ? [] : [row(START_CARD_COPY.price, target.priceSource === 'seed' ? `${rupees(target.expectedPriceInr)} ${START_CARD_COPY.estimate}` : rupees(target.expectedPriceInr))]
+  return [
+    row(START_CARD_COPY.product, productLine(task.spec.identity)),
+    row(START_CARD_COPY.pack, packLine(task.spec.identity)),
+    ...(target === undefined ? [] : [row(START_CARD_COPY.store, target.merchantName ?? target.domain)]),
+    ...price,
+    row(START_CARD_COPY.quantity, String(task.spec.caps.quantity)),
+    row(START_CARD_COPY.unitLimit, rupees(task.spec.caps.max_unit_price_inr)),
+    row(START_CARD_COPY.totalLimit, rupees(totalLimit), true),
+  ]
+}
+
+export function startDeadlineOf(task: TaskState): string | null {
+  return task.pending === null ? null : fill(START_CARD_COPY.deadline, { time: clockTime(task.pending.expires_at) })
+}
+
+function limitValues(task: TaskState | null): Readonly<Record<string, string>> {
+  if (task === null) return {}
+  return {
+    max_unit_price_inr: inrDigits(task.spec.caps.max_unit_price_inr),
+    max_total_inr: inrDigits(task.settings?.max_total_inr ?? task.spec.caps.max_total_inr),
+    quantity: String(task.spec.caps.quantity),
+  }
+}
+
+function complete(template: string, values: Readonly<Record<string, string>>): string | null {
+  const filled = fill(template, values)
+  return /\{\w+\}/.test(filled) ? null : filled
+}
+
+function handoffCopy(input: RequestHandoffInput): CardCopy {
+  return input.kind === 'approval' && input.approval !== undefined ? APPROVAL_COPY[input.approval] : HANDOFF_COPY[input.kind]
+}
+
+function handoffFacts(input: RequestHandoffInput): readonly string[] {
+  if (input.kind === 'outside_host') return [SHEET_COPY.website]
+  if (input.kind !== 'approval' || input.approval === 'commit_method_selected') return []
+  return [SHEET_COPY.unitLimit, SHEET_COPY.totalLimit]
+}
+
+function notesOf(ask: OpenAsk): readonly string[] {
+  return [...(ask.recovered ? [RECOVERED_COPY[ask.family]] : []), ...(ask.notice === null ? [] : [NOTICE_COPY[ask.notice]])]
+}
+
+export function askCopyOf(ask: OpenAsk, task: TaskState | null): AskCopy {
+  const notes = notesOf(ask)
+  switch (ask.family) {
+    case 'listing': {
+      const copy = ask.input.verdict === 'exact' ? VERDICT_COPY.unsure : VERDICT_COPY[ask.input.verdict]
+      return { title: copy.title, body: copy.body, facts: [], agentSays: ask.input.evidence, notes }
+    }
+    case 'payment':
+      return { title: STATUS_COPY.at_payment, body: REVIEW_COPY.caption, facts: [], agentSays: null, notes }
+    case 'resolve':
+    case 'commit':
+    case 'approve': {
+      const copy = handoffCopy(ask.input)
+      const values = ask.input.host === undefined ? limitValues(task) : { ...limitValues(task), host: ask.input.host }
+      const facts = handoffFacts(ask.input).flatMap((line) => complete(line, values) ?? [])
+      return { title: copy.title, body: complete(copy.body, values), facts, agentSays: ask.input.reason, notes }
+    }
+  }
+}
+
+export function listingRowsOf(input: ConfirmListingInput, task: TaskState | null): ListingRows {
+  const chose = task === null ? [] : [productLine(task.spec.identity), packLine(task.spec.identity)]
+  const observed = input.observed
+  const onPage = observed === undefined ? [] : [observed.title, observed.pack, observed.strength, observed.seller].flatMap((line) => line ?? [])
+  return { chose, onPage }
+}
+
+export function reviewOf(input: StopAtPaymentInput, task: TaskState | null): ReviewView {
+  const values = limitValues(task)
+  return {
+    lines: input.lines.map((line) => ({
+      title: line.title,
+      detail: [line.pack, line.seller, `${line.quantity} × ${rupees(line.unit_price_inr)}`].flatMap((part) => part ?? []).join(' · '),
+      amount: rupees(line.line_total_inr),
+    })),
+    before: [
+      ...(input.fees_inr === undefined ? [] : [row(REVIEW_COPY.fees, rupees(input.fees_inr))]),
+      ...(input.discount_inr === undefined ? [] : [row(REVIEW_COPY.discount, `−${rupees(input.discount_inr)}`)]),
+      ...(input.coupon === undefined ? [] : [row(REVIEW_COPY.coupon, input.coupon)]),
+    ],
+    total: row(REVIEW_COPY.total, rupees(input.total_inr), true),
+    after: [
+      ...(input.address_label === undefined ? [] : [row(REVIEW_COPY.address, input.address_label)]),
+      ...(input.delivery_slot === undefined ? [] : [row(REVIEW_COPY.slot, input.delivery_slot)]),
+    ],
+    flags: paymentFlagsOf(input, task).map((flag) => fill(PAYMENT_FLAG_COPY[flag], values)),
+  }
+}
+
+const BANNER_LINES: { readonly [F in AskFamily]: readonly string[] } = {
+  listing: [],
+  approve: [],
+  resolve: [BANNER_COPY.resolve],
+  commit: [BANNER_COPY.commit],
+  payment: [BANNER_COPY.payment, TAP_PAY, UPI_FALLBACK],
+}
+
+export function bannerTextOf(banner: Banner, task: TaskState | null): BannerText {
+  if (banner.kind === 'free') return { title: null, lines: [BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice] }
+  const { ask } = banner
+  return {
+    title: ask.family === 'payment' ? null : askCopyOf(ask, task).title,
+    lines: BANNER_LINES[ask.family],
+    notice: ask.notice === null ? null : NOTICE_COPY[ask.notice],
+  }
+}
+
+const CHOICE_ROLE: { readonly [C in Choice]: 'forward' | 'other' | 'ending' } = {
+  accept: 'forward',
+  take_over: 'forward',
+  resume: 'forward',
+  approve: 'forward',
+  pay: 'forward',
+  paid: 'forward',
+  reject: 'other',
+  cannot: 'other',
+  decline: 'other',
+  give_back: 'other',
+  not_paid: 'other',
+  end: 'ending',
+  do_not_buy: 'ending',
+}
+
+export function choiceTone(choices: readonly Choice[], choice: Choice): ChoiceTone {
+  const role = CHOICE_ROLE[choice]
+  if (role === 'ending') return 'danger-soft'
+  return role === 'forward' && choices[0] === choice ? 'primary' : 'secondary'
+}
