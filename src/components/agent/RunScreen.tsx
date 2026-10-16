@@ -1,5 +1,5 @@
 import { useCallback, type ReactElement } from 'react'
-import { ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import { Button, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -62,9 +62,10 @@ export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement
   const watching = view !== null && view.task !== null && STATUS_RULES[view.task.status].watch
   const safeArea = { paddingTop: insets.top, paddingBottom: insets.bottom }
   const spacer = { height: watchHeight(screen, insets) }
+  const takeOver = () => dispatch({ type: 'free_take_over' })
   return (
     <View className="flex-1 bg-background" style={safeArea}>
-      {watching ? <View style={spacer} /> : null}
+      {watching ? <Pressable accessible={false} disabled={!view.canTakeOver} style={spacer} onPress={takeOver} /> : null}
       <ScrollView className="flex-1" contentContainerClassName="gap-3 px-5 py-4">
         <RunStatus view={view} notice={state?.freeNotice ?? null} />
         <Separator />
@@ -75,7 +76,7 @@ export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement
           <Button.Label>{RUN_COPY.back}</Button.Label>
         </Button>
         {watching ? (
-          <Button className="flex-1" isDisabled={!view.canTakeOver} onPress={() => dispatch({ type: 'free_take_over' })}>
+          <Button className="flex-1" isDisabled={!view.canTakeOver} onPress={takeOver}>
             <Button.Label>{RUN_COPY.takeOver}</Button.Label>
           </Button>
         ) : null}

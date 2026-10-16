@@ -1,7 +1,5 @@
 import type { ViewProps } from 'react-native'
-import type { LayerFrame, LayerInput, Rect } from './agent-ui-model'
-
-export const WATCH_GUTTER = 20
+import type { LayerFrame, Rect } from './agent-ui-model'
 
 type Style = ViewProps['style']
 
@@ -24,7 +22,7 @@ export interface LayerProps {
 
 const ROOT_STYLE: Style = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }
 
-export function rectStyle(rect: Rect): Style {
+function rectStyle(rect: Rect): Style {
   return { position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height }
 }
 
@@ -41,11 +39,6 @@ export function layerProps(frame: LayerFrame): LayerProps {
     },
     page: { style: rectStyle(frame.view) },
   }
-}
-
-export function watchPadOf(layer: LayerInput, frame: LayerFrame): Rect | null {
-  if (layer.presentation.kind !== 'watch') return null
-  return { x: frame.clip.x + WATCH_GUTTER, y: frame.clip.y, width: frame.clip.width - WATCH_GUTTER, height: frame.clip.height }
 }
 
 export function bannerSlotStyle(top: number): Style {

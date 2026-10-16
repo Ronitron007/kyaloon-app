@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { Button } from 'heroui-native'
 import * as Crypto from 'expo-crypto'
@@ -10,7 +10,7 @@ import { AgentBrowserLayer } from '../../components/agent/AgentBrowserLayer'
 import { AgentUiProvider, useAgentUiDispatch, useAgentUiState } from '../../components/agent/AgentUiProvider'
 import { StepFeed } from '../../components/agent/RunScreen'
 import { StartCard } from '../../components/agent/StartCard'
-import { watchHeight } from '../../components/agent/agent-ui-model'
+import { runViewOf, watchHeight } from '../../components/agent/agent-ui-model'
 import { createAgentUiStore, type AgentUiStore } from '../../components/agent/agent-ui-store'
 import { consentStoreOf } from '../../components/agent/consent-notice'
 import { useChatContext } from '../../components/chat/ChatProvider'
@@ -116,6 +116,13 @@ function LabNode22Panel(): ReactElement {
       <StepFeed chatId={LAB_CHAT_ID} />
     </View>
   )
+}
+
+function LabWatchTarget({ top }: { readonly top: number }): ReactElement {
+  const state = useAgentUiState()
+  const dispatch = useAgentUiDispatch()
+  const canTakeOver = state !== null && runViewOf(state, LAB_CHAT_ID).canTakeOver
+  return <Pressable accessible={false} disabled={!canTakeOver} style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0 }} onPress={() => dispatch({ type: 'free_take_over' })} />
 }
 
 export default function AgentLab() {
@@ -270,6 +277,7 @@ export default function AgentLab() {
         <View style={{ height: insets.top + watchHeight(screen, insets), paddingTop: insets.top }}>
           <Text style={{ padding: 12, fontSize: 17, fontWeight: '600' }}>{AGENT_LAB_TITLE}</Text>
           {node22 || viewStore === null ? null : <AgentBrowserView dataStoreId={viewStore} style={{ flex: 1 }} />}
+          {node22 ? <LabWatchTarget top={insets.top} /> : null}
         </View>
         <View style={{ flex: 1, padding: 12, gap: 8 }}>
           {blocked ? <Text style={{ color: 'red' }}>{LAB_BLOCKED_TEXT}</Text> : null}

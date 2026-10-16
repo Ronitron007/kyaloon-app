@@ -1,5 +1,5 @@
 import { memo, useEffect, useState, type ReactElement } from 'react'
-import { Pressable, Text, View, useWindowDimensions } from 'react-native'
+import { Text, View, useWindowDimensions } from 'react-native'
 import { Button, Surface } from 'heroui-native'
 import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
@@ -8,9 +8,8 @@ import type { TaskState } from '../../agent/agent-contracts'
 import { AgentBrowserView } from '../../../modules/agent-browser'
 import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../../agent/browser/dataStore'
 import { useChatContext } from '../chat/ChatProvider'
-import { RUN_COPY } from './agent-ui-copy'
-import { bannerSlotStyle, layerProps, rectStyle, watchPadOf } from './agent-ui-layer'
-import { bannerOf, frameOf, layerOf, runViewOf, type Banner, type LayerInput, type UiAction } from './agent-ui-model'
+import { bannerSlotStyle, layerProps } from './agent-ui-layer'
+import { bannerOf, frameOf, layerOf, type Banner, type LayerInput, type UiAction } from './agent-ui-model'
 import { bannerTextOf, choiceButtonsOf, freeActionOf } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
@@ -91,8 +90,6 @@ export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId }: { r
   const layer = state === null ? HIDDEN_LAYER : layerOf(state)
   const frame = frameOf(layer, screen, insets, bannerHeight)
   const props = layerProps(frame)
-  const pad = watchPadOf(layer, frame)
-  const canTakeOver = state !== null && layer.presentation.kind === 'watch' && runViewOf(state, layer.presentation.chatId).canTakeOver
   const banner = state === null ? null : bannerOf(state)
   const task = state === null || banner?.kind !== 'ask' ? null : (state.chats.get(banner.ask.chatId)?.task ?? null)
   return (
@@ -100,18 +97,6 @@ export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId }: { r
       <View {...props.clip} className={frame.banner ? 'bg-background' : undefined}>
         <AgentBrowserView key={dataStoreId} dataStoreId={dataStoreId} style={props.page.style} />
       </View>
-      {pad === null ? null : (
-        <View style={rectStyle(pad)}>
-          <Pressable
-            className="flex-1"
-            accessibilityRole="button"
-            accessibilityLabel={RUN_COPY.takeOver}
-            accessibilityState={{ disabled: !canTakeOver }}
-            disabled={!canTakeOver}
-            onPress={() => dispatch({ type: 'free_take_over' })}
-          />
-        </View>
-      )}
       {banner === null ? null : (
         <View pointerEvents="box-none" style={bannerSlotStyle(insets.top)}>
           <TakeoverBanner banner={banner} task={task} dispatch={dispatch} onHeight={setBannerHeight} />

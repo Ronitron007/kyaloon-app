@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { frameOf, watchHeight, type HiddenPlacement, type LayerInput, type Presentation } from './agent-ui-model'
-import { WATCH_GUTTER, layerProps, watchPadOf } from './agent-ui-layer'
+import { frameOf, type HiddenPlacement, type LayerInput, type Presentation } from './agent-ui-model'
+import { layerProps } from './agent-ui-layer'
+import layerSource from './AgentBrowserLayer.tsx?raw'
+import runScreenSource from './RunScreen.tsx?raw'
 
 const SCREEN = { width: 390, height: 844 }
 const INSETS = { top: 47, bottom: 34 }
@@ -35,7 +37,7 @@ describe('layerProps', () => {
     for (const kind of KINDS) expect(propsOf(kind).clip.style).toMatchObject({ overflow: 'hidden' })
   })
 
-  it('the root never takes a touch itself, so only the clip, the Watch pad and the banner can', () => {
+  it('the root never takes a touch itself, so only the clip and the banner can', () => {
     expect(KINDS.map((kind) => propsOf(kind).root.pointerEvents)).toEqual(['box-none', 'box-none', 'box-none', 'box-none'])
   })
 
@@ -79,19 +81,12 @@ describe('layerProps', () => {
   })
 })
 
-describe('watchPadOf', () => {
-  it('in Watch, the pad covers the clip and leaves a left gutter free for the back swipe', () => {
-    const layer = layerOfKind('watch')
-    const pad = watchPadOf(layer, frameOf(layer, SCREEN, INSETS, BANNER))
-    expect(pad).toEqual({ x: WATCH_GUTTER, y: INSETS.top, width: SCREEN.width - WATCH_GUTTER, height: watchHeight(SCREEN, INSETS) })
-    expect(WATCH_GUTTER).toBeGreaterThanOrEqual(20)
+describe('the Watch touch target (B2-1)', () => {
+  it('the browser layer never sends free_take_over, because it sits outside the stack screen and a target there swallows the back swipe', () => {
+    expect(layerSource).not.toMatch(/free_take_over/)
   })
 
-  it('no other presentation has a pad', () => {
-    const pads = (['hidden', 'take_over', 'paying'] as const).map((kind) => {
-      const layer = layerOfKind(kind)
-      return watchPadOf(layer, frameOf(layer, SCREEN, INSETS, BANNER))
-    })
-    expect(pads).toEqual([null, null, null])
+  it('the run screen spacer under the Watch clip is a Pressable that sends free_take_over, inside the stack screen', () => {
+    expect(runScreenSource).toMatch(/<Pressable\b[^>]*\bstyle=\{spacer\}[^>]*\bonPress=\{takeOver\}/)
   })
 })
