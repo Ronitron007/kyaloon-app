@@ -1090,6 +1090,50 @@ function smallProductTask(): TaskState {
 const B_START_KEY = startKey(CHAT_B, START)
 const B_REQUEST = { ...DEFAULT_REQUEST, chatId: CHAT_B }
 
+type CapPath = 'resume' | 'consent' | 'free_hold' | 'held_ask'
+
+type CapStep = (state: AgentUiState) => UiAction | SystemEvent
+
+function repliedAs(state: AgentUiState, reply: ModeReply): SystemEvent {
+  return { type: 'mode_replied', seq: state.modeCall?.seq ?? -1, reply }
+}
+
+const arbCapScript = fc
+  .record({ path: fc.constantFrom<CapPath>('resume', 'consent', 'free_hold', 'held_ask'), high: fc.integer({ min: 200, max: 10_000_000 }), at: fc.nat(3) })
+  .chain((script) => fc.record({ lowered: fc.integer({ min: 100, max: Math.min(script.high, toPaise(5000)) - 1 }) }).map(({ lowered }) => ({ ...script, lowered })))
+
+function cappedStart(maxTotalPaise: number): TaskState {
+  const spec = startTask().spec
+  return startTask({ spec: { ...spec, caps: { ...spec.caps, max_total_inr: maxTotalPaise / 100 } } })
+}
+
+function capDriver(path: CapPath, high: number): Driver {
+  const d = driver()
+  d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+  d.send({ type: 'route_focused', chatId: CHAT })
+  d.send({ type: 'consent_loaded', granted: path !== 'consent' })
+  d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('needs_user'), step: null }, { chatId: CHAT_B, task: cappedStart(high), step: null }] })
+  if (path === 'free_hold') {
+    d.send({ type: 'free_take_over' })
+    d.send(repliedAs(d.state, USER))
+  }
+  if (path === 'held_ask') {
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send(repliedAs(d.state, USER))
+  }
+  d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
+  if (path === 'consent') d.send({ type: 'consent_agreed' })
+  return d
+}
+
+const CAP_TAILS: { readonly [P in CapPath]: readonly CapStep[] } = {
+  resume: [],
+  consent: [() => ({ type: 'consent_saved', ok: true })],
+  free_hold: [() => ({ type: 'free_resume' })],
+  held_ask: [() => ({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })],
+}
+
 function heldLoginWithStart(): Driver {
   const d = driver()
   d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
@@ -1218,6 +1262,16 @@ describe('M3: the Start and consent transitions', () => {
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: smallProductTask(), step: null }] })
     const sent = d.send({ type: 'mode_replied', seq: 1, reply: AGENT }).flatMap((effect) => (effect.type === 'start' ? [effect.request.settings.max_total_inr] : []))
     expect(sent).toEqual([1150])
+  })
+
+  test.prop([arbCapScript], params(300))('a waiting Start sends the cap of the latest snapshot of its open Start, wherever a lowering snapshot lands before the reply (invariant 10, C3-5)', (script) => {
+    const d = capDriver(script.path, script.high)
+    const lowered: CapStep = () => ({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT_B, task: cappedStart(script.lowered), step: null }] })
+    const tail = CAP_TAILS[script.path]
+    const at = script.at % (tail.length + 1)
+    const steps: readonly CapStep[] = [...tail.slice(0, at), lowered, ...tail.slice(at), (state) => repliedAs(state, AGENT)]
+    const sent = steps.flatMap((next) => d.send(next(d.state)).flatMap((effect) => (effect.type === 'start' ? [[effect.key, toPaise(effect.request.settings.max_total_inr)]] : [])))
+    expect({ path: script.path, sent }).toEqual({ path: script.path, sent: [[B_START_KEY, script.lowered]] })
   })
 
   it('a Start whose resume does not reply mode agent sends no start, and the card shows not_ready (C2)', () => {
