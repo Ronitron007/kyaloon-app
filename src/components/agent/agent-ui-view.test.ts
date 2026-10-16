@@ -4,8 +4,8 @@ import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
-import { choicesOf, initialState, openAskOf, startRequestOf, type AgentUiState, type Banner, type OpenAsk } from './agent-ui-model'
-import { askCopyOf, bannerTextOf, busyLineOf, choiceTone, clockTime, closedLineOf, inrDigits, listingRowsOf, reviewOf, rupees, startCardFor, startDeadlineOf, startFactsOf, freeActionOf } from './agent-ui-view'
+import { askKey, choicesOf, initialState, openAskOf, reduceAgentUi, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
+import { askCopyOf, bannerTextOf, busyLineOf, choiceTone, clockTime, closedLineOf, inrDigits, listingRowsOf, reviewOf, rupees, startCardFor, startDeadlineOf, startFactsOf, freeActionOf, choiceButtonsOf } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const START = 'toolu_start'
@@ -288,6 +288,45 @@ describe('the free banner', () => {
       lines: ['The agent stopped. The page stays open. Tap Close when you finish.'],
       action: 'Close',
     })
+  })
+})
+
+function stateAfter(events: readonly (UiAction | SystemEvent)[]): AgentUiState {
+  return events.reduce((state, event) => reduceAgentUi(state, { ...event, at: 0 }).state, initialState(true))
+}
+
+describe('the choice button rows', () => {
+  const opened: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: false, input: PAYMENT_SEEDS.plain } }
+  const tapPay: UiAction = { type: 'choose', key: askKey(CHAT, 'toolu_pay'), choice: 'pay' }
+
+  function rowOf(state: AgentUiState, live: boolean) {
+    const surface = surfaceOf(state)
+    if (surface.kind !== 'ask') throw new Error(`expected an ask surface, got ${surface.kind}`)
+    return choiceButtonsOf(surface.choices, surface.enabled, live).map((button) => [button.label, button.disabled])
+  }
+
+  it('during the I will pay call, every button keeps its slot and only I will pay is off, so Do not buy never moves under the finger', () => {
+    expect({ before: rowOf(stateAfter([opened]), true), during: rowOf(stateAfter([opened, tapPay]), true) }).toEqual({
+      before: [
+        ['I will pay', false],
+        ['Do not buy', false],
+      ],
+      during: [
+        ['I will pay', true],
+        ['Do not buy', false],
+      ],
+    })
+  })
+
+  it('a closing card turns every button off, so a late tap answers nothing', () => {
+    expect(rowOf(stateAfter([opened]), false)).toEqual([
+      ['I will pay', true],
+      ['Do not buy', true],
+    ])
+  })
+
+  it('each button keeps the tone of its choice in the full list', () => {
+    expect(choiceButtonsOf(['pay', 'do_not_buy'], ['do_not_buy'], true).map((button) => button.tone)).toEqual(['primary', 'danger-soft'])
   })
 })
 

@@ -1,8 +1,8 @@
 import { useMemo, type ReactElement } from 'react'
 import { Text, View } from 'react-native'
-import { router } from 'expo-router'
 import { Button, Card, Separator, Spinner } from 'heroui-native'
 import { START_CARD_COPY, startFailureCopy } from './agent-ui-copy'
+import { openRun } from './agent-routes'
 import type { DecodedStart } from './agent-ui-model'
 import { busyLineOf, closedLineOf, startCardFor, startDeadlineOf, startFactsOf, type ClosedStartCard } from './agent-ui-view'
 import { FactRows } from './AgentAskSurface'
@@ -19,7 +19,7 @@ function StartCardClosed({ card, chatId }: { readonly card: ClosedStartCard; rea
       </Card.Body>
       {card.kind === 'closed' && card.canWatch ? (
         <Card.Footer className="pt-3">
-          <Button variant="secondary" onPress={() => router.push({ pathname: '/task/[id]', params: { id: chatId } })}>
+          <Button variant="secondary" onPress={() => openRun(chatId)}>
             <Button.Label>{START_CARD_COPY.watch}</Button.Label>
           </Button>
         </Card.Footer>

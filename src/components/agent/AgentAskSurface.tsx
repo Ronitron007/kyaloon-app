@@ -1,12 +1,10 @@
-import { useRef, type ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import { Linking, ScrollView, Text, View } from 'react-native'
-import { router } from 'expo-router'
 import { BottomSheet, Button, LinkButton, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useChatContext } from '../chat/ChatProvider'
-import { CHOICE_LABEL, CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
-import { surfaceOf, type AgentUiState, type Surface, type UiAction } from './agent-ui-model'
-import { askCopyOf, choiceTone, listingRowsOf, reviewOf, type FactRow } from './agent-ui-view'
+import { CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
+import type { Surface, UiAction } from './agent-ui-model'
+import { askCopyOf, choiceButtonsOf, listingRowsOf, reviewOf, type FactRow } from './agent-ui-view'
 import { BUYING_AGENT_NOTICE, OWNER_VALUE_MARKER, type NoticeBlock } from './consent-notice'
 
 type AskSurface = Extract<Surface, { readonly kind: 'ask' }>
@@ -78,16 +76,18 @@ function ListingRows({ surface }: { readonly surface: AskSurface }): ReactElemen
   )
 }
 
-function AskCard({ surface, route, dispatch }: { readonly surface: AskSurface; readonly route: string | null; readonly dispatch: Dispatch }): ReactElement {
-  const { switchConversation } = useChatContext()
-  const { ask, choices } = surface
+interface AskCardProps {
+  readonly surface: AskSurface
+  readonly live: boolean
+  readonly onOpenChat: (chatId: string) => void
+  readonly dispatch: Dispatch
+}
+
+function AskCard({ surface, live, onOpenChat, dispatch }: AskCardProps): ReactElement {
+  const { ask } = surface
   const copy = askCopyOf(ask, surface.task)
-  const openChat = () => {
-    void switchConversation(ask.chatId)
-    if (route !== null) router.back()
-  }
   return (
-    <View className="gap-4 px-5 pb-8 pt-2">
+    <View pointerEvents={live ? 'auto' : 'none'} accessibilityElementsHidden={!live} className="gap-4 px-5 pb-8 pt-2">
       <View className="gap-1.5">
         <BottomSheet.Title>{copy.title}</BottomSheet.Title>
         {copy.body === null ? null : <BottomSheet.Description className="text-base">{copy.body}</BottomSheet.Description>}
@@ -114,15 +114,15 @@ function AskCard({ surface, route, dispatch }: { readonly surface: AskSurface; r
         <View className="gap-2">
           <Separator />
           <Text className="text-base text-foreground">{SHEET_COPY.elsewhere}</Text>
-          <Button variant="outline" onPress={openChat}>
+          <Button variant="outline" isDisabled={!live} onPress={() => onOpenChat(ask.chatId)}>
             <Button.Label>{SHEET_COPY.openChat}</Button.Label>
           </Button>
         </View>
       ) : null}
       <View className="gap-2">
-        {choices.map((choice) => (
-          <Button key={choice} variant={choiceTone(choices, choice)} onPress={() => dispatch({ type: 'choose', key: ask.key, choice })}>
-            <Button.Label>{CHOICE_LABEL[choice]}</Button.Label>
+        {choiceButtonsOf(surface.choices, surface.enabled, live).map((button) => (
+          <Button key={button.choice} variant={button.tone} isDisabled={button.disabled} onPress={() => dispatch({ type: 'choose', key: ask.key, choice: button.choice })}>
+            <Button.Label>{button.label}</Button.Label>
           </Button>
         ))}
       </View>
@@ -132,16 +132,23 @@ function AskCard({ surface, route, dispatch }: { readonly surface: AskSurface; r
 
 function ignoreClose(): void {}
 
-function AskSheet({ surface, route, dispatch }: { readonly surface: Surface; readonly route: string | null; readonly dispatch: Dispatch }): ReactElement {
-  const shown = useRef<AskSurface | null>(null)
-  if (surface.kind === 'ask') shown.current = surface
-  const card = shown.current
+interface AskSheetProps {
+  readonly surface: Surface
+  readonly onOpenChat: (chatId: string) => void
+  readonly dispatch: Dispatch
+}
+
+function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElement {
+  const [lastOpen, setLastOpen] = useState<AskSurface | null>(null)
+  if (surface.kind === 'ask' && surface !== lastOpen) setLastOpen(surface)
+  const live = surface.kind === 'ask'
+  const card = surface.kind === 'ask' ? surface : lastOpen
   return (
-    <BottomSheet isOpen={surface.kind === 'ask'} onOpenChange={ignoreClose}>
+    <BottomSheet isOpen={live} onOpenChange={ignoreClose}>
       <BottomSheet.Portal>
         <BottomSheet.Overlay isCloseOnPress={false} />
         <BottomSheet.Content enablePanDownToClose={false} enableOverDrag={false}>
-          {card === null ? null : <AskCard surface={card} route={route} dispatch={dispatch} />}
+          {card === null ? null : <AskCard surface={card} live={live} onOpenChat={onOpenChat} dispatch={dispatch} />}
         </BottomSheet.Content>
       </BottomSheet.Portal>
     </BottomSheet>
@@ -207,12 +214,17 @@ function ConsentOverlay({ dispatch }: { readonly dispatch: Dispatch }): ReactEle
   )
 }
 
-export function AgentAskSurface({ state, dispatch }: { readonly state: AgentUiState; readonly dispatch: Dispatch }): ReactElement {
-  const surface = surfaceOf(state)
+export interface AgentAskSurfaceProps {
+  readonly surface: Surface
+  readonly onOpenChat: (chatId: string) => void
+  readonly dispatch: Dispatch
+}
+
+export function AgentAskSurface({ surface, onOpenChat, dispatch }: AgentAskSurfaceProps): ReactElement {
   return (
     <>
       {surface.kind === 'consent' ? <ConsentOverlay dispatch={dispatch} /> : null}
-      <AskSheet surface={surface} route={state.route} dispatch={dispatch} />
+      <AskSheet surface={surface} onOpenChat={onOpenChat} dispatch={dispatch} />
     </>
   )
 }

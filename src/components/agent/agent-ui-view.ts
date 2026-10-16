@@ -2,6 +2,7 @@ import { toPaise, type ConfirmListingInput, type Identity, type RequestHandoffIn
 import {
   APPROVAL_COPY,
   BANNER_COPY,
+  CHOICE_LABEL,
   CLOSE_PAGE,
   HANDOFF_COPY,
   NOTICE_COPY,
@@ -307,4 +308,15 @@ export function choiceTone(choices: readonly Choice[], choice: Choice): ChoiceTo
   const role = CHOICE_ROLE[choice]
   if (role === 'ending') return 'danger-soft'
   return role === 'forward' && choices[0] === choice ? 'primary' : 'secondary'
+}
+
+export interface ChoiceButton {
+  readonly choice: Choice
+  readonly label: string
+  readonly tone: ChoiceTone
+  readonly disabled: boolean
+}
+
+export function choiceButtonsOf(choices: readonly Choice[], enabled: readonly Choice[], live: boolean): readonly ChoiceButton[] {
+  return choices.map((choice) => ({ choice, label: CHOICE_LABEL[choice], tone: choiceTone(choices, choice), disabled: !live || !enabled.includes(choice) }))
 }

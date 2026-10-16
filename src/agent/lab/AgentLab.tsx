@@ -255,10 +255,11 @@ export default function AgentLab() {
   }
 
   const viewStore = labViewStore(productionAgent, dataStoreId)
+  const openLabChat = (chatId: string) => write(`openChat ${chatId}`)
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
-      <AgentUiProvider store={store}>
+      <AgentUiProvider store={store} openChat={openLabChat}>
         <View style={{ height: watchHeight(screen, insets) }}>
           <Text style={{ padding: 12, fontSize: 17, fontWeight: '600' }}>{AGENT_LAB_TITLE}</Text>
           {node22 || viewStore === null ? null : <AgentBrowserView dataStoreId={viewStore} style={{ flex: 1 }} />}

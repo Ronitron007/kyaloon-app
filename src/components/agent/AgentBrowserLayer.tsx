@@ -8,10 +8,10 @@ import type { TaskState } from '../../agent/agent-contracts'
 import { AgentBrowserView } from '../../../modules/agent-browser'
 import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../../agent/browser/dataStore'
 import { useChatContext } from '../chat/ChatProvider'
-import { CHOICE_LABEL, RUN_COPY } from './agent-ui-copy'
+import { RUN_COPY } from './agent-ui-copy'
 import { bannerSlotStyle, layerProps, rectStyle, watchPadOf } from './agent-ui-layer'
 import { bannerOf, frameOf, layerOf, runViewOf, type Banner, type LayerInput, type UiAction } from './agent-ui-model'
-import { bannerTextOf, choiceTone, freeActionOf } from './agent-ui-view'
+import { bannerTextOf, choiceButtonsOf, freeActionOf } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
 const HIDDEN_LAYER: LayerInput = { presentation: { kind: 'hidden' }, resuming: false }
@@ -63,15 +63,9 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
             <Button.Label>{freeActionOf(banner)}</Button.Label>
           </Button>
         ) : (
-          banner.choices.map((choice) => (
-            <Button
-              key={choice}
-              size="sm"
-              variant={choiceTone(banner.choices, choice)}
-              isDisabled={!banner.enabled.includes(choice)}
-              onPress={() => dispatch({ type: 'choose', key: banner.ask.key, choice })}
-            >
-              <Button.Label>{CHOICE_LABEL[choice]}</Button.Label>
+          choiceButtonsOf(banner.choices, banner.enabled, true).map((button) => (
+            <Button key={button.choice} size="sm" variant={button.tone} isDisabled={button.disabled} onPress={() => dispatch({ type: 'choose', key: banner.ask.key, choice: button.choice })}>
+              <Button.Label>{button.label}</Button.Label>
             </Button>
           ))
         )}
