@@ -70,6 +70,10 @@ public final class AgentBrowserController {
     AgentBrowserController.attached = self
   }
 
+  public func takeOver() {
+    mode.set(.user)
+  }
+
   public func resume() {
     mode.set(.agent)
   }

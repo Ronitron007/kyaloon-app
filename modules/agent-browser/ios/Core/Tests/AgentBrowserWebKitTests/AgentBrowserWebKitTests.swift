@@ -71,6 +71,21 @@ final class AgentBrowserWebKitTests: XCTestCase {
     XCTAssertEqual(controller.mode.mode, .agent)
   }
 
+  func testTakeOverSetsUserModeAndNotifiesOnce() {
+    let controller = AgentBrowserController.controller(for: UUID())
+    let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+    controller.attach(to: container)
+    var seen: [BrowserMode] = []
+    controller.mode.observe { seen.append($0) }
+    controller.takeOver()
+    controller.takeOver()
+    XCTAssertEqual(controller.mode.mode, .user)
+    XCTAssertEqual(seen, [.user])
+    controller.resume()
+    XCTAssertEqual(controller.mode.mode, .agent)
+    XCTAssertEqual(seen, [.user, .agent])
+  }
+
   func testOneControllerForEachDataStoreAndAttachMovesTheBrowser() {
     let id = UUID()
     let controller = AgentBrowserController.controller(for: id)
