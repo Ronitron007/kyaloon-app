@@ -79,14 +79,14 @@ export const CHOICE_LABEL: { readonly [C in Choice]: string } = {
   not_paid: 'I did not pay',
 }
 
-export const BANNER_COPY: { readonly resolve: string; readonly commit: string; readonly payment: string; readonly free: string; readonly stopped: string; readonly handingBack: string } = {
+export const BANNER_COPY = {
   resolve: 'You are in control. The agent cannot see the page. Tap Resume when you finish.',
   commit: 'You are in control. Change the payment method or tap Continue on the page. Then tap Resume.',
   payment: 'You are in control. Pay on the page.',
   free: 'You are in control. The agent waits.',
   stopped: 'The agent stopped. The page stays open. Tap Close when you finish.',
   handingBack: 'The page goes back to the agent.',
-}
+} as const satisfies Record<string, string>
 
 export const RESUME_AGENT = 'Resume agent'
 export const CLOSE_PAGE = 'Close'

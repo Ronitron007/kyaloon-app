@@ -12,7 +12,7 @@ import {
   isHeld,
   isIdle,
   liveChat,
-  openAskOf,
+  askOrAnswerOf,
   openStartRequest,
   ruleOf,
   startKey,
@@ -120,7 +120,7 @@ function takesUserHold(ask: OpenAsk): boolean {
 function askOpened(state: AgentUiState, request: ControlRequest, at: number): Reduced {
   const key = askKey(request.chatId, request.toolUseId)
   if (state.asks.some((ask) => ask.key === key)) return unchanged(state)
-  const ask = openAskOf(request, at)
+  const ask = askOrAnswerOf(request, at)
   if ('tool' in ask) return { state, effects: [{ type: 'answer', key, answer: ask }] }
   const appended: AgentUiState = { ...state, asks: [...state.asks, ask] }
   if (userHold(state) !== null && state.modeCall === null && takesUserHold(ask)) return unchanged(holdAsk(appended, ask))
@@ -333,7 +333,7 @@ function startsSent(reduced: Reduced): Reduced {
   const open = waiting.flatMap(([key, request]) => (request === null ? [] : [[key, request] as const]))
   const [first] = open
   if (first === undefined || holdsUser(state)) return { state, effects: reduced.effects }
-  if (state.control.mode !== 'agent') {
+  if (state.control.mode === 'unknown') {
     const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
     return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }
   }

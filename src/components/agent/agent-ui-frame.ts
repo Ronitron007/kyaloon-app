@@ -1,10 +1,10 @@
 import type { Presentation } from './agent-ui-select'
 
-export const WATCH_FRACTION = 0.55
+const WATCH_FRACTION = 0.55
 
 export type HiddenPlacement = 'transparent' | 'offscreen'
 
-export const HIDDEN_PLACEMENT: HiddenPlacement = 'transparent'
+const HIDDEN_PLACEMENT: HiddenPlacement = 'transparent'
 
 export interface Rect {
   readonly x: number

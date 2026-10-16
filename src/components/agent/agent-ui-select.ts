@@ -215,7 +215,7 @@ export function chatsToRead(state: AgentUiState): readonly string[] {
   return [...new Set([...state.knownChats, ...state.asks.map((ask) => ask.chatId), ...route])]
 }
 
-export const PAYMENT_FLAGS = ['total_over_limit', 'unit_over_cap', 'quantity_differs', 'total_differs_from_lines'] as const
+const PAYMENT_FLAGS = ['total_over_limit', 'unit_over_cap', 'quantity_differs', 'total_differs_from_lines'] as const
 
 export type PaymentFlag = (typeof PAYMENT_FLAGS)[number]
 

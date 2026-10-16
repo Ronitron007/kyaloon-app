@@ -37,7 +37,7 @@ import {
   runViewOf,
   watchHeight,
   initialState,
-  openAskOf,
+  askOrAnswerOf,
   reduceAgentUi,
   startCardOf,
   startKey,
@@ -98,12 +98,12 @@ function payment(input: StopAtPaymentInput, toolUseId = 'toolu_payment', recover
 }
 
 function familyOfRequest(request: ControlRequest): AskFamily | 'auto' {
-  const ask = openAskOf(request, AT)
+  const ask = askOrAnswerOf(request, AT)
   return 'tool' in ask ? 'auto' : ask.family
 }
 
 function opened(request: ControlRequest): OpenAsk {
-  const ask = openAskOf(request, AT)
+  const ask = askOrAnswerOf(request, AT)
   if ('tool' in ask) throw new Error(`no ask opens for ${request.tool}`)
   return ask
 }
@@ -180,7 +180,7 @@ describe('M1: the answer table and the family rules', () => {
     })
   })
 
-  it('openAskOf maps every kind and approval through the family tables', () => {
+  it('askOrAnswerOf maps every kind and approval through the family tables', () => {
     const kinds = Object.fromEntries(Object.entries(HANDOFF_SEEDS).map(([kind, input]) => [kind, familyOfRequest(handoff(input))]))
     expect(kinds).toEqual({
       login: 'resolve',

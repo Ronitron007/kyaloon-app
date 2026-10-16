@@ -35,7 +35,7 @@ export type ListingVerdict = ConfirmListingInput['verdict']
 
 export type DecodedStart = StartPurchaseTaskResult['status']
 
-export const HANDOFF_FAMILY = {
+const HANDOFF_FAMILY = {
   login: 'resolve',
   otp: 'resolve',
   captcha: 'resolve',
@@ -47,7 +47,7 @@ export const HANDOFF_FAMILY = {
   outside_host: 'approve',
 } as const satisfies { readonly [K in Exclude<HandoffKind, 'approval'>]: 'resolve' | 'approve' }
 
-export const APPROVAL_FAMILY = {
+const APPROVAL_FAMILY = {
   unit_price_over_cap: 'approve',
   total_over_cap: 'approve',
   unexpected_cart_line: 'approve',
@@ -159,7 +159,7 @@ export type AskOf<F extends AskFamily> = AskBase & { readonly family: F } & AskS
 
 export type OpenAsk = { readonly [F in AskFamily]: AskOf<F> }[AskFamily]
 
-export function openAskOf(request: ControlRequest, at: number): OpenAsk | ControlAnswer {
+export function askOrAnswerOf(request: ControlRequest, at: number): OpenAsk | ControlAnswer {
   const base: AskBase = {
     key: askKey(request.chatId, request.toolUseId),
     chatId: request.chatId,
