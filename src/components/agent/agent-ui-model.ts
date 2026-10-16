@@ -561,9 +561,15 @@ function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
   return unchanged(takenOver(state))
 }
 
+function canFreeTakeOver(state: AgentUiState, chatId: string): boolean {
+  const presentation = presentationOf(state)
+  const watched = presentation.kind === 'watch' && presentation.chatId === chatId
+  return watched && state.modeCall === null && state.control.mode !== 'user' && surfaceOf(state).kind === 'none'
+}
+
 function freeTakeOver(state: AgentUiState): Reduced {
-  const allowed = state.modeCall === null && state.control.mode !== 'user'
-  if (!allowed || presentationOf(state).kind !== 'watch' || surfaceOf(state).kind !== 'none') return unchanged(state)
+  const presentation = presentationOf(state)
+  if (presentation.kind !== 'watch' || !canFreeTakeOver(state, presentation.chatId)) return unchanged(state)
   return openMode(state, 'take_over', { kind: 'free' })
 }
 
@@ -688,11 +694,20 @@ function startsSent(reduced: Reduced): Reduced {
   return { state: sent, effects: [...reduced.effects, ...waiting.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
 }
 
+function canStart(state: AgentUiState, chatId: string, toolUseId: string): boolean {
+  const ready = state.agent === 'running' && state.consent.grant !== 'loading'
+  return ready && openStartRequest(state, chatId, toolUseId) !== null && isIdle(state.starts.get(startKey(chatId, toolUseId)))
+}
+
+function canCancel(state: AgentUiState, key: StartKey): boolean {
+  const phase = state.starts.get(key)
+  return state.agent === 'running' && (isIdle(phase) || phase?.kind === 'starting')
+}
+
 function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
   const key = startKey(chatId, toolUseId)
   const request = openStartRequest(state, chatId, toolUseId)
-  if (state.agent !== 'running' || request === null) return unchanged(state)
-  if (state.consent.grant === 'loading' || !isIdle(state.starts.get(key))) return unchanged(state)
+  if (request === null || !canStart(state, chatId, toolUseId)) return unchanged(state)
   if (!state.consent.noticeReady) return unchanged(withStart(state, key, { kind: 'idle', failure: { kind: 'consent_unavailable' } }))
   if (state.consent.grant === 'absent') return unchanged({ ...state, consent: { ...state.consent, openFor: key } })
   return unchanged(withStart(state, key, { kind: 'starting', request, wait: 'mode' }))
@@ -732,8 +747,7 @@ function startSettled(state: AgentUiState, key: StartKey, chatId: string, outcom
 
 function cancelTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
   const key = startKey(chatId, toolUseId)
-  const phase = state.starts.get(key)
-  if (state.agent !== 'running' || !(isIdle(phase) || phase?.kind === 'starting')) return unchanged(state)
+  if (!canCancel(state, key)) return unchanged(state)
   const cancelling = withStart(state, key, { kind: 'cancelling' })
   const next = state.consent.openFor === key ? { ...cancelling, consent: { ...cancelling.consent, openFor: null } } : cancelling
   return { state: next, effects: [{ type: 'cancel_start', key, chatId, toolUseId }] }
@@ -914,8 +928,8 @@ export function startCardOf(state: AgentUiState, chatId: string, toolUseId: stri
       request,
       busy: busyOf(state, key, phase, task),
       failure: phase?.kind === 'idle' ? phase.failure : null,
-      canStart: state.consent.grant !== 'loading' && request !== null && isIdle(phase),
-      canCancel: isIdle(phase) || phase?.kind === 'starting',
+      canStart: canStart(state, chatId, toolUseId),
+      canCancel: canCancel(state, key),
     }
   }
   if (decoded !== null) return { kind: 'closed', outcome: decoded === 'contract_mismatch' ? 'gone' : decoded, canWatch, cancelLate: false }
@@ -955,14 +969,7 @@ function nowLineOf(state: AgentUiState, chatId: string, task: TaskState | null):
 
 export function runViewOf(state: AgentUiState, chatId: string): RunView {
   const slice = state.chats.get(chatId) ?? EMPTY_SLICE
-  const presentation = presentationOf(state)
-  const canTakeOver =
-    presentation.kind === 'watch' &&
-    presentation.chatId === chatId &&
-    state.modeCall === null &&
-    state.control.mode !== 'user' &&
-    surfaceOf(state).kind === 'none'
-  return { agent: state.agent, task: slice.task, feed: slice.feed, nowLine: nowLineOf(state, chatId, slice.task), canTakeOver }
+  return { agent: state.agent, task: slice.task, feed: slice.feed, nowLine: nowLineOf(state, chatId, slice.task), canTakeOver: canFreeTakeOver(state, chatId) }
 }
 
 export function composerLockOf(state: AgentUiState, chatId: string): ComposerLock | null {

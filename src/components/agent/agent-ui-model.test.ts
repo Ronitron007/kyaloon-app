@@ -864,6 +864,22 @@ describe('M2: properties over random event sequences', () => {
       if (idle && modeOf(after) !== 'user') expect({ mode: modeOf(after), canTakeOver: runViewOf(after, route).canTakeOver }).toEqual({ mode: modeOf(after), canTakeOver: true })
     }
   })
+
+  test.prop([arbScript], params(300))('every button that a view shows as on acts, and every button that it shows as off does nothing (C6)', (commands) => {
+    for (const { after } of traceOf(commands)) {
+      const acts = (action: UiAction): boolean => reduceAgentUi(after, { ...action, at: AT }).state !== after
+      const route = after.route
+      if (route !== null) expect({ button: 'take_over', on: runViewOf(after, route).canTakeOver }).toEqual({ button: 'take_over', on: acts({ type: 'free_take_over' }) && presentationOf(after).kind === 'watch' })
+      const banner = bannerOf(after)
+      if (banner?.kind === 'free') expect({ button: 'free_resume', on: banner.canResume }).toEqual({ button: 'free_resume', on: acts({ type: 'free_resume' }) })
+      const surface = surfaceOf(after)
+      const shown = surface.kind === 'ask' ? { ask: surface.ask, choices: surface.choices, enabled: surface.enabled } : banner?.kind === 'ask' ? { ask: banner.ask, choices: banner.choices, enabled: banner.enabled } : null
+      for (const choice of shown?.choices ?? []) {
+        if (shown === null) continue
+        expect({ choice, on: shown.enabled.includes(choice) }).toEqual({ choice, on: acts({ type: 'choose', key: shown.ask.key, choice }) })
+      }
+    }
+  })
 })
 
 const START = 'toolu_start'
