@@ -159,6 +159,18 @@ function breakingFrame(): Record<string, unknown> {
   return broken
 }
 
+function controlTrace(store: AgentUiStore): readonly string[] {
+  const seen: string[] = []
+  const record = (): void => {
+    const control = store.getState().control
+    const label = control.mode === 'user' ? `user:${control.hold?.kind ?? 'none'}` : control.mode
+    if (seen[seen.length - 1] !== label) seen.push(label)
+  }
+  record()
+  store.subscribe(record)
+  return seen
+}
+
 function nativeOps(rig: Rig, process: number): string[] {
   return rig.log.entries.flatMap((entry) => (entry.kind === 'native' && entry.process === process ? [entry.op] : []))
 }
@@ -905,12 +917,13 @@ describe.each(['before_reply', 'after_reply'] as const)('the mode calls with the
     })
   })
 
-  it('I cannot do this during the Take over call sends declined, and the page goes back to the agent (A2)', async () => {
+  it('I cannot do this during the Take over call sends declined, the page goes back to the agent, and no phantom free hold shows on the way (A2, A2-5)', async () => {
     const rig = track(createRig())
     rig.native.echoOrder(order)
     const { store, process } = await wired(rig)
     const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
     await rig.heal()
+    const trace = controlTrace(store)
     choose(store, 'take_over')
     choose(store, 'cannot')
     await rig.heal()
@@ -922,6 +935,28 @@ describe.each(['before_reply', 'after_reply'] as const)('the mode calls with the
       mode: modeOf(state),
       free: isFree(state),
       presentation: presentationOf(state).kind,
-    }).toEqual({ outcome: ['declined'], task: 'running', native: 'agent', mode: 'agent', free: false, presentation: 'hidden' })
+      trace,
+    }).toEqual({ outcome: ['declined'], task: 'running', native: 'agent', mode: 'agent', free: false, presentation: 'hidden', trace: ['unknown', 'user:none', 'agent'] })
+  })
+
+  it('a touch right after the reply of the free Resume call gives a free hold again, and the model agrees with the native mode (A2-5)', async () => {
+    const rig = track(createRig())
+    rig.native.echoOrder(order)
+    const { store, process } = await wired(rig)
+    store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
+    store.viewMounted()
+    await rig.heal()
+    store.dispatch({ type: 'free_take_over' })
+    await rig.heal()
+    const trace = controlTrace(store)
+    rig.native.touchAfterReply()
+    store.dispatch({ type: 'free_resume' })
+    await rig.heal()
+    expect({ trace, native: rig.native.mode(process.id), control: store.getState().control, presentation: presentationOf(store.getState()) }).toEqual({
+      trace: ['user:free', 'agent', 'user:free'],
+      native: 'user',
+      control: { mode: 'user', hold: { kind: 'free', chatId: RIG_CHAT } },
+      presentation: { kind: 'take_over', chatId: RIG_CHAT, ask: null },
+    })
   })
 })
