@@ -333,7 +333,7 @@ describe('the choice button rows', () => {
 describe('the choice buttons', () => {
   it('End task and Do not buy are never primary, and no choice list has two primary buttons', () => {
     const idle: AgentUiState = initialState(true)
-    const busy: AgentUiState = { ...idle, modeCall: { seq: 1, call: 'take_over', owner: { kind: 'free' } } }
+    const busy: AgentUiState = { ...idle, modeCall: { seq: 1, call: 'take_over', owner: { kind: 'free', chatId: 'chat-a' } } }
     const phased = everyAsk().flatMap((ask) => (ask.family === 'listing' || ask.family === 'approve' ? [ask] : [ask, heldAsk(ask)]))
     const lists = phased.flatMap((ask) => [choicesOf(idle, ask), choicesOf(busy, ask)])
     const tones = lists.map((choices) => choices.map((choice) => [choice, choiceTone(choices, choice)] as const))

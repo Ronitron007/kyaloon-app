@@ -356,6 +356,8 @@ const AGENT: ModeReply = { kind: 'mode', mode: 'agent' }
 const HANDOFF_KEY = askKey(CHAT, 'toolu_handoff')
 const PAYMENT_KEY = askKey(CHAT, 'toolu_payment')
 
+const STOPPED_BANNER = { kind: 'free', canResume: true, notice: null, stopped: true } as const
+
 function onlyAsk(d: Driver): OpenAsk {
   const [ask, ...rest] = d.state.asks
   if (ask === undefined || rest.length > 0) throw new Error(`expected one ask, got ${d.state.asks.length}`)
@@ -504,6 +506,49 @@ describe('M2: the ask and mode transitions', () => {
     })
   })
 
+  it('a client halt during a free take-over keeps the page with the user and shows Close, and Close only hides the page (A2-2)', () => {
+    const d = watching()
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const halted = d.send({ type: 'snapshot', agent: 'halted', chats: [{ chatId: CHAT, task: null, step: null }] })
+    const kept = { halted, presentation: presentationOf(d.state), banner: bannerOf(d.state) }
+    expect({ kept, close: d.send({ type: 'free_resume' }), after: presentationOf(d.state), mode: modeOf(d.state) }).toEqual({
+      kept: { halted: [], presentation: { kind: 'take_over', chatId: CHAT, ask: null }, banner: STOPPED_BANNER },
+      close: [],
+      after: { kind: 'hidden' },
+      mode: 'user',
+    })
+  })
+
+  it('a final task during a free take-over keeps the page with the user until Close, and Close hands it back (A2-2)', () => {
+    const d = watching()
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const ended = d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const kept = { ended, presentation: presentationOf(d.state), banner: bannerOf(d.state) }
+    expect({ kept, close: d.send({ type: 'free_resume' }), owner: d.state.modeCall?.owner }).toEqual({
+      kept: { ended: [], presentation: { kind: 'take_over', chatId: CHAT, ask: null }, banner: STOPPED_BANNER },
+      close: [{ type: 'resume', seq: 2 }],
+      owner: { kind: 'handback' },
+    })
+  })
+
+  it('a user reply that comes after a halt, for an aborted I will pay or for a free Take over call, keeps the page with Close (A2-3)', () => {
+    const pay = watching()
+    pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    pay.send({ type: 'ask_aborted', key: PAYMENT_KEY })
+    pay.send({ type: 'snapshot', agent: 'halted', chats: [{ chatId: CHAT, task: null, step: null }] })
+    const paid = pay.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const free = watching()
+    free.send({ type: 'free_take_over' })
+    free.send({ type: 'snapshot', agent: 'halted', chats: [{ chatId: CHAT, task: null, step: null }] })
+    const freed = free.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const viewOf = (d: Driver) => ({ presentation: presentationOf(d.state), banner: bannerOf(d.state) })
+    const stopped = { presentation: { kind: 'take_over', chatId: CHAT, ask: null }, banner: STOPPED_BANNER }
+    expect({ pay: { effects: paid, ...viewOf(pay) }, free: { effects: freed, ...viewOf(free) } }).toEqual({ pay: { effects: [], ...stopped }, free: { effects: [], ...stopped } })
+  })
+
   it('an abort removes the ask, and a later reply for its mode call sends no answer and only hands back', () => {
     const d = driver()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
@@ -612,7 +657,8 @@ describe('M2: the ask and mode transitions', () => {
     const d = watching()
     expect(d.send({ type: 'free_take_over' })).toEqual([{ type: 'take_over', seq: 1 }])
     d.send({ type: 'mode_replied', seq: 1, reply: USER })
-    expect(d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('awaiting_confirmation'), step: null }] })).toEqual([{ type: 'resume', seq: 2 }])
+    expect(d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('awaiting_confirmation'), step: null }] })).toEqual([])
+    expect(d.send({ type: 'free_resume' })).toEqual([{ type: 'resume', seq: 2 }])
     d.send({ type: 'mode_replied', seq: 2, reply: { kind: 'no_view' } })
     const next = taskOf('running', { task_id: 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E3G', spec: { ...cachedTask('running').spec, task_id: 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E3G' } })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: next, step: null }] })
@@ -1535,13 +1581,18 @@ describe('M5: the selectors and the layer frame', () => {
     free.send({ type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT })
     expect(free.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
     free.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }] })
-    expect({ free: isFree(free.state), owner: free.state.modeCall?.owner, presentation: presentationOf(free.state) }).toEqual({
-      free: true,
+    expect({ control: free.state.control, owner: free.state.modeCall?.owner, presentation: presentationOf(free.state) }).toEqual({
+      control: { mode: 'user', hold: null },
       owner: { kind: 'handback' },
       presentation: { kind: 'hidden' },
     })
     free.send({ type: 'mode_replied', seq: 1, reply: AGENT })
     expect({ free: isFree(free.state), presentation: presentationOf(free.state) }).toEqual({ free: false, presentation: { kind: 'hidden' } })
+    const resumed = watching()
+    resumed.send({ type: 'free_take_over' })
+    resumed.send({ type: 'mode_replied', seq: 1, reply: USER })
+    expect(resumed.send({ type: 'free_resume' })).toEqual([{ type: 'resume', seq: 2 }])
+    expect({ free: isFree(resumed.state), presentation: presentationOf(resumed.state) }).toEqual({ free: true, presentation: { kind: 'watch', chatId: CHAT } })
     const login = startDriver(true)
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     login.send({ type: 'mode_changed', mode: 'user' })
@@ -1619,6 +1670,7 @@ describe('M5: the selectors and the layer frame', () => {
     const handback = watching()
     handback.send({ type: 'mode_changed', mode: 'user' })
     handback.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('awaiting_confirmation'), step: null }] })
+    handback.send({ type: 'free_resume' })
     expect({ owner: handback.state.modeCall?.owner, banner: bannerOf(handback.state) }).toEqual({ owner: { kind: 'handback' }, banner: null })
   })
 

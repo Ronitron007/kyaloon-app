@@ -12,7 +12,6 @@ import {
   choicesOf,
   isHeld,
   isIdle,
-  liveChat,
   openStartRequest,
   startKey,
   startRequestOf,
@@ -67,9 +66,7 @@ export function presentationOf(state: AgentUiState): Presentation {
   const owned = resuming ? undefined : state.asks.find(isHeld)
   if (owned !== undefined) return owned.phase === 'paying' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
   const hold = resuming ? null : userHold(state)
-  if (hold?.kind === 'stopped') return { kind: 'take_over', chatId: hold.chatId, ask: null }
-  const live = liveChat(state)
-  if (hold?.kind === 'free' && live !== null) return { kind: 'take_over', chatId: live, ask: null }
+  if (hold !== null) return { kind: 'take_over', chatId: hold.chatId, ask: null }
   if (state.route !== null && watchedStatus(state, state.route)) return { kind: 'watch', chatId: state.route }
   return { kind: 'hidden' }
 }

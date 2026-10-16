@@ -149,6 +149,16 @@ function payloads(rig: Rig, toolUseId: string, key: string): unknown[] {
   return rig.results(toolUseId).map((send) => field(rigPayload(send.text), key))
 }
 
+function breakingFrame(): Record<string, unknown> {
+  const broken: Record<string, unknown> = {}
+  Object.defineProperty(broken, 'type', {
+    get() {
+      throw new Error('a frame that breaks the parser')
+    },
+  })
+  return broken
+}
+
 function nativeOps(rig: Rig, process: number): string[] {
   return rig.log.entries.flatMap((entry) => (entry.kind === 'native' && entry.process === process ? [entry.op] : []))
 }
@@ -250,13 +260,7 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
     choose(store, 'pay')
     await rig.heal()
     const paying = [soleAsk(store).phase, rig.native.mode(process.id)]
-    const broken: Record<string, unknown> = {}
-    Object.defineProperty(broken, 'type', {
-      get() {
-        throw new Error('a frame that breaks the parser')
-      },
-    })
-    process.receive(link, broken)
+    process.receive(link, breakingFrame())
     await rig.heal()
     const halted = { phase: process.client.phase(), agent: store.getState().agent, presentation: presentationOf(store.getState()), native: rig.native.mode(process.id) }
     store.dispatch({ type: 'free_resume' })
@@ -664,6 +668,29 @@ describe.each(ECHO_ORDERS)('every control flow through the store and the rig, wi
     await rig.heal()
     const card = startCardOf(store.getState(), RIG_CHAT, start, null)
     expect([rig.sends('task_start'), store.getState().consent.openFor, card.kind === 'open' ? card.failure : card.kind]).toEqual([[], null, { kind: 'consent_unavailable' }])
+  })
+
+  it('a client halt during a free take-over keeps the merchant page with Close, starts no hand-back, and Close only hides the page (A2-2)', async () => {
+    const rig = track(createRig())
+    const { store, process, link } = await wired(rig)
+    store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
+    store.viewMounted()
+    await rig.heal()
+    const watch = presentationOf(store.getState()).kind
+    store.dispatch({ type: 'free_take_over' })
+    await rig.heal()
+    const free = [presentationOf(store.getState()).kind, rig.native.mode(process.id)]
+    process.receive(link, breakingFrame())
+    await rig.heal()
+    const halted = { phase: process.client.phase(), presentation: presentationOf(store.getState()), banner: bannerOf(store.getState()), native: rig.native.mode(process.id) }
+    store.dispatch({ type: 'free_resume' })
+    await rig.heal()
+    expect({ watch, free, halted }).toEqual({
+      watch: 'watch',
+      free: ['take_over', 'user'],
+      halted: { phase: 'halted', presentation: { kind: 'take_over', chatId: RIG_CHAT, ask: null }, banner: { kind: 'free', canResume: true, notice: null, stopped: true }, native: 'user' },
+    })
+    expect({ ops: modeOps(rig, process.id), presentation: presentationOf(store.getState()).kind }).toEqual({ ops: ['takeOver'], presentation: 'hidden' })
   })
 
   it('Start in user mode: the Start waits while the user holds the page, the hand-back ends before task_start and loadUrl, and the started page is not withheld (A2-1)', async () => {

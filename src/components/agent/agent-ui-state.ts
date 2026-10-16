@@ -172,8 +172,8 @@ export function openAskOf(request: ControlRequest, at: number): OpenAsk | null {
 }
 
 export type ModeOwner =
-  | { readonly kind: 'ask'; readonly key: AskKey; readonly choice: Choice }
-  | { readonly kind: 'free' }
+  | { readonly kind: 'ask'; readonly key: AskKey; readonly chatId: string; readonly choice: Choice }
+  | { readonly kind: 'free'; readonly chatId: string }
   | { readonly kind: 'handback' }
   | { readonly kind: 'start'; readonly key: StartKey }
   | { readonly kind: 'mount' }
@@ -218,7 +218,10 @@ export type StartPhase =
   | { readonly kind: 'cancelling' }
   | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' | 'cancel_late' }
 
-export type UserHold = { readonly kind: 'free' } | { readonly kind: 'stopped'; readonly chatId: string }
+export interface UserHold {
+  readonly kind: 'free' | 'stopped'
+  readonly chatId: string
+}
 
 export type Control = { readonly mode: 'agent' } | { readonly mode: 'unknown' } | { readonly mode: 'user'; readonly hold: UserHold | null }
 
@@ -397,8 +400,7 @@ export function liveChat(state: AgentUiState): string | null {
 }
 
 export function holdsUser(state: AgentUiState): boolean {
-  const hold = userHold(state)
-  return state.asks.some(isHeld) || hold?.kind === 'stopped' || (hold?.kind === 'free' && liveChat(state) !== null)
+  return state.asks.some(isHeld) || userHold(state) !== null
 }
 
 export type ComposerLock = 'start_open' | 'shopping'
