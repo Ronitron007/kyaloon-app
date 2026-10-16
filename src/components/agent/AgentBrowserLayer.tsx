@@ -10,6 +10,7 @@ import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../
 import { useChatContext } from '../chat/ChatProvider'
 import { bannerSlotStyle, layerProps } from './agent-ui-layer'
 import { bannerOf, frameOf, presentationOf, type Banner, type Presentation, type UiAction } from './agent-ui-model'
+import { pressHandlers } from './agent-ui-trace'
 import { bannerTextOf, choiceButtonsOf, freeActionOf } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
@@ -63,7 +64,7 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
           </Button>
         ) : (
           choiceButtonsOf(banner.choices, banner.enabled, true).map((button) => (
-            <Button key={button.choice} size="sm" variant={button.tone} isDisabled={button.disabled} onPress={() => dispatch({ type: 'choose', key: banner.ask.key, choice: button.choice })}>
+            <Button key={button.choice} size="sm" variant={button.tone} isDisabled={button.disabled} {...pressHandlers('banner', banner.ask.key, button.choice, () => dispatch({ type: 'choose', key: banner.ask.key, choice: button.choice }))}>
               <Button.Label>{button.label}</Button.Label>
             </Button>
           ))

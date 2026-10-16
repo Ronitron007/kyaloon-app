@@ -76,8 +76,10 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
     if (deps.agent.phase() === 'stopped') return dispose()
     const previous = state
     const before = chatsToRead(state)
-    const reduced = reduceAgentUi(state, { ...event, at: deps.now() })
+    const at = deps.now()
+    const reduced = reduceAgentUi(state, { ...event, at })
     state = reduced.state
+    if (typeof __DEV__ !== 'undefined' && __DEV__ && event.type === 'choose') deps.log('agent_ui.choice', { key: event.key, choice: event.choice, accepted: state !== previous, at })
     if (reduced.effects.length > 0) void runBatch(reduced.effects)
     if (state !== previous) notify()
     if (chatsToRead(state).some((chatId) => !before.includes(chatId))) readSnapshot()

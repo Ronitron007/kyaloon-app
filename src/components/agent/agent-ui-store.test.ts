@@ -531,6 +531,44 @@ const EVERY_SEED: ReadonlyArray<readonly [string, ControlTool, unknown]> = [
   ...Object.entries(PAYMENT_SEEDS).map(([name, input]) => [`payment ${name}`, 'stop_at_payment', input] as const),
 ]
 
+describe('the Debug choice log (round-2 item 11)', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, '__DEV__')
+  })
+
+  async function choiceLog(): Promise<{ readonly logged: readonly unknown[]; readonly key: string }> {
+    const rig = track(createRig())
+    const logged: unknown[] = []
+    const { store } = await wired(rig, () => ({
+      log: (event, fields) => {
+        if (event === 'agent_ui.choice') logged.push(fields)
+      },
+    }))
+    const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
+    await rig.heal()
+    const key = askKey(RIG_CHAT, id)
+    store.dispatch({ type: 'choose', key, choice: 'take_over' })
+    store.dispatch({ type: 'choose', key, choice: 'take_over' })
+    store.dispatch({ type: 'choose', key: askKey(RIG_CHAT, 'tu_gone'), choice: 'end' })
+    await rig.heal()
+    return { logged, key }
+  }
+
+  it('in a Debug build, each choose logs agent_ui.choice, with accepted true when it acts and false when it changes nothing', async () => {
+    Reflect.set(globalThis, '__DEV__', true)
+    const { logged, key } = await choiceLog()
+    expect(logged).toEqual([
+      { key, choice: 'take_over', accepted: true, at: expect.any(Number) },
+      { key, choice: 'take_over', accepted: false, at: expect.any(Number) },
+      { key: askKey(RIG_CHAT, 'tu_gone'), choice: 'end', accepted: false, at: expect.any(Number) },
+    ])
+  })
+
+  it('without __DEV__, choose logs nothing', async () => {
+    expect((await choiceLog()).logged).toEqual([])
+  })
+})
+
 describe.each(ECHO_ORDERS)('every control flow through the store and the rig, with the echo event %s (N22-D5, N22-D7, N22-D8, N22-D19 to N22-D22, N22-D29, N22-D41)', (order) => {
   inEachEchoOrder(order)
 
