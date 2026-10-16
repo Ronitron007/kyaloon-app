@@ -374,6 +374,36 @@ describe('the fake native user mode (N22-D54)', () => {
     ])
   })
 
+  it('a mode call replies with the mode that it set, and the echo order after_reply sends the echo event after the reply', async () => {
+    const native = createFakeNative(createSharedLog())
+    native.echoOrder('after_reply')
+    const mode = native.modeFor(1)
+    const seen: string[] = []
+    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}`))
+    const reply = mode.takeOver().then((text) => {
+      seen.push(`reply:${JSON.stringify(readModeReply(text))}`)
+    })
+    const atCall = [native.mode(1), native.held()]
+    await reply
+    const atReply = [...seen]
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect({ atCall, atReply, seen, held: native.held() }).toEqual({
+      atCall: ['user', 1],
+      atReply: ['reply:{"kind":"mode","mode":"user"}'],
+      seen: ['reply:{"kind":"mode","mode":"user"}', 'event:user'],
+      held: 0,
+    })
+  })
+
+  it('the echo order after_reply leaves a touch event at once, because a touch is not the echo of a call', () => {
+    const native = createFakeNative(createSharedLog())
+    native.echoOrder('after_reply')
+    const seen: string[] = []
+    native.modeFor(1).addListener('onModeChange', (event) => seen.push(event.mode))
+    native.touchPage(1)
+    expect([seen, native.held()]).toEqual([['user'], 0])
+  })
+
   it('a removed listener gets no event, and touchPage sends one event only from agent', async () => {
     const native = createFakeNative(createSharedLog())
     const seen: string[] = []
