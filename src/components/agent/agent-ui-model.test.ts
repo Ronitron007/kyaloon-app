@@ -49,6 +49,7 @@ import {
   type HiddenPlacement,
   type LayerInput,
   type Presentation,
+  type Surface,
   type AskOf,
   type Choice,
   type FamilyOutcomes,
@@ -233,14 +234,72 @@ describe('M1: the answer table and the family rules', () => {
     const table = Object.fromEntries(rows.map(([name, ask]) => [name, { idle: choicesOf(idle, ask), busy: choicesOf(busy, ask) }]))
     expect(table).toEqual({
       'listing asking': { idle: ['accept', 'reject', 'end'], busy: ['accept', 'reject', 'end'] },
-      'resolve asking': { idle: ['take_over', 'cannot', 'end'], busy: ['cannot', 'end'] },
-      'resolve taken_over': { idle: ['resume', 'cannot', 'end'], busy: ['cannot', 'end'] },
-      'commit asking': { idle: ['take_over', 'end'], busy: ['end'] },
-      'commit taken_over': { idle: ['resume', 'end'], busy: ['end'] },
+      'resolve asking': { idle: ['take_over', 'cannot', 'end'], busy: ['take_over', 'cannot', 'end'] },
+      'resolve taken_over': { idle: ['resume', 'cannot', 'end'], busy: ['resume', 'cannot', 'end'] },
+      'commit asking': { idle: ['take_over', 'end'], busy: ['take_over', 'end'] },
+      'commit taken_over': { idle: ['resume', 'end'], busy: ['resume', 'end'] },
       'approve asking': { idle: ['approve', 'decline', 'end'], busy: ['approve', 'decline', 'end'] },
-      'payment asking': { idle: ['pay', 'do_not_buy'], busy: ['do_not_buy'] },
-      'payment asking recovered': { idle: ['paid', 'not_paid', 'pay'], busy: ['paid', 'not_paid'] },
-      'payment paying': { idle: ['paid', 'not_paid', 'give_back'], busy: ['paid', 'not_paid'] },
+      'payment asking': { idle: ['pay', 'do_not_buy'], busy: ['pay', 'do_not_buy'] },
+      'payment asking recovered': { idle: ['paid', 'not_paid', 'pay'], busy: ['paid', 'not_paid', 'pay'] },
+      'payment paying': { idle: ['paid', 'not_paid', 'give_back'], busy: ['paid', 'not_paid', 'give_back'] },
+    })
+  })
+
+  it('a second tap on the first slot during the Take over or I will pay call does nothing, because the starred choice keeps its slot (B1)', () => {
+    const cases = [
+      { name: 'payment', request: payment(PAYMENT_SEEDS.plain), key: PAYMENT_KEY, starred: 'pay' },
+      { name: 'commit', request: handoff(APPROVAL_SEEDS.commit_method_selected), key: HANDOFF_KEY, starred: 'take_over' },
+      { name: 'login', request: handoff(HANDOFF_SEEDS.login), key: HANDOFF_KEY, starred: 'take_over' },
+    ] as const
+    const seen = cases.map(({ name, request, key, starred }) => {
+      const d = driver()
+      d.send({ type: 'ask_opened', request })
+      const before = surfaceOf(d.state)
+      const first = d.send({ type: 'choose', key, choice: starred })
+      const during = surfaceOf(d.state)
+      const slot = during.kind === 'ask' ? during.choices[0] : undefined
+      const second = slot === undefined ? null : d.send({ type: 'choose', key, choice: slot })
+      const sheet = (surface: Surface) => (surface.kind === 'ask' ? { choices: surface.choices, pending: surface.pending, enabled: surface.enabled } : surface.kind)
+      return { name, before: sheet(before), first: first.map((effect) => effect.type), during: sheet(during), second, asks: d.state.asks.length }
+    })
+    expect(seen).toEqual([
+      {
+        name: 'payment',
+        before: { choices: ['pay', 'do_not_buy'], pending: false, enabled: ['pay', 'do_not_buy'] },
+        first: ['take_over'],
+        during: { choices: ['pay', 'do_not_buy'], pending: true, enabled: ['do_not_buy'] },
+        second: [],
+        asks: 1,
+      },
+      {
+        name: 'commit',
+        before: { choices: ['take_over', 'end'], pending: false, enabled: ['take_over', 'end'] },
+        first: ['take_over'],
+        during: { choices: ['take_over', 'end'], pending: true, enabled: ['end'] },
+        second: [],
+        asks: 1,
+      },
+      {
+        name: 'login',
+        before: { choices: ['take_over', 'cannot', 'end'], pending: false, enabled: ['take_over', 'cannot', 'end'] },
+        first: ['take_over'],
+        during: { choices: ['take_over', 'cannot', 'end'], pending: true, enabled: ['cannot', 'end'] },
+        second: [],
+        asks: 1,
+      },
+    ])
+  })
+
+  it('the banner keeps Resume in its slot while another mode call runs, and marks it pending (B1)', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'mode_changed', mode: 'user' })
+    const idle = bannerOf(d.state)
+    d.send({ type: 'view_mounted' })
+    expect({ idle, busy: bannerOf(d.state), resume: d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' }) }).toEqual({
+      idle: { kind: 'ask', ask: onlyAsk(d), choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'] },
+      busy: { kind: 'ask', ask: onlyAsk(d), choices: ['resume', 'cannot', 'end'], pending: true, enabled: ['cannot', 'end'] },
+      resume: [],
     })
   })
 })
@@ -1229,7 +1288,7 @@ describe('M5: the selectors and the layer frame', () => {
     expect(bannerOf(login.state)).toBeNull()
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     login.send({ type: 'mode_changed', mode: 'user' })
-    expect(bannerOf(login.state)).toEqual({ kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'] })
+    expect(bannerOf(login.state)).toEqual({ kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'] })
     const free = watching()
     free.send({ type: 'mode_changed', mode: 'user' })
     expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: true, notice: null })

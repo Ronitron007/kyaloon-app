@@ -307,22 +307,33 @@ export function initialState(noticeReady: boolean): AgentUiState {
   }
 }
 
-export function choicesOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
-  const idle = state.modeCall === null
-  const starred = (choice: Choice): readonly Choice[] => (idle ? [choice] : [])
+export function choicesOf(_state: AgentUiState, ask: OpenAsk): readonly Choice[] {
   switch (ask.family) {
     case 'listing':
       return ['accept', 'reject', 'end']
     case 'approve':
       return ['approve', 'decline', 'end']
     case 'resolve':
-      return [...starred(ask.phase === 'asking' ? 'take_over' : 'resume'), 'cannot', 'end']
+      return [ask.phase === 'asking' ? 'take_over' : 'resume', 'cannot', 'end']
     case 'commit':
-      return [...starred(ask.phase === 'asking' ? 'take_over' : 'resume'), 'end']
+      return [ask.phase === 'asking' ? 'take_over' : 'resume', 'end']
     case 'payment':
-      if (ask.phase === 'paying') return ['paid', 'not_paid', ...starred('give_back')]
-      return ask.recovered ? ['paid', 'not_paid', ...starred('pay')] : [...starred('pay'), 'do_not_buy']
+      if (ask.phase === 'paying') return ['paid', 'not_paid', 'give_back']
+      return ask.recovered ? ['paid', 'not_paid', 'pay'] : ['pay', 'do_not_buy']
   }
+}
+
+function needsModeCall(ask: OpenAsk, choice: Choice): boolean {
+  const rule = ruleOf(ask.family, choice)
+  return rule !== null && (rule.kind === 'mode' || rule.before === 'resume_required')
+}
+
+export function canChoose(state: AgentUiState, ask: OpenAsk, choice: Choice): boolean {
+  return choicesOf(state, ask).includes(choice) && (state.modeCall === null || !needsModeCall(ask, choice))
+}
+
+function enabledOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
+  return choicesOf(state, ask).filter((choice) => canChoose(state, ask, choice))
 }
 
 function userMs(askedAt: number, at: number): number {
@@ -440,7 +451,7 @@ function askOpened(state: AgentUiState, request: ControlRequest, at: number): Re
 
 function choose(state: AgentUiState, key: AskKey, choice: Choice, at: number): Reduced {
   const ask = state.asks.find((candidate) => candidate.key === key)
-  if (ask === undefined || !choicesOf(state, ask).includes(choice)) return unchanged(state)
+  if (ask === undefined || !canChoose(state, ask, choice)) return unchanged(state)
   const rule = ruleOf(ask.family, choice)
   if (rule === null) return unchanged(state)
   if (rule.kind === 'mode') return openMode(state, rule.call, { kind: 'ask', key, choice })
@@ -766,7 +777,15 @@ export function layerOf(state: AgentUiState): LayerInput {
 export type Surface =
   | { readonly kind: 'none' }
   | { readonly kind: 'consent' }
-  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly task: TaskState | null; readonly choices: readonly Choice[]; readonly elsewhere: boolean }
+  | {
+      readonly kind: 'ask'
+      readonly ask: OpenAsk
+      readonly task: TaskState | null
+      readonly choices: readonly Choice[]
+      readonly pending: boolean
+      readonly enabled: readonly Choice[]
+      readonly elsewhere: boolean
+    }
 
 export function surfaceOf(state: AgentUiState): Surface {
   if (state.consent.openFor !== null) return { kind: 'consent' }
@@ -779,12 +798,14 @@ export function surfaceOf(state: AgentUiState): Surface {
     ask,
     task: state.chats.get(ask.chatId)?.task ?? null,
     choices: choicesOf(state, ask),
+    pending: state.modeCall !== null,
+    enabled: enabledOf(state, ask),
     elsewhere: ask.chatId !== (state.route ?? state.activeChat),
   }
 }
 
 export type Banner =
-  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[] }
+  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[]; readonly pending: boolean; readonly enabled: readonly Choice[] }
   | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null }
 
 export function bannerOf(state: AgentUiState): Banner | null {
@@ -792,7 +813,7 @@ export function bannerOf(state: AgentUiState): Banner | null {
   if (presentation.kind === 'hidden' || presentation.kind === 'watch') return null
   if (presentation.ask === null) return { kind: 'free', canResume: state.modeCall === null, notice: state.freeNotice }
   const ask = state.asks.find((candidate) => candidate.key === presentation.ask)
-  return ask === undefined ? null : { kind: 'ask', ask, choices: choicesOf(state, ask) }
+  return ask === undefined ? null : { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask) }
 }
 
 export type StartCardView =

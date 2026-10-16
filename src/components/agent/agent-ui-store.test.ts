@@ -682,6 +682,35 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
 })
 
 describe.each(['before_reply', 'after_reply'] as const)('the mode calls with the echo event %s', (order) => {
+  it('a second tap on the first slot while I will pay waits sends no answer, and the purchase goes on to paying (B1)', async () => {
+    const rig = track(createRig())
+    rig.native.echoOrder(order)
+    const held: Array<() => void> = []
+    const slow = (process: RigProcess): Partial<AgentUiDeps> => {
+      const base = rig.native.modeFor(process.id)
+      return { native: { ...base, takeOver: () => new Promise<void>((open) => held.push(open)).then(() => base.takeOver()) } }
+    }
+    const { store, process } = await wired(rig, slow)
+    const id = rig.issue('stop_at_payment', PAYMENT_SEEDS.plain)
+    await rig.heal()
+    choose(store, 'pay')
+    await rig.heal()
+    const surface = surfaceOf(store.getState())
+    const slot = surface.kind === 'ask' ? surface.choices[0] : undefined
+    if (slot !== undefined) choose(store, slot)
+    await rig.heal()
+    const waiting = rig.results(id)
+    openAll(held)
+    await rig.heal()
+    expect({ slot, waiting, phase: soleAsk(store).phase, native: rig.native.mode(process.id), results: rig.results(id) }).toEqual({
+      slot: 'pay',
+      waiting: [],
+      phase: 'paying',
+      native: 'user',
+      results: [],
+    })
+  })
+
   it('I cannot do this during the Take over call sends declined, and the page goes back to the agent (A2)', async () => {
     const rig = track(createRig())
     rig.native.echoOrder(order)
