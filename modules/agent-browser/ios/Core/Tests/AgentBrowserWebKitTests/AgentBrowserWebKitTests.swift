@@ -67,7 +67,7 @@ final class AgentBrowserWebKitTests: XCTestCase {
     XCTAssertEqual(controller.mode.mode, .user)
     XCTAssertNotEqual(recognizer?.state, .began)
     XCTAssertNotEqual(recognizer?.state, .ended)
-    controller.resume()
+    XCTAssertEqual(controller.resume(), .agent)
     XCTAssertEqual(controller.mode.mode, .agent)
   }
 
@@ -77,13 +77,56 @@ final class AgentBrowserWebKitTests: XCTestCase {
     controller.attach(to: container)
     var seen: [BrowserMode] = []
     controller.mode.observe { seen.append($0) }
-    controller.takeOver()
-    controller.takeOver()
+    XCTAssertEqual(controller.takeOver(), .user)
+    XCTAssertEqual(controller.takeOver(), .user)
     XCTAssertEqual(controller.mode.mode, .user)
     XCTAssertEqual(seen, [.user])
-    controller.resume()
+    XCTAssertEqual(controller.resume(), .agent)
     XCTAssertEqual(controller.mode.mode, .agent)
     XCTAssertEqual(seen, [.user, .agent])
+  }
+
+  func testAModeCommandRepliesWithTheModeItLeavesInTheGetModeFormat() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let view = UIView(frame: window.bounds)
+    window.addSubview(view)
+    let controller = AgentBrowserController.controller(for: UUID())
+    controller.attach(to: view)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":"user"}"#)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":"user"}"#)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.resume() }, #"{"ok":true,"value":"agent"}"#)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.resume() }, offMainThread { controller.bridge.getMode() })
+    view.gestureRecognizers?.compactMap { $0 as? TouchPauseRecognizer }.first?.touchesBegan([], with: UIEvent())
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":"user"}"#)
+    XCTAssertEqual(controller.mode.mode, .user)
+  }
+
+  func testAModeCommandWithNoCurrentViewRepliesNoViewAndKeepsTheMode() {
+    let controller = AgentBrowserController.controller(for: UUID())
+    controller.attach(to: UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 600)))
+    XCTAssertNil(AgentBrowserController.current)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"error":"no_view","ok":false}"#)
+    XCTAssertEqual(controller.mode.mode, .agent)
+  }
+
+  func testResumeEndsEditingInTheContainerBeforeAgentModeStarts() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let container = UIView(frame: window.bounds)
+    window.addSubview(container)
+    let controller = AgentBrowserController.controller(for: UUID())
+    controller.attach(to: container)
+    let field = EditingView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+    container.addSubview(field)
+    XCTAssertEqual(controller.takeOver(), .user)
+    XCTAssertTrue(field.becomeFirstResponder())
+    XCTAssertTrue(field.isFirstResponder)
+    var editingWhenAgentStarted: Bool?
+    controller.mode.observe { mode in
+      if mode == .agent { editingWhenAgentStarted = field.isFirstResponder }
+    }
+    XCTAssertEqual(controller.resume(), .agent)
+    XCTAssertFalse(field.isFirstResponder)
+    XCTAssertEqual(editingWhenAgentStarted, false)
   }
 
   func testOneControllerForEachDataStoreAndAttachMovesTheBrowser() {
@@ -190,4 +233,8 @@ final class AgentBrowserWebKitTests: XCTestCase {
     XCTAssertLessThan(Date().timeIntervalSince(started), 2.5)
     XCTAssertEqual(offMainThread { driver.currentPage() }.url?.path, "/one")
   }
+}
+
+private final class EditingView: UIView {
+  override var canBecomeFirstResponder: Bool { true }
 }
