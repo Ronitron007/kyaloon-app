@@ -1,12 +1,13 @@
-import { useMemo, type ReactElement } from 'react'
+import { memo, useCallback, type ReactElement } from 'react'
 import { Text, View } from 'react-native'
 import { Button, Card, Separator, Spinner } from 'heroui-native'
 import { START_CARD_COPY, startFailureCopy } from './agent-ui-copy'
 import { openRun } from './agent-routes'
-import type { DecodedStart } from './agent-ui-model'
+import type { AgentUiState, DecodedStart } from './agent-ui-model'
 import { busyLineOf, closedLineOf, startCardFor, startDeadlineOf, startFactsOf, type ClosedStartCard } from './agent-ui-view'
 import { FactRows } from './AgentAskSurface'
-import { useAgentUiDispatch, useAgentUiState } from './AgentUiProvider'
+import { useAgentUiDispatch, useAgentUiSelector } from './AgentUiProvider'
+import { sameData } from './same-data'
 
 function StartCardClosed({ card, chatId }: { readonly card: ClosedStartCard; readonly chatId: string }): ReactElement {
   return (
@@ -34,10 +35,10 @@ export interface StartCardProps {
   readonly decoded: DecodedStart | null
 }
 
-export function StartCard({ chatId, toolUseId, decoded }: StartCardProps): ReactElement {
-  const state = useAgentUiState()
+export const StartCard = memo(function StartCard({ chatId, toolUseId, decoded }: StartCardProps): ReactElement {
+  const select = useCallback((state: AgentUiState) => startCardFor(state, chatId, toolUseId, decoded), [chatId, toolUseId, decoded])
+  const card = useAgentUiSelector(select, sameData) ?? startCardFor(null, chatId, toolUseId, decoded)
   const dispatch = useAgentUiDispatch()
-  const card = useMemo(() => startCardFor(state, chatId, toolUseId, decoded), [state, chatId, toolUseId, decoded])
   if (card.kind !== 'open') return <StartCardClosed card={card} chatId={chatId} />
   const deadline = startDeadlineOf(card.task)
   return (
@@ -67,4 +68,4 @@ export function StartCard({ chatId, toolUseId, decoded }: StartCardProps): React
       </Card.Footer>
     </Card>
   )
-}
+})
