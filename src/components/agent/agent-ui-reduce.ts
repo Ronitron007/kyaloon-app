@@ -1,0 +1,408 @@
+import type { ActionStatus, NativeMode } from '../../agent/agent-contracts'
+import type { ModeReply } from '../../agent/browser/agentBrowser'
+import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
+import {
+  EMPTY_SLICE,
+  FEED_LIMIT,
+  TAKES_USER_HOLD,
+  answerOf,
+  askKey,
+  canChoose,
+  holdsUser,
+  isHeld,
+  isIdle,
+  openAskOf,
+  openStartRequest,
+  ruleOf,
+  startKey,
+  startRequestOf,
+  userHold,
+  type AgentUiEffect,
+  type AgentUiEvent,
+  type AgentUiState,
+  type AskFamily,
+  type AskKey,
+  type ChatRead,
+  type ChatSlice,
+  type Choice,
+  type Control,
+  type FamilyOutcomes,
+  type FeedLine,
+  type ModeCall,
+  type ModeOwner,
+  type OpenAsk,
+  type Reduced,
+  type StartKey,
+  type StartPhase,
+  type UserHold,
+} from './agent-ui-state'
+import { canCancel, canFreeResume, canFreeTakeOver, canStart, presentationOf } from './agent-ui-select'
+
+function unchanged(state: AgentUiState): Reduced {
+  return { state, effects: [] }
+}
+
+const MODE_EFFECT = { read: 'read_mode', take_over: 'take_over', resume: 'resume' } as const satisfies {
+  readonly [C in ModeCall['call']]: AgentUiEffect['type']
+}
+
+function openMode(state: AgentUiState, call: ModeCall['call'], owner: ModeOwner): Reduced {
+  const seq = state.modeSeq + 1
+  return { state: { ...state, modeSeq: seq, modeCall: { seq, call, owner } }, effects: [{ type: MODE_EFFECT[call], seq }] }
+}
+
+function held(ask: OpenAsk): OpenAsk {
+  switch (ask.family) {
+    case 'resolve':
+    case 'commit':
+      return { ...ask, phase: 'taken_over' }
+    case 'payment':
+      return { ...ask, phase: 'paying' }
+    case 'listing':
+    case 'approve':
+      return ask
+  }
+}
+
+function released(ask: OpenAsk): OpenAsk {
+  return ask.phase === 'asking' ? ask : { ...ask, phase: 'asking' }
+}
+
+function replaceAsk(state: AgentUiState, next: OpenAsk): AgentUiState {
+  return { ...state, asks: state.asks.map((ask) => (ask.key === next.key ? next : ask)) }
+}
+
+function withControl(state: AgentUiState, control: Control): AgentUiState {
+  if (control.mode === 'user' || !state.asks.some(isHeld)) return { ...state, control }
+  return { ...state, control, asks: state.asks.map(released) }
+}
+
+function withMode(state: AgentUiState, mode: NativeMode): AgentUiState {
+  if (mode === 'agent') return withControl(state, { mode: 'agent' })
+  return state.control.mode === 'user' ? state : withControl(state, { mode: 'user', hold: null })
+}
+
+function withHold(state: AgentUiState, hold: UserHold | null): AgentUiState {
+  return withControl(state, { mode: 'user', hold })
+}
+
+function holdAsk(state: AgentUiState, ask: OpenAsk): AgentUiState {
+  return withHold(replaceAsk(state, { ...held(ask), notice: null }), null)
+}
+
+function answered(state: AgentUiState, ask: OpenAsk, outcome: FamilyOutcomes[AskFamily], at: number): Reduced {
+  const rest: AgentUiState = { ...state, asks: state.asks.filter((candidate) => candidate.key !== ask.key) }
+  return {
+    state: rest.control.mode === 'user' ? withHold(rest, null) : rest,
+    effects: [{ type: 'answer', key: ask.key, answer: answerOf(ask, outcome, at) }],
+  }
+}
+
+function askAborted(state: AgentUiState, key: AskKey): Reduced {
+  const ask = state.asks.find((candidate) => candidate.key === key)
+  if (ask === undefined) return unchanged(state)
+  const rest: AgentUiState = { ...state, asks: state.asks.filter((candidate) => candidate.key !== key) }
+  return unchanged(isHeld(ask) ? withHold(rest, { kind: 'stopped', chatId: ask.chatId }) : rest)
+}
+
+function freeResume(state: AgentUiState): Reduced {
+  const hold = userHold(state)
+  if (!canFreeResume(state) || hold === null) return unchanged(state)
+  return hold.kind === 'free' ? openMode(state, 'resume', { kind: 'free' }) : unchanged(withHold(state, null))
+}
+
+function takesUserHold(ask: OpenAsk): boolean {
+  return ask.phase === 'asking' && TAKES_USER_HOLD[ask.family]
+}
+
+function askOpened(state: AgentUiState, request: ControlRequest, at: number): Reduced {
+  const key = askKey(request.chatId, request.toolUseId)
+  if (state.asks.some((ask) => ask.key === key)) return unchanged(state)
+  const ask = openAskOf(request, at)
+  if (ask === null) return { state, effects: [{ type: 'answer', key, answer: { tool: 'confirm_listing', decision: 'auto_accepted' } }] }
+  const appended: AgentUiState = { ...state, asks: [...state.asks, ask] }
+  if (userHold(state) !== null && takesUserHold(ask)) return unchanged(holdAsk(appended, ask))
+  return unchanged(appended)
+}
+
+function choose(state: AgentUiState, key: AskKey, choice: Choice, at: number): Reduced {
+  const ask = state.asks.find((candidate) => candidate.key === key)
+  if (ask === undefined || !canChoose(state, ask, choice)) return unchanged(state)
+  const rule = ruleOf(ask.family, choice)
+  if (rule === null) return unchanged(state)
+  if (rule.kind === 'mode') return openMode(state, rule.call, { kind: 'ask', key, choice })
+  if (rule.before === 'resume_required') return openMode(state, 'resume', { kind: 'ask', key, choice })
+  return answered(state, ask, rule.outcome, at)
+}
+
+function modeIs(reply: ModeReply, mode: NativeMode): boolean {
+  return reply.kind === 'mode' && reply.mode === mode
+}
+
+function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly kind: 'ask' }>, reply: ModeReply, at: number): Reduced {
+  const ask = state.asks.find((candidate) => candidate.key === owner.key)
+  const rule = ask === undefined ? null : ruleOf(ask.family, owner.choice)
+  if (ask === undefined || rule === null) return unchanged(state)
+  if (rule.kind === 'answer') {
+    if (modeIs(reply, 'agent')) return answered(state, ask, rule.outcome, at)
+    return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
+  }
+  if (rule.call === 'take_over') {
+    if (modeIs(reply, 'user')) return unchanged(holdAsk(state, ask))
+    return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
+  }
+  if (modeIs(reply, 'agent')) return unchanged(replaceAsk(state, { ...released(ask), notice: null }))
+  return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
+}
+
+function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, touched: boolean, at: number): Reduced {
+  const owner = call.owner
+  switch (owner.kind) {
+    case 'mount':
+      return unchanged(judged.kind === 'mode' ? state : withControl(state, { mode: 'unknown' }))
+    case 'handback':
+      return unchanged(state.control.mode === 'agent' || touched ? state : withControl(state, { mode: 'unknown' }))
+    case 'start':
+      return unchanged(modeIs(judged, 'agent') ? state : startNotReady(state, owner.key))
+    case 'free':
+      if (call.call === 'take_over') return unchanged(modeIs(judged, 'user') ? { ...withHold(state, { kind: 'free' }), freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
+      if (call.call === 'resume') return unchanged(modeIs(judged, 'agent') ? { ...state, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
+      return unchanged(state)
+    case 'ask':
+      return askReplied(state, owner, judged, at)
+  }
+}
+
+const CALL_TARGET = { read: null, take_over: 'user', resume: 'agent' } as const satisfies { readonly [C in ModeCall['call']]: NativeMode | null }
+
+function newerAction(call: ModeCall): NativeMode | null {
+  return call.event === undefined || call.event === CALL_TARGET[call.call] ? null : call.event
+}
+
+function learnedMode(call: ModeCall, newer: NativeMode | null, reply: ModeReply): NativeMode | null {
+  if (newer !== null) return newer
+  if (reply.kind === 'mode') return reply.mode
+  return call.event ?? null
+}
+
+function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: number): Reduced {
+  const call = state.modeCall
+  if (call === null || call.seq !== seq) return unchanged(state)
+  const newer = newerAction(call)
+  const judged: ModeReply = newer === null ? reply : { kind: 'mode', mode: newer }
+  const learned = learnedMode(call, newer, reply)
+  const replied: AgentUiState = { ...state, modeCall: null }
+  const owned = ownerReplied(learned === null ? replied : withMode(replied, learned), call, judged, newer === 'user', at)
+  if (newer !== 'user' || holdsUser(owned.state)) return owned
+  return { state: takenOver(owned.state), effects: owned.effects }
+}
+
+function takenOver(state: AgentUiState): AgentUiState {
+  const target = state.asks.find(takesUserHold)
+  return target === undefined ? withHold(state, { kind: 'free' }) : holdAsk(state, target)
+}
+
+function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
+  const call = state.modeCall
+  if (mode === (call?.event ?? state.control.mode)) return unchanged(state)
+  if (call !== null) return unchanged({ ...state, modeCall: { ...call, event: mode } })
+  if (mode === 'agent') return unchanged(withControl(state, { mode: 'agent' }))
+  return unchanged(takenOver(state))
+}
+
+function freeTakeOver(state: AgentUiState): Reduced {
+  const presentation = presentationOf(state)
+  if (presentation.kind !== 'watch' || !canFreeTakeOver(state, presentation.chatId)) return unchanged(state)
+  return openMode(state, 'take_over', { kind: 'free' })
+}
+
+function stepOutcome(step: StepView): ActionStatus {
+  return step.results.find((result) => result.status !== 'ok')?.status ?? 'ok'
+}
+
+function sliceOf(slice: ChatSlice, read: ChatRead): ChatSlice {
+  const taskId = read.task?.task_id ?? null
+  if (taskId !== slice.feedTaskId) return { task: read.task, feedTaskId: taskId, feed: [], seenStepId: read.step?.toolUseId ?? null }
+  const current = read.task === slice.task ? slice : { ...slice, task: read.task }
+  if (read.step === null || read.step.toolUseId === slice.seenStepId) return current
+  const line: FeedLine = { toolUseId: read.step.toolUseId, statusLine: read.step.statusLine, outcome: stepOutcome(read.step) }
+  return { ...current, feed: [...current.feed, line].slice(-FEED_LIMIT), seenStepId: read.step.toolUseId }
+}
+
+function snapshot(state: AgentUiState, agent: AgentPhase, reads: readonly ChatRead[]): Reduced {
+  let chats: Map<string, ChatSlice> | null = null
+  for (const read of reads) {
+    const slice = (chats ?? state.chats).get(read.chatId) ?? EMPTY_SLICE
+    const next = sliceOf(slice, read)
+    if (next === slice) continue
+    chats ??= new Map(state.chats)
+    chats.set(read.chatId, next)
+  }
+  const consent = agent !== 'running' && state.consent.openFor !== null ? { ...state.consent, openFor: null } : state.consent
+  if (chats === null && agent === state.agent && consent === state.consent) return unchanged(state)
+  return unchanged({ ...state, agent, chats: chats ?? state.chats, consent })
+}
+
+function sameChats(state: AgentUiState, chatIds: readonly string[], activeChatId: string | null): boolean {
+  return state.activeChat === activeChatId && state.knownChats.length === chatIds.length && state.knownChats.every((chatId, i) => chatId === chatIds[i])
+}
+
+function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
+  switch (event.type) {
+    case 'ask_opened':
+      return askOpened(state, event.request, event.at)
+    case 'ask_aborted':
+      return askAborted(state, event.key)
+    case 'choose':
+      return choose(state, event.key, event.choice, event.at)
+    case 'mode_replied':
+      return modeReplied(state, event.seq, event.reply, event.at)
+    case 'mode_changed':
+      return modeChanged(state, event.mode)
+    case 'free_take_over':
+      return freeTakeOver(state)
+    case 'free_resume':
+      return freeResume(state)
+    case 'view_mounted':
+      return state.modeCall === null ? openMode(state, 'read', { kind: 'mount' }) : unchanged(state)
+    case 'snapshot':
+      return snapshot(state, event.agent, event.chats)
+    case 'chats_known':
+      return sameChats(state, event.chatIds, event.activeChatId) ? unchanged(state) : unchanged({ ...state, knownChats: event.chatIds, activeChat: event.activeChatId })
+    case 'route_focused':
+      return state.route === event.chatId ? unchanged(state) : unchanged({ ...state, route: event.chatId })
+    case 'route_blurred':
+      return state.route === event.chatId ? unchanged({ ...state, route: null }) : unchanged(state)
+    case 'start_tapped':
+      return startTapped(state, event.chatId, event.toolUseId)
+    case 'cancel_tapped':
+      return cancelTapped(state, event.chatId, event.toolUseId)
+    case 'consent_agreed':
+      return consentAgreed(state)
+    case 'consent_declined':
+      return state.consent.openFor === null ? unchanged(state) : unchanged({ ...state, consent: { ...state.consent, openFor: null } })
+    case 'consent_saved':
+      return consentSaved(state, event.ok)
+    case 'consent_loaded':
+      return state.consent.grant === 'loading' ? unchanged({ ...state, consent: { ...state.consent, grant: event.granted ? 'granted' : 'absent' } }) : unchanged(state)
+    case 'start_settled':
+      return startSettled(state, event.key, event.chatId, event.outcome)
+    case 'cancel_settled':
+      return cancelSettled(state, event.key, event.outcome)
+  }
+}
+
+function withStart(state: AgentUiState, key: StartKey, phase: StartPhase): AgentUiState {
+  const starts = new Map(state.starts)
+  starts.set(key, phase)
+  return { ...state, starts }
+}
+
+function requestFor(state: AgentUiState, key: StartKey): StartRequest | null {
+  for (const [chatId, slice] of state.chats) {
+    const request = startRequestOf(chatId, slice.task)
+    if (request !== null && startKey(chatId, request.toolUseId) === key) return request
+  }
+  return null
+}
+
+function startNotReady(state: AgentUiState, key: StartKey): AgentUiState {
+  const phase = state.starts.get(key)
+  return phase?.kind === 'starting' && phase.wait === 'mode' ? withStart(state, key, { kind: 'idle', failure: { kind: 'unavailable', reason: 'not_ready' } }) : state
+}
+
+function waitingFor(state: AgentUiState, wait: 'consent' | 'mode'): readonly (readonly [StartKey, StartRequest])[] {
+  return [...state.starts].flatMap(([key, phase]) => (phase.kind === 'starting' && phase.wait === wait ? [[key, phase.request] as const] : []))
+}
+
+function withoutClosedStarts(state: AgentUiState): AgentUiState {
+  return waitingFor(state, 'mode').reduce(
+    (next, [key, request]) =>
+      openStartRequest(next, request.chatId, request.toolUseId) === null ? withStart(next, key, { kind: 'idle', failure: { kind: 'unavailable', reason: 'no_open_start' } }) : next,
+    state,
+  )
+}
+
+function startsSent(reduced: Reduced): Reduced {
+  if (reduced.state.agent !== 'running' || reduced.state.modeCall !== null) return reduced
+  const state = withoutClosedStarts(reduced.state)
+  const waiting = waitingFor(state, 'mode')
+  const [first] = waiting
+  if (first === undefined) return { state, effects: reduced.effects }
+  if (state.control.mode !== 'agent') {
+    const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
+    return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }
+  }
+  const sent = waiting.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'worker' }), state)
+  return { state: sent, effects: [...reduced.effects, ...waiting.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
+}
+
+function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
+  const key = startKey(chatId, toolUseId)
+  const request = openStartRequest(state, chatId, toolUseId)
+  if (request === null || !canStart(state, chatId, toolUseId)) return unchanged(state)
+  if (!state.consent.noticeReady) return unchanged(withStart(state, key, { kind: 'idle', failure: { kind: 'consent_unavailable' } }))
+  if (state.consent.grant === 'absent') return unchanged({ ...state, consent: { ...state.consent, openFor: key } })
+  return unchanged(withStart(state, key, { kind: 'starting', request, wait: 'mode' }))
+}
+
+function consentAgreed(state: AgentUiState): Reduced {
+  const key = state.consent.openFor
+  if (key === null) return unchanged(state)
+  const closed: AgentUiState = { ...state, consent: { ...state.consent, openFor: null } }
+  const request = requestFor(state, key)
+  const next = request === null || !isIdle(state.starts.get(key)) ? closed : withStart(closed, key, { kind: 'starting', request, wait: 'consent' })
+  return { state: next, effects: [{ type: 'save_consent' }] }
+}
+
+function consentSaved(state: AgentUiState, ok: boolean): Reduced {
+  const waiting = waitingFor(state, 'consent')
+  if (!ok) return unchanged(waiting.reduce((next, [key]) => withStart(next, key, { kind: 'idle', failure: { kind: 'consent_save_failed' } }), state))
+  const granted: AgentUiState = { ...state, consent: { ...state.consent, grant: 'granted' } }
+  return unchanged(waiting.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'mode' }), granted))
+}
+
+function startSettled(state: AgentUiState, key: StartKey, chatId: string, outcome: StartOutcome): Reduced {
+  const phase = state.starts.get(key)
+  switch (outcome.kind) {
+    case 'started': {
+      if (phase === undefined || phase.kind === 'done') return unchanged(state)
+      const next = withStart(state, key, { kind: 'done', outcome: phase.kind === 'starting' ? 'started' : 'cancel_late' })
+      return { state: next, effects: [{ type: 'open_run', chatId }] }
+    }
+    case 'cancelled':
+      return phase?.kind === 'starting' || phase?.kind === 'cancelling' ? unchanged(withStart(state, key, { kind: 'done', outcome: 'cancelled' })) : unchanged(state)
+    case 'refused':
+    case 'unavailable':
+      return phase?.kind === 'starting' ? unchanged(withStart(state, key, { kind: 'idle', failure: outcome })) : unchanged(state)
+  }
+}
+
+function cancelTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
+  const key = startKey(chatId, toolUseId)
+  if (!canCancel(state, key)) return unchanged(state)
+  const cancelling = withStart(state, key, { kind: 'cancelling' })
+  const next = state.consent.openFor === key ? { ...cancelling, consent: { ...cancelling.consent, openFor: null } } : cancelling
+  return { state: next, effects: [{ type: 'cancel_start', key, chatId, toolUseId }] }
+}
+
+const CANCEL_PHASE = {
+  cancelled: { kind: 'done', outcome: 'cancelled' },
+  already_answered: { kind: 'idle', failure: null },
+  unavailable: { kind: 'idle', failure: { kind: 'cancel_failed' } },
+} as const satisfies { readonly [O in CancelStartOutcome]: StartPhase }
+
+function cancelSettled(state: AgentUiState, key: StartKey, outcome: CancelStartOutcome): Reduced {
+  return state.starts.get(key)?.kind === 'cancelling' ? unchanged(withStart(state, key, CANCEL_PHASE[outcome])) : unchanged(state)
+}
+
+function handedBack(reduced: Reduced): Reduced {
+  const state = reduced.state
+  if (state.agent !== 'running' || state.control.mode !== 'user' || state.modeCall !== null || holdsUser(state)) return reduced
+  const handback = openMode(state, 'resume', { kind: 'handback' })
+  return { state: handback.state, effects: [...handback.effects, ...reduced.effects] }
+}
+
+export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {
+  return startsSent(handedBack(rowOf(state, event)))
+}
