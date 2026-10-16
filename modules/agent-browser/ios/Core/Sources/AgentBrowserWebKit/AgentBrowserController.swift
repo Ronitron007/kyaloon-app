@@ -70,12 +70,20 @@ public final class AgentBrowserController {
     AgentBrowserController.attached = self
   }
 
-  public func takeOver() {
-    mode.set(.user)
+  public static func modeReply(_ command: (AgentBrowserController) -> BrowserMode) -> String {
+    guard let current else { return BrowserBridge.error(.noView) }
+    return BrowserBridge.modeReply(command(current))
   }
 
-  public func resume() {
+  public func takeOver() -> BrowserMode {
+    mode.set(.user)
+    return mode.mode
+  }
+
+  public func resume() -> BrowserMode {
+    container?.endEditing(true)
     mode.set(.agent)
+    return mode.mode
   }
 
   private func show(_ webView: WKWebView) {
