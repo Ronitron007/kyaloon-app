@@ -16,6 +16,10 @@ import type { AgentStep } from '../../lib/chat/agent-steps'
 import { canEndChat, chatTitle, draftKeyFor, isChatDirty } from '../../lib/chat/chat-shell'
 import type { ChatMessage, ToolUseContent, UserProfile } from '../../lib/chat-types'
 import { cssColor } from '../../lib/css-color'
+import { COMPOSER_LOCK_COPY } from '../agent/agent-ui-copy'
+import { composerLockOf } from '../agent/agent-ui-model'
+import { useAgentUiState } from '../agent/AgentUiProvider'
+import { StartCard } from '../agent/StartCard'
 import { ChatHeader } from './ChatHeader'
 import { ChatMarkdown } from './ChatMarkdown'
 import { useChatContext } from './ChatProvider'
@@ -51,7 +55,7 @@ const LOAD_ERROR_TEXT = {
 } as const
 
 function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendingId: string | null; onSend: (text: string) => void }) {
-  const { submitToolUse } = useChatContext()
+  const { submitToolUse, activeChatId } = useChatContext()
   const content = toolContent(message)
   if (!content) return null
   if (content.tool_type === 'user_profile_form_submission' || content.tool_type === 'multiple_choice_answers') return null
@@ -73,6 +77,8 @@ function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendin
       return <SafetyVerdictCard content={content} />
     case 'conversation_starters':
       return <ConversationStartersCard content={content} onPick={onSend} />
+    case 'start_purchase_task':
+      return activeChatId === null ? null : <StartCard chatId={activeChatId} toolUseId={content.tool_use_id} decoded={content.result ?? null} />
     case 'user_profile_form':
       return (
         <ProfileFormCard
@@ -126,7 +132,10 @@ export function ChatScreen() {
       && !content.submitted
   })
   const pendingContent = pending ? toolContent(pending) : null
-  const composerDisabled = !isInitialized || loading || activeEntry.isStreaming || activeEntry.chatEnded || Boolean(activeEntry.pendingToolUseId)
+  const agentUi = useAgentUiState()
+  const lock = agentUi === null || activeChatId === null ? null : composerLockOf(agentUi, activeChatId)
+  const composerDisabled = !isInitialized || loading || activeEntry.isStreaming || activeEntry.chatEnded || Boolean(activeEntry.pendingToolUseId) || lock !== null
+  const placeholder = activeEntry.chatEnded ? 'This chat has ended' : lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
   const lastUserFailed = [...messages].reverse().find(message => message.role === 'user')?.status === 'error'
   const lastMessage = messages[messages.length - 1]
   const awaitingResponse = activeEntry.isStreaming && (() => {
@@ -302,7 +311,7 @@ export function ChatScreen() {
               ) : null}
               <ChatComposer
                 disabled={composerDisabled}
-                placeholder={activeEntry.chatEnded ? 'This chat has ended' : 'Ask anything'}
+                placeholder={placeholder}
                 onSend={(text, opts) => { void sendMessage(text, opts) }}
                 draftKey={draftKeyFor(activeChatId)}
             ended={activeEntry.chatEnded}

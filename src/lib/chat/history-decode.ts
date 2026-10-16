@@ -1,4 +1,5 @@
-import type { ChatMessage, ToolUseContent } from '../chat-types'
+import { parseContract, type StartPurchaseTaskResult } from '../../agent/agent-contracts'
+import type { ChatMessage, StartPurchaseTaskContent, ToolUseContent } from '../chat-types'
 import { mentionItemsFromBlocks } from '../mentions/items'
 import { TRACE_ENABLED } from '../trace-flag'
 import { labelForProxyTool, PROXY_DATA_TOOLS, type AgentStep } from './agent-steps'
@@ -106,6 +107,7 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
   messages: ChatMessage[]
 } {
   const mcqResults = new Map<string, unknown>()
+  const startResults = new Map<string, StartPurchaseTaskResult['status']>()
   for (const msg of env.messages ?? []) {
     if (msg.role !== 'user' || !Array.isArray(msg.content)) continue
     for (const block of msg.content) {
@@ -113,6 +115,10 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
       const jsonContent = extractToolResultJson(block)
       if (typeof block.tool_use_id === 'string' && jsonContent && typeof jsonContent === 'object' && 'answers' in jsonContent) {
         mcqResults.set(block.tool_use_id, (jsonContent as { answers: unknown }).answers)
+      }
+      const startResult = parseContract('StartPurchaseTaskResult', jsonContent)
+      if (typeof block.tool_use_id === 'string' && startResult.ok) {
+        startResults.set(block.tool_use_id, startResult.value.status)
       }
     }
   }
@@ -195,6 +201,23 @@ export function decodeChatHistory(env: ChatHistoryEnvelope): {
             ...input,
             ...(submitted ? { submitted } : {}),
           } as unknown as ToolUseContent
+          decodedForMessage.push({
+            id: decodedId(),
+            role: 'tool_use',
+            content,
+            status: 'sent',
+            created_at: new Date().toISOString(),
+            ...seqField,
+          })
+          continue
+        }
+        if (block.name === 'start_purchase_task') {
+          const result = startResults.get(block.id)
+          const content: StartPurchaseTaskContent = {
+            tool_type: 'start_purchase_task',
+            tool_use_id: block.id,
+            ...(result !== undefined && { result }),
+          }
           decodedForMessage.push({
             id: decodedId(),
             role: 'tool_use',

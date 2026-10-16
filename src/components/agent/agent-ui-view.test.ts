@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest'
+import { parseContract, type TaskState } from '../../agent/agent-contracts'
+import type { ControlRequest } from '../../agent/client'
+import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
+import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
+import { UPI_FALLBACK } from './agent-ui-copy'
+import { choicesOf, initialState, openAskOf, startRequestOf, type AgentUiState, type OpenAsk } from './agent-ui-model'
+import { askCopyOf, bannerTextOf, choiceTone, clockTime, inrDigits, listingRowsOf, reviewOf, rupees, startDeadlineOf, startFactsOf } from './agent-ui-view'
+
+const CHAT = 'chat-a'
+const START = 'toolu_start'
+
+function runningTask(): TaskState {
+  return rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status: 'running' })
+}
+
+function seedStartTask(): TaskState {
+  const spec = rigSpec()
+  const [target] = spec.targets
+  if (target === undefined) throw new Error('the rig spec has no target')
+  const parsed = parseContract('TaskState', {
+    ...rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status: 'created', settings: null, active_run_id: null }),
+    pending: { tool_use_id: START, name: 'start_purchase_task', phase: 'start', expires_at: new Date(2026, 9, 16, 15, 5).getTime() },
+    spec: { ...spec, targets: [{ ...target, expectedPriceInr: 500, priceSource: 'seed' }], caps: { ...spec.caps, quantity: 1, max_unit_price_inr: 650, max_total_inr: 1150 } },
+  })
+  if (!parsed.ok) throw new Error(`the seed task fails TaskState: ${JSON.stringify(parsed.errors)}`)
+  return parsed.value
+}
+
+type Seeded = DistributiveOmit<ControlRequest, 'chatId' | 'toolUseId' | 'recovered'>
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+
+function askOf(seeded: Seeded, recovered = false): OpenAsk {
+  const ask = openAskOf({ ...seeded, chatId: CHAT, toolUseId: 'toolu_ask', recovered }, 0)
+  if (ask === null) throw new Error('the seed opened no ask')
+  return ask
+}
+
+function heldAsk(ask: OpenAsk): OpenAsk {
+  switch (ask.family) {
+    case 'resolve':
+    case 'commit':
+      return { ...ask, phase: 'taken_over' }
+    case 'payment':
+      return { ...ask, phase: 'paying' }
+    case 'listing':
+    case 'approve':
+      throw new Error(`the ${ask.family} family has no held phase`)
+  }
+}
+
+function everyAsk(): readonly OpenAsk[] {
+  return [
+    ...Object.values(HANDOFF_SEEDS).map((input) => askOf({ tool: 'request_handoff', input })),
+    ...Object.values(APPROVAL_SEEDS).map((input) => askOf({ tool: 'request_handoff', input })),
+    ...Object.values(LISTING_SEEDS)
+      .filter((input) => input.verdict !== 'exact')
+      .map((input) => askOf({ tool: 'confirm_listing', input })),
+    askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }),
+    askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.flagged }, true),
+  ]
+}
+
+describe('money and time', () => {
+  it('inrDigits groups digits the Indian way, so a lakh does not read as a hundred thousand', () => {
+    expect([0, 999, 1150, 123456, 10000000].map(inrDigits)).toEqual(['0', '999', '1,150', '1,23,456', '1,00,00,000'])
+  })
+
+  it('inrDigits shows paise only when they are not zero, with no float noise', () => {
+    expect([2873.85, 0.1 + 0.2, 1700.5, 3000.0].map(inrDigits)).toEqual(['2,873.85', '0.30', '1,700.50', '3,000'])
+  })
+
+  it('rupees puts the rupee sign before the grouped digits', () => {
+    expect(rupees(123456.5)).toBe('₹1,23,456.50')
+  })
+
+  it('clockTime gives a 12 hour local time with am or pm', () => {
+    const at = (hour: number, minute: number) => new Date(2026, 9, 16, hour, minute).getTime()
+    expect([at(15, 5), at(0, 0), at(12, 30), at(9, 45)].map(clockTime)).toEqual(['3:05 pm', '12:00 am', '12:30 pm', '9:45 am'])
+  })
+})
+
+describe('the Start card facts', () => {
+  it('show the clamped total limit, the store host and an estimate label on a seed price', () => {
+    const task = seedStartTask()
+    expect(startFactsOf(task, startRequestOf(CHAT, task))).toEqual([
+      { label: 'Product', value: 'Lab Lab item', strong: false },
+      { label: 'Pack', value: '907 g · 24 g powder', strong: false },
+      { label: 'Store', value: 'blinkit.com', strong: false },
+      { label: 'Price', value: '₹500 (estimate)', strong: false },
+      { label: 'Quantity', value: '1', strong: false },
+      { label: 'Unit price limit', value: '₹650', strong: false },
+      { label: 'Total limit', value: '₹1,150', strong: true },
+    ])
+  })
+
+  it('the deadline names the local close time of the open Start', () => {
+    expect(startDeadlineOf(seedStartTask())).toBe('This request closes at 3:05 pm.')
+  })
+})
+
+describe('the ask card copy', () => {
+  it('no title, body, fact or note of any seed holds a raw template field', () => {
+    const task = runningTask()
+    const texts = everyAsk().flatMap((ask) => {
+      const copy = askCopyOf(ask, task)
+      return [copy.title, copy.body ?? '', ...copy.facts, ...copy.notes]
+    })
+    expect(texts.filter((text) => /[{}]/.test(text))).toEqual([])
+  })
+
+  it('a price approval fills the unit cap and shows both verified limits, with the reason as secondary text', () => {
+    const copy = askCopyOf(askOf({ tool: 'request_handoff', input: APPROVAL_SEEDS.unit_price_over_cap }), runningTask())
+    expect(copy).toEqual({
+      title: 'The price is above your limit',
+      body: 'The unit price is above ₹2,873.85.',
+      facts: ['Unit price limit: ₹2,873.85', 'Total limit: ₹3,000'],
+      agentSays: 'The unit price is above your cap.',
+      notes: [],
+    })
+  })
+
+  it('commit_method_selected shows its own copy, not the generic approval copy', () => {
+    const copy = askCopyOf(askOf({ tool: 'request_handoff', input: APPROVAL_SEEDS.commit_method_selected }), runningTask())
+    expect(copy.title).toBe('A payment method is already selected')
+  })
+
+  it('outside_host fills the host into the body and the website fact', () => {
+    const copy = askCopyOf(askOf({ tool: 'request_handoff', input: HANDOFF_SEEDS.outside_host }), runningTask())
+    expect({ body: copy.body, facts: copy.facts }).toEqual({
+      body: 'The page leads to secure.payu.in. Allow the agent to work on secure.payu.in for this task?',
+      facts: ['Website: secure.payu.in'],
+    })
+  })
+
+  it('with no task, a template that needs a limit shows no body and no limit fact', () => {
+    const copy = askCopyOf(askOf({ tool: 'request_handoff', input: APPROVAL_SEEDS.total_over_cap }), null)
+    expect({ title: copy.title, body: copy.body, facts: copy.facts }).toEqual({ title: 'The total is above your limit', body: null, facts: [] })
+  })
+
+  it('a recovered ask and a browser notice add their fixed lines', () => {
+    const ask = askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }, true)
+    const copy = askCopyOf({ ...ask, notice: 'browser_not_ready' }, runningTask())
+    expect(copy.notes).toEqual(['The app restarted during payment. Did you pay?', 'The browser is not ready. Try again.'])
+  })
+
+  it('a listing card shows the chosen product from the task and the page facts from the agent', () => {
+    expect(listingRowsOf(LISTING_SEEDS.different_pack, runningTask())).toEqual({ chose: ['Lab Lab item', '907 g · 24 g powder'], onPage: ['Whey Protein 2 kg', '2 kg'] })
+  })
+})
+
+describe('the review card', () => {
+  it('shows each line, the bold total, and every phone flag as fixed copy with rupee values', () => {
+    expect(reviewOf(PAYMENT_SEEDS.flagged, runningTask())).toEqual({
+      lines: [{ title: 'Whey Protein 1 kg', detail: '1 kg · 2 × ₹1,700', amount: '₹3,400' }],
+      before: [{ label: 'Fees', value: '₹40', strong: false }],
+      total: { label: 'Total', value: '₹3,500', strong: true },
+      after: [
+        { label: 'Address', value: 'Home', strong: false },
+        { label: 'Delivery slot', value: 'Today, 10 minutes', strong: false },
+      ],
+      flags: ['The total is above your limit of ₹3,000.', 'The quantity is not 1.', 'The total does not match the lines, fees and discount. Check the total on the page.'],
+    })
+  })
+
+  it('shows a discount as a minus amount and a coupon by its code', () => {
+    const view = reviewOf({ ...PAYMENT_SEEDS.plain, discount_inr: 100, coupon: 'SAVE100', total_inr: 2399 }, runningTask())
+    expect(view.before).toEqual([
+      { label: 'Discount', value: '−₹100', strong: false },
+      { label: 'Coupon', value: 'SAVE100', strong: false },
+    ])
+  })
+})
+
+describe('the take-over banner', () => {
+  it('a paying banner shows Tap Pay and the UPI fallback text on every payment take-over', () => {
+    const ask = heldAsk(askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }))
+    const text = bannerTextOf({ kind: 'ask', ask, choices: ['paid', 'not_paid', 'give_back'] }, runningTask())
+    expect(text.lines).toEqual(['You are in control. Pay on the page.', 'Tap Pay on the page. Kyaloon never pays for you.', UPI_FALLBACK])
+  })
+
+  it('a login banner names the card and tells the user to tap Resume', () => {
+    const ask = heldAsk(askOf({ tool: 'request_handoff', input: HANDOFF_SEEDS.login }))
+    expect(bannerTextOf({ kind: 'ask', ask, choices: ['resume', 'cannot', 'end'] }, runningTask())).toEqual({
+      title: 'Log in to the store',
+      lines: ['You are in control. The agent cannot see the page. Tap Resume when you finish.'],
+      notice: null,
+    })
+  })
+
+  it('a free take-over banner shows the free line and the browser notice', () => {
+    expect(bannerTextOf({ kind: 'free', canResume: true, notice: 'browser_not_ready' }, null)).toEqual({
+      title: null,
+      lines: ['You are in control. The agent waits.'],
+      notice: 'The browser is not ready. Try again.',
+    })
+  })
+})
+
+describe('the choice buttons', () => {
+  it('End task and Do not buy are never primary, and no choice list has two primary buttons', () => {
+    const idle: AgentUiState = initialState(true)
+    const busy: AgentUiState = { ...idle, modeCall: { seq: 1, call: 'take_over', owner: { kind: 'free' } } }
+    const phased = everyAsk().flatMap((ask) => (ask.family === 'listing' || ask.family === 'approve' ? [ask] : [ask, heldAsk(ask)]))
+    const lists = phased.flatMap((ask) => [choicesOf(idle, ask), choicesOf(busy, ask)])
+    const tones = lists.map((choices) => choices.map((choice) => [choice, choiceTone(choices, choice)] as const))
+    expect(tones.flat().filter(([choice, tone]) => (choice === 'end' || choice === 'do_not_buy') && tone === 'primary')).toEqual([])
+    expect(tones.filter((list) => list.filter(([, tone]) => tone === 'primary').length > 1)).toEqual([])
+  })
+
+  it('the forward choice leads each card: Take over, Use this listing, Approve, I will pay, and I paid after a restart', () => {
+    const idle = initialState(true)
+    const leads = [
+      askOf({ tool: 'request_handoff', input: HANDOFF_SEEDS.login }),
+      askOf({ tool: 'confirm_listing', input: LISTING_SEEDS.unsure }),
+      askOf({ tool: 'request_handoff', input: HANDOFF_SEEDS.address }),
+      askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }),
+      askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }, true),
+    ].map((ask) => {
+      const choices = choicesOf(idle, ask)
+      return choices.find((choice) => choiceTone(choices, choice) === 'primary') ?? null
+    })
+    expect(leads).toEqual(['take_over', 'accept', 'approve', 'pay', 'paid'])
+  })
+})

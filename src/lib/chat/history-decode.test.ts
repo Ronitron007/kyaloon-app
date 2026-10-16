@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { decodeChatHistory } from './history-decode'
+import { parseContract, type StartPurchaseTaskResult } from '../../agent/agent-contracts'
+import { decodeChatHistory, type ChatHistoryMessage } from './history-decode'
 
 describe('mention items in history', () => {
   it('copies valid items onto the user message', () => {
@@ -111,5 +112,66 @@ describe('stable cursor and row seqs', () => {
       ['assistant', 2],
       ['tool_use', 2],
     ])
+  })
+})
+
+const controlExamples = import.meta.glob<string>('../../agent/contracts/examples/control-tools.json', { eager: true, import: 'default', query: '?raw' })
+
+function startResultFixture(fixtureId: string): StartPurchaseTaskResult {
+  const fixtures: unknown = JSON.parse(Object.values(controlExamples)[0] ?? '[]')
+  const found: unknown = Array.isArray(fixtures)
+    ? fixtures.find((fixture: unknown) => typeof fixture === 'object' && fixture !== null && 'fixture_id' in fixture && fixture.fixture_id === fixtureId)
+    : undefined
+  const input: unknown = typeof found === 'object' && found !== null && 'input' in found ? found.input : undefined
+  const parsed = parseContract('StartPurchaseTaskResult', input)
+  if (!parsed.ok) throw new Error(`fixture ${fixtureId} is not a StartPurchaseTaskResult`)
+  return parsed.value
+}
+
+function startHistory(results: ChatHistoryMessage['content']): ChatHistoryMessage[] {
+  const assistant: ChatHistoryMessage = {
+    role: 'assistant',
+    seq: 4,
+    content: [
+      { type: 'text', text: 'I can buy it for you.' },
+      { type: 'tool_use', id: 'toolu_1', name: 'start_purchase_task', input: {} },
+    ],
+  }
+  return results.length > 0 ? [assistant, { role: 'user', seq: 5, content: results }] : [assistant]
+}
+
+function toolRows(messages: ChatHistoryMessage[]) {
+  return decodeChatHistory({ version: 5, messages }).messages
+    .filter(message => message.role === 'tool_use')
+    .map(message => message.content)
+}
+
+describe('the Start card in history', () => {
+  it('a start_purchase_task tool_use and its started result decode to one card with tool_use_id and result started', () => {
+    const started = startResultFixture('ctl-start-started-shape')
+    const rows = toolRows(startHistory([
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: JSON.stringify(started) }] },
+    ]))
+    expect(rows).toStrictEqual([{ tool_type: 'start_purchase_task', tool_use_id: 'toolu_1', result: 'started' }])
+  })
+
+  it('a cancelled result decodes to result cancelled', () => {
+    const cancelled = startResultFixture('ctl-start-cancelled')
+    const rows = toolRows(startHistory([
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'json', json: cancelled }] },
+    ]))
+    expect(rows).toStrictEqual([{ tool_type: 'start_purchase_task', tool_use_id: 'toolu_1', result: 'cancelled' }])
+  })
+
+  it('a Start with no result decodes with no result field', () => {
+    const rows = toolRows(startHistory([]))
+    expect(rows).toStrictEqual([{ tool_type: 'start_purchase_task', tool_use_id: 'toolu_1' }])
+  })
+
+  it('a tool_result that fails StartPurchaseTaskResult is ignored', () => {
+    const rows = toolRows(startHistory([
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'json', json: { status: 'cancelled', reason: 'other tool' } }] },
+    ]))
+    expect(rows).toStrictEqual([{ tool_type: 'start_purchase_task', tool_use_id: 'toolu_1' }])
   })
 })
