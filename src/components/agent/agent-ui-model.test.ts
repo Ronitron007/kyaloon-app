@@ -13,16 +13,26 @@ import {
 } from '../../agent/agent-contracts'
 import type { ModeReply } from '../../agent/browser/agentBrowser'
 import { goldenText } from '../../agent/browser/testSupport'
-import type { AgentPhase, ControlRequest } from '../../agent/client'
+import type { AgentPhase, ControlRequest, StepView } from '../../agent/client'
 import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import {
   ANSWER_TABLE,
+  FEED_LIMIT,
   MAX_USER_MS,
   STATUS_RULES,
   answerOf,
   askKey,
+  bannerOf,
+  chatsToRead,
   choicesOf,
+  composerLockOf,
+  frameOf,
+  layerOf,
+  paymentFlagsOf,
+  presentationOf,
+  runViewOf,
+  watchHeight,
   familyOf,
   initialState,
   openAskOf,
@@ -36,6 +46,9 @@ import {
   type AgentUiState,
   type AnswerRule,
   type AskKey,
+  type HiddenPlacement,
+  type LayerInput,
+  type Presentation,
   type AskOf,
   type Choice,
   type FamilyOutcomes,
@@ -228,13 +241,13 @@ function taskOf(status: TaskStatus, overrides: Partial<TaskState> = {}): TaskSta
   return rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status, ...overrides })
 }
 
-const TASKS: { readonly [S in TaskStatus]?: TaskState } = {}
+const TASKS = new Map<TaskStatus, TaskState>()
 
 function cachedTask(status: TaskStatus): TaskState {
-  const known = TASKS[status]
+  const known = TASKS.get(status)
   if (known !== undefined) return known
   const made = status === 'created' ? taskOf(status, { settings: null, active_run_id: null }) : status === 'failed' ? taskOf(status, { failure_code: 'cannot_proceed' }) : taskOf(status)
-  Object.assign(TASKS, { [status]: made })
+  TASKS.set(status, made)
   return made
 }
 
@@ -748,5 +761,336 @@ describe('M3: the Start and consent transitions', () => {
     raced.send({ type: 'cancel_tapped', chatId: CHAT, toolUseId: START })
     raced.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'cancelled' } })
     expect(raced.state.starts.get(START_KEY)).toEqual({ kind: 'done', outcome: 'cancelled' })
+  })
+})
+
+const SCREEN = { width: 390, height: 844 }
+const INSETS = { top: 47, bottom: 34 }
+const BANNER = 120
+const PLACEMENTS: readonly HiddenPlacement[] = ['transparent', 'offscreen']
+const PRESENTATIONS: readonly Presentation[] = [
+  { kind: 'hidden' },
+  { kind: 'watch', chatId: CHAT },
+  { kind: 'take_over', chatId: CHAT, ask: null },
+  { kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY },
+  { kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY },
+]
+
+function frame(layer: LayerInput, hidden: HiddenPlacement) {
+  return frameOf(layer, SCREEN, INSETS, BANNER, hidden)
+}
+
+type NativeCommand =
+  | { readonly kind: 'model'; readonly command: Command; readonly at: number }
+  | { readonly kind: 'touch' }
+  | { readonly kind: 'settle'; readonly reply: 'ok' | 'no_view' | 'failed'; readonly eventFirst: boolean }
+
+const arbModelCommand = arbCommand.filter(({ command }) => command.kind !== 'mode_changed' && command.kind !== 'reply')
+
+const arbNativeScript = fc.array(
+  fc.oneof(
+    { arbitrary: arbModelCommand.map(({ command, at }): NativeCommand => ({ kind: 'model', command, at })), weight: 6 },
+    { arbitrary: fc.constant<NativeCommand>({ kind: 'touch' }), weight: 1 },
+    { arbitrary: fc.record({ kind: fc.constant('settle' as const), reply: fc.constantFrom('ok' as const, 'ok' as const, 'ok' as const, 'no_view' as const, 'failed' as const), eventFirst: fc.boolean() }), weight: 4 },
+  ),
+  { minLength: 10, maxLength: 120, size: 'max' },
+)
+
+interface NativeStep {
+  readonly before: AgentUiState
+  readonly after: AgentUiState
+  readonly native: NativeMode
+}
+
+function nativeTraceOf(commands: readonly NativeCommand[]): readonly NativeStep[] {
+  let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state
+  let native: NativeMode = 'agent'
+  const pending: { readonly seq: number; readonly call: 'take_over' | 'resume' | 'read_mode' }[] = []
+  const steps: NativeStep[] = []
+  const apply = (event: UiAction | SystemEvent, at = AT) => {
+    const reduced = reduceAgentUi(state, { ...event, at })
+    steps.push({ before: state, after: reduced.state, native })
+    state = reduced.state
+    for (const effect of reduced.effects) {
+      if (effect.type === 'take_over' || effect.type === 'resume' || effect.type === 'read_mode') pending.push({ seq: effect.seq, call: effect.type })
+    }
+  }
+  for (const command of commands) {
+    if (command.kind === 'model') {
+      apply(eventOf(command.command, state), command.at)
+      continue
+    }
+    if (command.kind === 'touch') {
+      if (native === 'agent') {
+        native = 'user'
+        apply({ type: 'mode_changed', mode: 'user' })
+      }
+      continue
+    }
+    const call = pending.shift()
+    if (call === undefined) continue
+    if (command.reply !== 'ok') {
+      apply({ type: 'mode_replied', seq: call.seq, reply: { kind: command.reply } })
+      continue
+    }
+    const next: NativeMode = call.call === 'take_over' ? 'user' : call.call === 'resume' ? 'agent' : native
+    const changed = next !== native
+    native = next
+    if (changed && command.eventFirst) apply({ type: 'mode_changed', mode: native })
+    apply({ type: 'mode_replied', seq: call.seq, reply: { kind: 'mode', mode: native } })
+    if (changed && !command.eventFirst) apply({ type: 'mode_changed', mode: native })
+  }
+  return steps
+}
+
+function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]): StepView {
+  return {
+    toolUseId: id,
+    statusLine: `step ${id}`,
+    results: results.map((status, index) => ({ index, type: 'click', status, ms: 10 })),
+  }
+}
+
+describe('M5: the selectors and the layer frame', () => {
+  test.prop([arbNativeScript], params(300))('if the frame view differs before and after an event, the native mode after the event is user and the model mode is not agent', (commands) => {
+    for (const { before, after, native } of nativeTraceOf(commands)) {
+      for (const hidden of PLACEMENTS) {
+        const moved = JSON.stringify(frame(layerOf(before), hidden).view) !== JSON.stringify(frame(layerOf(after), hidden).view)
+        if (moved) expect({ native, modelSaysAgent: after.mode === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
+      }
+    }
+  })
+
+  it('touches are false in every presentation while a resume is in flight', () => {
+    const touches = PLACEMENTS.flatMap((hidden) =>
+      PRESENTATIONS.map((presentation) => [frame({ presentation, resuming: false }, hidden).touches, frame({ presentation, resuming: true }, hidden).touches]),
+    )
+    expect(touches).toEqual([
+      [false, false],
+      [true, false],
+      [true, false],
+      [true, false],
+      [true, false],
+      [false, false],
+      [true, false],
+      [true, false],
+      [true, false],
+      [true, false],
+    ])
+  })
+
+  it('transparent hidden has opacity 0, offscreen hidden has opacity 1 and clip x equal to the width, and hidden and Watch give the same view size', () => {
+    const hidden: LayerInput = { presentation: { kind: 'hidden' }, resuming: false }
+    const watch: LayerInput = { presentation: { kind: 'watch', chatId: CHAT }, resuming: false }
+    expect(frame(hidden, 'transparent')).toEqual({
+      opacity: 0,
+      touches: false,
+      accessible: false,
+      clip: { x: 0, y: 47, width: 390, height: 797 },
+      view: { x: 0, y: 0, width: 390, height: 797 },
+      banner: false,
+    })
+    expect(frame(hidden, 'offscreen')).toEqual({
+      opacity: 1,
+      touches: false,
+      accessible: false,
+      clip: { x: 390, y: 47, width: 390, height: 797 },
+      view: { x: 0, y: 0, width: 390, height: 797 },
+      banner: false,
+    })
+    expect(frame(watch, 'transparent')).toEqual({
+      opacity: 1,
+      touches: true,
+      accessible: true,
+      clip: { x: 0, y: 47, width: 390, height: 438 },
+      view: { x: 0, y: 0, width: 390, height: 797 },
+      banner: false,
+    })
+    expect(frame({ presentation: { kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY }, resuming: false }, 'transparent')).toEqual({
+      opacity: 1,
+      touches: true,
+      accessible: true,
+      clip: { x: 0, y: 0, width: 390, height: 844 },
+      view: { x: 0, y: 167, width: 390, height: 643 },
+      banner: true,
+    })
+  })
+
+  it('watchHeight equals the Watch clip height', () => {
+    for (const screen of [SCREEN, { width: 375, height: 667 }, { width: 430, height: 932 }]) {
+      const clip = frameOf({ presentation: { kind: 'watch', chatId: CHAT }, resuming: false }, screen, INSETS, BANNER).clip
+      expect(watchHeight(screen, INSETS)).toBe(clip.height)
+    }
+    expect(watchHeight(SCREEN, INSETS)).toBe(438)
+  })
+
+  it('presentation: Watch needs a focused route and a watch status, an owned ask gives take_over, a payment gives paying, a resume drops ownership', () => {
+    expect(presentationOf(watching().state)).toEqual({ kind: 'watch', chatId: CHAT })
+    expect(presentationOf(watching('created').state)).toEqual({ kind: 'hidden' })
+    const blurred = watching()
+    blurred.send({ type: 'route_blurred', chatId: CHAT })
+    expect(presentationOf(blurred.state)).toEqual({ kind: 'hidden' })
+    const login = watching()
+    login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    expect(presentationOf(login.state)).toEqual({ kind: 'watch', chatId: CHAT })
+    login.send({ type: 'mode_replied', seq: 1, reply: USER })
+    expect(presentationOf(login.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
+    login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    expect(presentationOf(login.state)).toEqual({ kind: 'watch', chatId: CHAT })
+    const pay = driver()
+    pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    pay.send({ type: 'mode_replied', seq: 1, reply: USER })
+    expect(presentationOf(pay.state)).toEqual({ kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY })
+    pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'give_back' })
+    expect(presentationOf(pay.state)).toEqual({ kind: 'hidden' })
+  })
+
+  it('presentation: a hand-back or Start resume also drops the user frame, and an agent reply ends every hold', () => {
+    const free = driver()
+    free.send({ type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT })
+    expect(free.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    free.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }] })
+    expect({ free: free.state.freeTakeOver, owner: free.state.modeCall?.owner, presentation: presentationOf(free.state) }).toEqual({
+      free: true,
+      owner: { kind: 'handback' },
+      presentation: { kind: 'hidden' },
+    })
+    free.send({ type: 'mode_replied', seq: 1, reply: AGENT })
+    expect({ free: free.state.freeTakeOver, presentation: presentationOf(free.state) }).toEqual({ free: false, presentation: { kind: 'hidden' } })
+    const login = startDriver(true)
+    login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    login.send({ type: 'mode_changed', mode: 'user' })
+    expect(presentationOf(login.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
+    expect(login.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(presentationOf(login.state)).toEqual({ kind: 'hidden' })
+    login.send({ type: 'mode_replied', seq: 1, reply: AGENT })
+    expect({ phase: onlyAsk(login).phase, presentation: presentationOf(login.state) }).toEqual({ phase: 'asking', presentation: { kind: 'hidden' } })
+  })
+
+  it('surface: the notice comes first, an owned take-over shows no sheet, and elsewhere is true when the ask chat is not the route or active chat', () => {
+    const notice = startDriver(false)
+    notice.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.address) })
+    notice.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    expect(surfaceOf(notice.state)).toEqual({ kind: 'consent' })
+    const owned = watching()
+    owned.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    owned.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.address, 'toolu_second') })
+    owned.send({ type: 'mode_changed', mode: 'user' })
+    expect(presentationOf(owned.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
+    expect(surfaceOf(owned.state)).toEqual({ kind: 'none' })
+    const here = watching()
+    here.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.address) })
+    expect(surfaceOf(here.state)).toMatchObject({ kind: 'ask', task: cachedTask('running'), choices: ['approve', 'decline', 'end'], elsewhere: false })
+    here.send({ type: 'route_blurred', chatId: CHAT })
+    expect(surfaceOf(here.state)).toMatchObject({ kind: 'ask', elsewhere: false })
+    here.send({ type: 'chats_known', chatIds: [CHAT, 'chat-b'], activeChatId: 'chat-b' })
+    expect(surfaceOf(here.state)).toMatchObject({ kind: 'ask', elsewhere: true })
+    here.send({ type: 'route_focused', chatId: CHAT })
+    expect(surfaceOf(here.state)).toMatchObject({ kind: 'ask', elsewhere: false })
+  })
+
+  it('banner: owned ask, free with canResume, or null', () => {
+    const login = watching()
+    expect(bannerOf(login.state)).toBeNull()
+    login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    login.send({ type: 'mode_changed', mode: 'user' })
+    expect(bannerOf(login.state)).toEqual({ kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'] })
+    const free = watching()
+    free.send({ type: 'mode_changed', mode: 'user' })
+    expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: true, notice: null })
+    free.send({ type: 'view_mounted' })
+    expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: false, notice: null })
+  })
+
+  it('runViewOf: nowLine and canTakeOver, which needs Watch, no modeCall, mode not user and no sheet', () => {
+    const d = watching()
+    expect(runViewOf(d.state, CHAT)).toEqual({ agent: 'running', task: cachedTask('running'), feed: [], nowLine: 'Working in the store', canTakeOver: true })
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.address) })
+    expect(runViewOf(d.state, CHAT)).toMatchObject({ nowLine: HANDOFF_SEEDS.address.status_line, canTakeOver: false })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'approve' })
+    expect(runViewOf(d.state, CHAT)).toMatchObject({ nowLine: 'Working in the store', canTakeOver: true })
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    expect(runViewOf(d.state, CHAT)).toMatchObject({ nowLine: PAYMENT_SEEDS.plain.summary_line, canTakeOver: false })
+    const busy = watching()
+    busy.send({ type: 'view_mounted' })
+    expect(runViewOf(busy.state, CHAT).canTakeOver).toBe(false)
+    busy.send({ type: 'mode_replied', seq: 1, reply: AGENT })
+    expect(runViewOf(busy.state, CHAT).canTakeOver).toBe(true)
+    const user = watching()
+    user.send({ type: 'mode_changed', mode: 'user' })
+    expect(runViewOf(user.state, CHAT).canTakeOver).toBe(false)
+    expect(runViewOf(watching('ordered').state, CHAT)).toMatchObject({ nowLine: null, canTakeOver: false })
+    const blurred = watching()
+    blurred.send({ type: 'route_blurred', chatId: CHAT })
+    expect(runViewOf(blurred.state, CHAT).canTakeOver).toBe(false)
+  })
+
+  it('composerLockOf gives start_open, shopping or null for every status', () => {
+    const locks = Object.fromEntries(STATUSES.map((status) => [status, composerLockOf(watching(status).state, CHAT)]))
+    expect(locks).toEqual({
+      created: 'start_open',
+      running: 'shopping',
+      needs_user: 'shopping',
+      at_payment: 'shopping',
+      user_paying: 'shopping',
+      awaiting_confirmation: null,
+      ordered: null,
+      abandoned: null,
+      failed: null,
+    })
+    expect(composerLockOf(driver().state, CHAT)).toBeNull()
+  })
+
+  it('paymentFlagsOf gives each flag in paise, skips the limit flag with null settings, and gives only the sum flag with no task', () => {
+    const task = cachedTask('at_payment')
+    expect(paymentFlagsOf(PAYMENT_SEEDS.flagged, task)).toEqual(['total_over_limit', 'quantity_differs', 'total_differs_from_lines'])
+    expect(paymentFlagsOf(PAYMENT_SEEDS.plain, task)).toEqual([])
+    const line = { title: 'Whey', quantity: 1, unit_price_inr: 2873.85, line_total_inr: 2873.85 }
+    expect(paymentFlagsOf({ summary_line: 'Pay', lines: [line], total_inr: 2873.85 }, task)).toEqual([])
+    expect(paymentFlagsOf({ summary_line: 'Pay', lines: [{ ...line, unit_price_inr: 2873.86, line_total_inr: 2873.86 }], total_inr: 2873.86 }, task)).toEqual(['unit_over_cap'])
+    expect(paymentFlagsOf({ summary_line: 'Pay', lines: [{ ...line, unit_price_inr: 1000, line_total_inr: 3000 }], total_inr: 3000 }, task)).toEqual([])
+    expect(paymentFlagsOf({ summary_line: 'Pay', lines: [{ ...line, unit_price_inr: 1000, line_total_inr: 3000.01 }], total_inr: 3000.01 }, task)).toEqual(['total_over_limit'])
+    const floatSum = { summary_line: 'Pay', lines: [{ ...line, unit_price_inr: 1000.1, line_total_inr: 1000.1 }, { ...line, unit_price_inr: 1000.2, line_total_inr: 1000.2 }], total_inr: 1999.3 }
+    expect(paymentFlagsOf(floatSum, task)).toEqual(['quantity_differs'])
+    expect(paymentFlagsOf({ ...floatSum, total_inr: 1999.29 }, task)).toEqual(['quantity_differs', 'total_differs_from_lines'])
+    expect(paymentFlagsOf({ ...floatSum, fees_inr: 10, discount_inr: 10.5, total_inr: 1999.8 }, task)).toEqual(['quantity_differs'])
+    const unset = startTask()
+    expect(paymentFlagsOf({ ...PAYMENT_SEEDS.flagged, total_inr: 90_000 }, unset)).toEqual(['quantity_differs', 'total_differs_from_lines'])
+    expect(paymentFlagsOf(PAYMENT_SEEDS.flagged, null)).toEqual(['total_differs_from_lines'])
+    expect(paymentFlagsOf(PAYMENT_SEEDS.plain, null)).toEqual([])
+  })
+
+  it('the feed ticks only when every result is ok, resets on a new task ID, skips a step of an older task, and keeps 50 lines', () => {
+    const d = watching()
+    const read = (task: TaskState, view: StepView | null) => d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task, step: view }] })
+    const running = cachedTask('running')
+    read(running, step('s1', ['ok', 'ok']))
+    read(running, step('s1', ['ok', 'ok']))
+    read(running, step('s2', ['ok', 'no_effect', 'not_run']))
+    read(running, step('s3', []))
+    expect(runViewOf(d.state, CHAT).feed).toEqual([
+      { toolUseId: 's1', statusLine: 'step s1', outcome: 'ok' },
+      { toolUseId: 's2', statusLine: 'step s2', outcome: 'no_effect' },
+      { toolUseId: 's3', statusLine: 'step s3', outcome: 'ok' },
+    ])
+    const next = taskOf('running', { task_id: 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E3G', spec: { ...running.spec, task_id: 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E3G' } })
+    read(next, step('s3', ['ok']))
+    expect(runViewOf(d.state, CHAT).feed).toEqual([])
+    read(next, step('n1', ['ok']))
+    expect(runViewOf(d.state, CHAT).feed).toEqual([{ toolUseId: 'n1', statusLine: 'step n1', outcome: 'ok' }])
+    for (let i = 0; i < FEED_LIMIT + 5; i += 1) read(next, step(`m${i}`, ['ok']))
+    const feed = runViewOf(d.state, CHAT).feed
+    expect({ length: feed.length, first: feed[0]?.toolUseId, last: feed[feed.length - 1]?.toolUseId }).toEqual({ length: FEED_LIMIT, first: 'm5', last: `m${FEED_LIMIT + 4}` })
+  })
+
+  it('chatsToRead joins the known chats, the ask chats and the route chat', () => {
+    const d = driver()
+    d.send({ type: 'chats_known', chatIds: ['chat-b', CHAT], activeChatId: 'chat-b' })
+    d.send({ type: 'ask_opened', request: { tool: 'request_handoff', chatId: 'chat-c', toolUseId: 'toolu_c', recovered: false, input: HANDOFF_SEEDS.address } })
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.address) })
+    d.send({ type: 'route_focused', chatId: 'chat-d' })
+    expect(chatsToRead(d.state)).toEqual(['chat-b', CHAT, 'chat-c', 'chat-d'])
   })
 })

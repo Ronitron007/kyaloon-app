@@ -17,6 +17,7 @@ import {
 } from '../../agent/agent-contracts'
 import type { ModeReply } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlAnswer, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
+import { RUN_COPY } from './agent-ui-copy'
 
 export type AskKey = `ask:${string}:${string}`
 export type StartKey = `start:${string}:${string}`
@@ -436,7 +437,8 @@ function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly ki
 function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: number): Reduced {
   const call = state.modeCall
   if (call === null || call.seq !== seq) return unchanged(state)
-  const next: AgentUiState = { ...state, modeCall: null, mode: reply.kind === 'mode' ? reply.mode : state.mode }
+  const replied: AgentUiState = { ...state, modeCall: null, mode: reply.kind === 'mode' ? reply.mode : state.mode }
+  const next = modeIs(reply, 'agent') ? releasedAll(replied) : replied
   const owner = call.owner
   switch (owner.kind) {
     case 'mount':
@@ -453,10 +455,14 @@ function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: num
   }
 }
 
+function releasedAll(state: AgentUiState): AgentUiState {
+  return { ...state, asks: state.asks.map(released), freeTakeOver: false }
+}
+
 function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
   if (mode === state.mode) return unchanged(state)
   if (state.modeCall !== null) return unchanged({ ...state, mode })
-  if (mode === 'agent') return unchanged({ ...state, mode, asks: state.asks.map(released), freeTakeOver: false })
+  if (mode === 'agent') return unchanged(releasedAll({ ...state, mode }))
   const handoff = state.asks.find((ask) => ask.phase === 'asking' && (ask.family === 'resolve' || ask.family === 'commit'))
   const target = handoff ?? state.asks.find((ask) => ask.phase === 'asking' && ask.family === 'payment')
   if (target !== undefined) return unchanged(replaceAsk({ ...state, mode }, held(target)))
@@ -683,17 +689,23 @@ export type Presentation =
   | { readonly kind: 'take_over'; readonly chatId: string; readonly ask: AskKey | null }
   | { readonly kind: 'paying'; readonly chatId: string; readonly ask: AskKey }
 
-function resumes(state: AgentUiState, owner: (owner: ModeOwner) => boolean): boolean {
-  return state.modeCall !== null && state.modeCall.call === 'resume' && owner(state.modeCall.owner)
-}
-
 export function presentationOf(state: AgentUiState): Presentation {
-  const owned = state.asks.find((ask) => ask.phase !== 'asking' && !resumes(state, (owner) => owner.kind === 'ask' && owner.key === ask.key))
+  const resuming = state.modeCall?.call === 'resume'
+  const owned = resuming ? undefined : state.asks.find((ask) => ask.phase !== 'asking')
   if (owned !== undefined) return owned.family === 'payment' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
   const live = liveChat(state)
-  if (state.mode === 'user' && state.freeTakeOver && !resumes(state, (owner) => owner.kind === 'free') && live !== null) return { kind: 'take_over', chatId: live, ask: null }
+  if (state.mode === 'user' && state.freeTakeOver && !resuming && live !== null) return { kind: 'take_over', chatId: live, ask: null }
   if (state.route !== null && watchedStatus(state, state.route)) return { kind: 'watch', chatId: state.route }
   return { kind: 'hidden' }
+}
+
+export interface LayerInput {
+  readonly presentation: Presentation
+  readonly resuming: boolean
+}
+
+export function layerOf(state: AgentUiState): LayerInput {
+  return { presentation: presentationOf(state), resuming: state.modeCall?.call === 'resume' }
 }
 
 export type Surface =
@@ -714,6 +726,18 @@ export function surfaceOf(state: AgentUiState): Surface {
     choices: choicesOf(state, ask),
     elsewhere: ask.chatId !== (state.route ?? state.activeChat),
   }
+}
+
+export type Banner =
+  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[] }
+  | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null }
+
+export function bannerOf(state: AgentUiState): Banner | null {
+  const presentation = presentationOf(state)
+  if (presentation.kind === 'hidden' || presentation.kind === 'watch') return null
+  if (presentation.ask === null) return { kind: 'free', canResume: state.modeCall === null, notice: state.freeNotice }
+  const ask = state.asks.find((candidate) => candidate.key === presentation.ask)
+  return ask === undefined ? null : { kind: 'ask', ask, choices: choicesOf(state, ask) }
 }
 
 export type StartCardView =
@@ -782,4 +806,118 @@ export function startRequestOf(chatId: string, task: TaskState | null): StartReq
   }
 }
 
+export interface RunView {
+  readonly agent: AgentPhase
+  readonly task: TaskState | null
+  readonly feed: readonly FeedLine[]
+  readonly nowLine: string | null
+  readonly canTakeOver: boolean
+}
+
+function nowLineOf(state: AgentUiState, chatId: string, task: TaskState | null): string | null {
+  const ask = state.asks.find((candidate) => candidate.chatId === chatId)
+  if (ask !== undefined) return ask.family === 'payment' ? ask.input.summary_line : ask.input.status_line
+  return task?.status === 'running' ? RUN_COPY.working : null
+}
+
+export function runViewOf(state: AgentUiState, chatId: string): RunView {
+  const slice = state.chats.get(chatId) ?? EMPTY_SLICE
+  const presentation = presentationOf(state)
+  const canTakeOver =
+    presentation.kind === 'watch' &&
+    presentation.chatId === chatId &&
+    state.modeCall === null &&
+    state.mode !== 'user' &&
+    !state.freeTakeOver &&
+    surfaceOf(state).kind === 'none'
+  return { agent: state.agent, task: slice.task, feed: slice.feed, nowLine: nowLineOf(state, chatId, slice.task), canTakeOver }
+}
+
+export function composerLockOf(state: AgentUiState, chatId: string): ComposerLock | null {
+  const task = state.chats.get(chatId)?.task ?? null
+  return task === null ? null : STATUS_RULES[task.status].lock
+}
+
+export function chatsToRead(state: AgentUiState): readonly string[] {
+  const route = state.route === null ? [] : [state.route]
+  return [...new Set([...state.knownChats, ...state.asks.map((ask) => ask.chatId), ...route])]
+}
+
 export type PaymentFlag = 'total_over_limit' | 'unit_over_cap' | 'quantity_differs' | 'total_differs_from_lines'
+
+const LINE_GAP_PAISE = 100
+
+function paiseSum(amounts: readonly number[]): number {
+  return amounts.reduce((sum, amount) => sum + toPaise(amount), 0)
+}
+
+export function paymentFlagsOf(input: StopAtPaymentInput, task: TaskState | null): readonly PaymentFlag[] {
+  const total = toPaise(input.total_inr)
+  const lines = paiseSum(input.lines.map((line) => line.line_total_inr)) + toPaise(input.fees_inr ?? 0) - toPaise(input.discount_inr ?? 0)
+  const raised: { readonly [F in PaymentFlag]: boolean } = {
+    total_over_limit: task !== null && task.settings !== null && total > toPaise(task.settings.max_total_inr),
+    unit_over_cap: task !== null && input.lines.some((line) => toPaise(line.unit_price_inr) > toPaise(task.spec.caps.max_unit_price_inr)),
+    quantity_differs: task !== null && input.lines.reduce((sum, line) => sum + line.quantity, 0) !== task.spec.caps.quantity,
+    total_differs_from_lines: Math.abs(lines - total) > LINE_GAP_PAISE,
+  }
+  return PAYMENT_FLAGS.filter((flag) => raised[flag])
+}
+
+const PAYMENT_FLAGS: readonly PaymentFlag[] = ['total_over_limit', 'unit_over_cap', 'quantity_differs', 'total_differs_from_lines']
+
+export const WATCH_FRACTION = 0.55
+
+export type HiddenPlacement = 'transparent' | 'offscreen'
+
+export const HIDDEN_PLACEMENT: HiddenPlacement = 'transparent'
+
+export interface Rect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface LayerFrame {
+  readonly opacity: 0 | 1
+  readonly touches: boolean
+  readonly accessible: boolean
+  readonly clip: Rect
+  readonly view: Rect
+  readonly banner: boolean
+}
+
+export function frameOf(
+  layer: LayerInput,
+  screen: { readonly width: number; readonly height: number },
+  insets: { readonly top: number; readonly bottom: number },
+  bannerHeight: number,
+  hidden: HiddenPlacement = HIDDEN_PLACEMENT,
+): LayerFrame {
+  const width = screen.width
+  const below = screen.height - insets.top
+  const touches = !layer.resuming
+  const page: Rect = { x: 0, y: 0, width, height: below }
+  switch (layer.presentation.kind) {
+    case 'hidden':
+      return hidden === 'transparent'
+        ? { opacity: 0, touches: false, accessible: false, clip: { x: 0, y: insets.top, width, height: below }, view: page, banner: false }
+        : { opacity: 1, touches: false, accessible: false, clip: { x: width, y: insets.top, width, height: below }, view: page, banner: false }
+    case 'watch':
+      return { opacity: 1, touches, accessible: true, clip: { x: 0, y: insets.top, width, height: watchHeight(screen, insets) }, view: page, banner: false }
+    case 'take_over':
+    case 'paying':
+      return {
+        opacity: 1,
+        touches,
+        accessible: true,
+        clip: { x: 0, y: 0, width, height: screen.height },
+        view: { x: 0, y: insets.top + bannerHeight, width, height: screen.height - insets.top - bannerHeight - insets.bottom },
+        banner: true,
+      }
+  }
+}
+
+export function watchHeight(screen: { readonly height: number }, insets: { readonly top: number }): number {
+  return Math.round((screen.height - insets.top) * WATCH_FRACTION)
+}
