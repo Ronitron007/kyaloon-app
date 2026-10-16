@@ -24,6 +24,14 @@ import {
 import { AskAborted, agentUiFor, createAgentUiStore, type AgentUiDeps, type AgentUiStore } from './agent-ui-store'
 import type { ConsentStore } from './consent-notice'
 
+function modeOf(state: AgentUiState): AgentUiState['control']['mode'] {
+  return state.control.mode
+}
+
+function isFree(state: AgentUiState): boolean {
+  return state.control.mode === 'user' && state.control.hold?.kind === 'free'
+}
+
 const rigs: Rig[] = []
 
 function track(rig: Rig): Rig {
@@ -237,14 +245,14 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
   it('viewMounted reads the mode, and touchPage gives mode user in the state', async () => {
     const rig = track(createRig())
     const { store, process } = await wired(rig)
-    const cold = store.getState().mode
+    const cold = modeOf(store.getState())
     store.viewMounted()
     await rig.settle()
-    const read = store.getState().mode
+    const read = modeOf(store.getState())
     rig.native.touchPage(process.id)
     await rig.settle()
     const state = store.getState()
-    expect([cold, read, state.mode, state.freeTakeOver, rig.native.mode(process.id)]).toEqual(['unknown', 'agent', 'user', true, 'user'])
+    expect([cold, read, modeOf(state), isFree(state), rig.native.mode(process.id)]).toEqual(['unknown', 'agent', 'user', true, 'user'])
   })
 
   it('a native mode call that throws at once still settles the mode call, so Take over comes back', async () => {
@@ -579,12 +587,12 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
     store.dispatch({ type: 'free_take_over' })
     await rig.heal()
-    const taken = [store.getState().freeTakeOver, rig.native.mode(process.id)]
+    const taken = [isFree(store.getState()), rig.native.mode(process.id)]
     const refused = rig.issue('browser_step', STEP_CLICK.input)
     await rig.heal()
     store.dispatch({ type: 'free_resume' })
     await rig.heal()
-    const resumed = [store.getState().freeTakeOver, rig.native.mode(process.id)]
+    const resumed = [isFree(store.getState()), rig.native.mode(process.id)]
     const ran = rig.issue('browser_step', STEP_CLICK.input)
     await rig.heal()
     expect([taken, resumed]).toEqual([
@@ -637,7 +645,7 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     rig.native.touchPage(process.id)
     await rig.heal()
     const s = store.getState()
-    expect([s.mode, s.freeTakeOver, s.modeCall, rig.native.mode(process.id)]).toEqual(['user', true, null, 'user'])
+    expect([modeOf(s), isFree(s), s.modeCall, rig.native.mode(process.id)]).toEqual(['user', true, null, 'user'])
   })
 
   it('a hand-back resume that always replies user calls resume once, and the mode becomes unknown', async () => {
@@ -655,7 +663,7 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     rig.native.touchPage(process.id)
     await rig.heal()
     const state = store.getState()
-    expect([resumes, state.mode, state.modeCall, rig.native.mode(process.id)]).toEqual([1, 'unknown', null, 'user'])
+    expect([resumes, modeOf(state), state.modeCall, rig.native.mode(process.id)]).toEqual([1, 'unknown', null, 'user'])
   })
 
   it('Start after a failed hand-back in mode unknown: the resume ends before task_start and loadUrl, and the started page is not withheld', async () => {
@@ -664,7 +672,7 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     rig.native.failModeNext('no_view')
     rig.native.touchPage(process.id)
     await rig.heal()
-    const failed = [store.getState().mode, rig.native.mode(process.id), modeOps(rig, process.id)]
+    const failed = [modeOf(store.getState()), rig.native.mode(process.id), modeOps(rig, process.id)]
     store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
     await rig.heal()
     expect(failed).toEqual(['unknown', 'user', ['resume']])
@@ -688,8 +696,8 @@ describe.each(['before_reply', 'after_reply'] as const)('the mode calls with the
       outcome: payloads(rig, id, 'outcome'),
       task: process.client.task(RIG_CHAT)?.status,
       native: rig.native.mode(process.id),
-      mode: state.mode,
-      free: state.freeTakeOver,
+      mode: modeOf(state),
+      free: isFree(state),
       presentation: presentationOf(state).kind,
     }).toEqual({ outcome: ['declined'], task: 'running', native: 'agent', mode: 'agent', free: false, presentation: 'hidden' })
   })

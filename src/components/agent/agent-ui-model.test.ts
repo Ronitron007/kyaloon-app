@@ -57,6 +57,14 @@ import {
   type UiAction,
 } from './agent-ui-model'
 
+function modeOf(state: AgentUiState): AgentUiState['control']['mode'] {
+  return state.control.mode
+}
+
+function isFree(state: AgentUiState): boolean {
+  return state.control.mode === 'user' && state.control.hold?.kind === 'free'
+}
+
 const FC_SEED = process.env.FC_SEED === undefined || process.env.FC_SEED === '' ? null : Number(process.env.FC_SEED)
 
 function params(numRuns: number): { readonly numRuns: number; readonly seed?: number } {
@@ -338,15 +346,15 @@ describe('M2: the ask and mode transitions', () => {
     const asking = watching()
     asking.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     expect(asking.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
-    expect({ mode: asking.state.mode, phase: onlyAsk(asking).phase, free: asking.state.freeTakeOver }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
+    expect({ mode: modeOf(asking.state), phase: onlyAsk(asking).phase, free: isFree(asking.state) }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
     const empty = watching()
     expect(empty.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
-    expect({ mode: empty.state.mode, free: empty.state.freeTakeOver }).toEqual({ mode: 'user', free: true })
+    expect({ mode: modeOf(empty.state), free: isFree(empty.state) }).toEqual({ mode: 'user', free: true })
   })
 
   it('mode unknown allows the free take-over, and view_mounted opens one read', () => {
     const d = watching()
-    expect(d.state.mode).toBe('unknown')
+    expect(modeOf(d.state)).toBe('unknown')
     expect(d.send({ type: 'free_take_over' })).toEqual([{ type: 'take_over', seq: 1 }])
     const mount = driver()
     expect(mount.send({ type: 'view_mounted' })).toEqual([{ type: 'read_mode', seq: 1 }])
@@ -381,7 +389,7 @@ describe('M2: the ask and mode transitions', () => {
     const d = driver()
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'failed' } })).toEqual([])
-    expect(d.state.mode).toBe('unknown')
+    expect(modeOf(d.state)).toBe('unknown')
     expect(d.send({ type: 'route_focused', chatId: CHAT })).toEqual([])
     expect(d.state.modeCall).toBeNull()
   })
@@ -403,7 +411,7 @@ describe('M2: the ask and mode transitions', () => {
     expect(d.send({ type: 'ask_aborted', key: HANDOFF_KEY })).toEqual([])
     expect(d.state.asks).toEqual([])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([{ type: 'resume', seq: 2 }])
-    expect({ mode: d.state.mode, asks: d.state.asks, owner: d.state.modeCall?.owner }).toEqual({ mode: 'user', asks: [], owner: { kind: 'handback' } })
+    expect({ mode: modeOf(d.state), asks: d.state.asks, owner: d.state.modeCall?.owner }).toEqual({ mode: 'user', asks: [], owner: { kind: 'handback' } })
   })
 
   it('a touch during the mount read: the user event beats the stale agent reply, and the touch becomes a free take-over', () => {
@@ -411,7 +419,7 @@ describe('M2: the ask and mode transitions', () => {
     expect(d.send({ type: 'view_mounted' })).toEqual([{ type: 'read_mode', seq: 1 }])
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
-    expect({ mode: d.state.mode, free: d.state.freeTakeOver, call: d.state.modeCall, presentation: presentationOf(d.state) }).toEqual({
+    expect({ mode: modeOf(d.state), free: isFree(d.state), call: d.state.modeCall, presentation: presentationOf(d.state) }).toEqual({
       mode: 'user',
       free: true,
       call: null,
@@ -425,7 +433,7 @@ describe('M2: the ask and mode transitions', () => {
     d.send({ type: 'view_mounted' })
     d.send({ type: 'mode_changed', mode: 'user' })
     expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
-    expect({ mode: d.state.mode, phase: onlyAsk(d).phase, free: d.state.freeTakeOver }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
+    expect({ mode: modeOf(d.state), phase: onlyAsk(d).phase, free: isFree(d.state) }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
   })
 
   it('a touch after the resume of a login ask keeps the ask taken over and sends no resolved answer', () => {
@@ -437,7 +445,7 @@ describe('M2: the ask and mode transitions', () => {
     expect(d.send({ type: 'mode_changed', mode: 'agent' })).toEqual([])
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
     expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([])
-    expect({ mode: d.state.mode, call: d.state.modeCall, ask: onlyAsk(d) }).toMatchObject({ mode: 'user', call: null, ask: { phase: 'taken_over', notice: 'browser_not_ready' } })
+    expect({ mode: modeOf(d.state), call: d.state.modeCall, ask: onlyAsk(d) }).toMatchObject({ mode: 'user', call: null, ask: { phase: 'taken_over', notice: 'browser_not_ready' } })
   })
 
   it('the agent echo of a login resume with a failed reply sends no resolved answer, because only the reply of the call proves the mode (A9)', () => {
@@ -478,7 +486,7 @@ describe('M2: the ask and mode transitions', () => {
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
     expect(d.send({ type: 'mode_changed', mode: 'agent' })).toEqual([])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'failed' } })).toEqual([])
-    expect({ mode: d.state.mode, call: d.state.modeCall, free: d.state.freeTakeOver }).toEqual({ mode: 'agent', call: null, free: false })
+    expect({ mode: modeOf(d.state), call: d.state.modeCall, free: isFree(d.state) }).toEqual({ mode: 'agent', call: null, free: false })
   })
 
   it('a touch after a hand-back resume decides the mode: the stale agent reply loses, and the touch becomes a free take-over', () => {
@@ -492,7 +500,7 @@ describe('M2: the ask and mode transitions', () => {
     d.send({ type: 'mode_changed', mode: 'agent' })
     d.send({ type: 'mode_changed', mode: 'user' })
     expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
-    expect({ mode: d.state.mode, free: d.state.freeTakeOver, call: d.state.modeCall, presentation: presentationOf(d.state) }).toEqual({
+    expect({ mode: modeOf(d.state), free: isFree(d.state), call: d.state.modeCall, presentation: presentationOf(d.state) }).toEqual({
       mode: 'user',
       free: true,
       call: null,
@@ -500,11 +508,23 @@ describe('M2: the ask and mode transitions', () => {
     })
   })
 
+  it('a free take-over whose hand-back fails leaves Take over on for the next task, because no free hold outlives user mode (A5)', () => {
+    const d = watching()
+    expect(d.send({ type: 'free_take_over' })).toEqual([{ type: 'take_over', seq: 1 }])
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    expect(d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('awaiting_confirmation'), step: null }] })).toEqual([{ type: 'resume', seq: 2 }])
+    d.send({ type: 'mode_replied', seq: 2, reply: { kind: 'no_view' } })
+    const next = taskOf('running', { task_id: 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E3G', spec: { ...cachedTask('running').spec, task_id: 'task_01J9ZQ3W4X5Y6Z7A8B9C0D1E3G' } })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: next, step: null }] })
+    expect({ presentation: presentationOf(d.state).kind, canTakeOver: runViewOf(d.state, CHAT).canTakeOver }).toEqual({ presentation: 'watch', canTakeOver: true })
+    expect(d.send({ type: 'free_take_over' })).toEqual([{ type: 'take_over', seq: 3 }])
+  })
+
   it('a hand-back resume that replies user sets mode unknown and opens no second hand-back until a new mode event', () => {
     const d = driver()
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([])
-    expect({ mode: d.state.mode, call: d.state.modeCall }).toEqual({ mode: 'unknown', call: null })
+    expect({ mode: modeOf(d.state), call: d.state.modeCall }).toEqual({ mode: 'unknown', call: null })
     expect(d.send({ type: 'route_focused', chatId: CHAT })).toEqual([])
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 2 }])
   })
@@ -513,11 +533,11 @@ describe('M2: the ask and mode transitions', () => {
     const login = watching()
     login.send({ type: 'mode_changed', mode: 'user' })
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
-    expect({ phase: onlyAsk(login).phase, free: login.state.freeTakeOver }).toEqual({ phase: 'taken_over', free: false })
+    expect({ phase: onlyAsk(login).phase, free: isFree(login.state) }).toEqual({ phase: 'taken_over', free: false })
     const pay = watching()
     pay.send({ type: 'mode_changed', mode: 'user' })
     pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
-    expect({ phase: onlyAsk(pay).phase, free: pay.state.freeTakeOver }).toEqual({ phase: 'paying', free: false })
+    expect({ phase: onlyAsk(pay).phase, free: isFree(pay.state) }).toEqual({ phase: 'paying', free: false })
   })
 })
 
@@ -631,16 +651,6 @@ function isUserAction(type: AgentUiEvent['type']): boolean {
   return Object.hasOwn(USER_ACTIONS, type)
 }
 
-function holdsUser(state: AgentUiState): boolean {
-  if (state.asks.some((ask) => ask.phase === 'taken_over' || ask.phase === 'paying')) return true
-  if (!state.freeTakeOver) return false
-  const chats = state.route === null ? state.knownChats : [state.route, ...state.knownChats]
-  return chats.some((chatId) => {
-    const status = state.chats.get(chatId)?.task?.status
-    return status !== undefined && STATUS_RULES[status].watch
-  })
-}
-
 const arbScript = fc.array(arbCommand, { minLength: 10, maxLength: 120, size: 'max' })
 
 describe('M2: properties over random event sequences', () => {
@@ -726,10 +736,12 @@ describe('M2: properties over random event sequences', () => {
     }
   })
 
-  test.prop([arbScript], params(300))('after every event, mode user with no holder and no modeCall never happens while the agent runs', (commands) => {
+  test.prop([arbScript], params(300))('after every event, Take over is on when the route chat is watched, no ask is open, no call runs, no notice shows and the mode is not user', (commands) => {
     for (const { after } of traceOf(commands)) {
-      const stranded = after.agent === 'running' && after.mode === 'user' && after.modeCall === null && !holdsUser(after)
-      expect(stranded).toBe(false)
+      const route = after.route
+      const status = route === null ? undefined : after.chats.get(route)?.task?.status
+      const idle = route !== null && status !== undefined && STATUS_RULES[status].watch && after.asks.length === 0 && after.modeCall === null && after.consent.openFor === null
+      if (idle && modeOf(after) !== 'user') expect({ mode: modeOf(after), canTakeOver: runViewOf(after, route).canTakeOver }).toEqual({ mode: modeOf(after), canTakeOver: true })
     }
   })
 })
@@ -775,7 +787,7 @@ describe('M3: the Start and consent transitions', () => {
   it('consent_agreed in agent mode emits save_consent, then start', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
-    const agent = driver({ ...d.state, mode: 'agent' })
+    const agent = driver({ ...d.state, control: { mode: 'agent' } })
     expect(agent.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(agent.state.consent).toEqual({ grant: 'granted', openFor: null, noticeReady: true })
     expect(agent.state.starts.get(START_KEY)).toEqual({ kind: 'starting' })
@@ -784,7 +796,7 @@ describe('M3: the Start and consent transitions', () => {
   it('consent_agreed in mode unknown emits save_consent, resume, start, and opens a resume for start', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
-    expect(d.state.mode).toBe('unknown')
+    expect(modeOf(d.state)).toBe('unknown')
     expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(d.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
   })
@@ -793,7 +805,7 @@ describe('M3: the Start and consent transitions', () => {
     const d = startDriver(true)
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
     d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })
-    expect(d.state.mode).toBe('unknown')
+    expect(modeOf(d.state)).toBe('unknown')
     expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 2 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(d.state.modeCall).toEqual({ seq: 2, call: 'resume', owner: { kind: 'start' } })
   })
@@ -801,7 +813,7 @@ describe('M3: the Start and consent transitions', () => {
   it('consent_agreed in user mode emits save_consent, resume, start, and opens a resume for start', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
-    const user = driver({ ...d.state, mode: 'user' })
+    const user = driver({ ...d.state, control: { mode: 'user', hold: null } })
     expect(user.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(user.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
   })
@@ -885,7 +897,7 @@ describe('M3: the Start and consent transitions', () => {
   })
 
   it('a started outcome emits open_run, and the cancel rows give the spec phases', () => {
-    const started = driver({ ...startDriver(true).state, mode: 'agent' })
+    const started = driver({ ...startDriver(true).state, control: { mode: 'agent' } })
     expect(started.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(started.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })).toEqual([{ type: 'open_run', chatId: CHAT }])
     expect(started.state.starts.get(START_KEY)).toEqual({ kind: 'done', outcome: 'started' })
@@ -1056,7 +1068,7 @@ function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]):
 describe('M5: the selectors and the layer frame', () => {
   test.prop([arbNativeScript], params(300))('when every native call has run and every event and reply has arrived, the model mode is never the opposite of the native mode', (commands) => {
     const run = nativeRunOf(commands)
-    const mirror = run.state.mode === 'unknown' ? 'unknown' : run.state.mode === run.native ? 'same' : 'opposite'
+    const mirror = modeOf(run.state) === 'unknown' ? 'unknown' : modeOf(run.state) === run.native ? 'same' : 'opposite'
     expect({ quiet: run.quiet, mirror }).toMatchObject({ quiet: true, mirror: expect.stringMatching(/^(same|unknown)$/) })
   })
 
@@ -1070,14 +1082,14 @@ describe('M5: the selectors and the layer frame', () => {
       { kind: 'reply' },
     ]
     const run = nativeRunOf(script)
-    expect({ quiet: run.quiet, mode: run.state.mode, free: run.state.freeTakeOver, native: run.native }).toEqual({ quiet: true, mode: 'user', free: true, native: 'user' })
+    expect({ quiet: run.quiet, mode: modeOf(run.state), free: isFree(run.state), native: run.native }).toEqual({ quiet: true, mode: 'user', free: true, native: 'user' })
   })
 
   test.prop([arbNativeScript], params(300))('if the frame view differs before and after an event, the native mode after the event is user and the model mode is not agent', (commands) => {
     for (const { before, after, native } of nativeRunOf(commands).steps) {
       for (const hidden of PLACEMENTS) {
         const moved = JSON.stringify(frame(layerOf(before), hidden).view) !== JSON.stringify(frame(layerOf(after), hidden).view)
-        if (moved) expect({ native, modelSaysAgent: after.mode === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
+        if (moved) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
       }
     }
   })
@@ -1173,13 +1185,13 @@ describe('M5: the selectors and the layer frame', () => {
     free.send({ type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT })
     expect(free.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
     free.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }] })
-    expect({ free: free.state.freeTakeOver, owner: free.state.modeCall?.owner, presentation: presentationOf(free.state) }).toEqual({
+    expect({ free: isFree(free.state), owner: free.state.modeCall?.owner, presentation: presentationOf(free.state) }).toEqual({
       free: true,
       owner: { kind: 'handback' },
       presentation: { kind: 'hidden' },
     })
     free.send({ type: 'mode_replied', seq: 1, reply: AGENT })
-    expect({ free: free.state.freeTakeOver, presentation: presentationOf(free.state) }).toEqual({ free: false, presentation: { kind: 'hidden' } })
+    expect({ free: isFree(free.state), presentation: presentationOf(free.state) }).toEqual({ free: false, presentation: { kind: 'hidden' } })
     const login = startDriver(true)
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     login.send({ type: 'mode_changed', mode: 'user' })
