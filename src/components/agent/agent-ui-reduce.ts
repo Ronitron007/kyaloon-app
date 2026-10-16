@@ -318,43 +318,35 @@ function startNotReady(state: AgentUiState, key: StartKey): AgentUiState {
   return phase?.kind === 'starting' && phase.wait === 'mode' ? withStart(state, key, { kind: 'idle', failure: { kind: 'unavailable', reason: 'not_ready' } }) : state
 }
 
-function waitingFor(state: AgentUiState, wait: 'consent' | 'mode'): readonly (readonly [StartKey, StartRequest])[] {
-  return [...state.starts].flatMap(([key, phase]) => (phase.kind === 'starting' && phase.wait === wait ? [[key, phase.request] as const] : []))
+type WaitingStart = Extract<StartPhase, { readonly wait: 'consent' | 'mode' }>
+
+function waitingFor(state: AgentUiState, wait: WaitingStart['wait']): readonly (readonly [StartKey, WaitingStart])[] {
+  return [...state.starts].flatMap(([key, phase]) => (phase.kind === 'starting' && phase.wait !== 'worker' && phase.wait === wait ? [[key, phase] as const] : []))
 }
 
-function withoutClosedStarts(state: AgentUiState): AgentUiState {
-  return waitingFor(state, 'mode').reduce(
-    (next, [key, request]) =>
-      openStartRequest(next, request.chatId, request.toolUseId) === null ? withStart(next, key, { kind: 'idle', failure: { kind: 'unavailable', reason: 'no_open_start' } }) : next,
-    state,
-  )
-}
+const NO_OPEN_START: StartPhase = { kind: 'idle', failure: { kind: 'unavailable', reason: 'no_open_start' } }
 
 function startsSent(reduced: Reduced): Reduced {
   if (reduced.state.agent !== 'running' || reduced.state.modeCall !== null) return reduced
-  const state = withoutClosedStarts(reduced.state)
-  const waiting = waitingFor(state, 'mode')
-  const [first] = waiting
+  const waiting = waitingFor(reduced.state, 'mode').map(([key, phase]) => [key, openStartRequest(reduced.state, phase.chatId, phase.toolUseId)] as const)
+  const state = waiting.reduce((next, [key, request]) => (request === null ? withStart(next, key, NO_OPEN_START) : next), reduced.state)
+  const open = waiting.flatMap(([key, request]) => (request === null ? [] : [[key, request] as const]))
+  const [first] = open
   if (first === undefined || holdsUser(state)) return { state, effects: reduced.effects }
   if (state.control.mode !== 'agent') {
     const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
     return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }
   }
-  const current = waiting.flatMap(([key, stored]) => {
-    const request = openStartRequest(state, stored.chatId, stored.toolUseId)
-    return request === null ? [] : [[key, request] as const]
-  })
-  const sent = current.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'worker' }), state)
-  return { state: sent, effects: [...reduced.effects, ...current.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
+  const sent = open.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', wait: 'worker', request }), state)
+  return { state: sent, effects: [...reduced.effects, ...open.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
 }
 
 function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
   const key = startKey(chatId, toolUseId)
-  const request = openStartRequest(state, chatId, toolUseId)
-  if (request === null || !canStart(state, chatId, toolUseId)) return unchanged(state)
+  if (!canStart(state, chatId, toolUseId)) return unchanged(state)
   if (!state.consent.noticeReady) return unchanged(withStart(state, key, { kind: 'idle', failure: { kind: 'consent_unavailable' } }))
   if (state.consent.grant === 'absent') return unchanged({ ...state, consent: { ...state.consent, openFor: key } })
-  return unchanged(withStart(state, key, { kind: 'starting', request, wait: 'mode' }))
+  return unchanged(withStart(state, key, { kind: 'starting', wait: 'mode', chatId, toolUseId }))
 }
 
 function consentAgreed(state: AgentUiState): Reduced {
@@ -362,7 +354,7 @@ function consentAgreed(state: AgentUiState): Reduced {
   if (key === null) return unchanged(state)
   const closed: AgentUiState = { ...state, consent: { ...state.consent, openFor: null } }
   const request = requestFor(state, key)
-  const next = request === null || !isIdle(state.starts.get(key)) ? closed : withStart(closed, key, { kind: 'starting', request, wait: 'consent' })
+  const next = request === null || !isIdle(state.starts.get(key)) ? closed : withStart(closed, key, { kind: 'starting', wait: 'consent', chatId: request.chatId, toolUseId: request.toolUseId })
   return { state: next, effects: [{ type: 'save_consent' }] }
 }
 
@@ -370,7 +362,7 @@ function consentSaved(state: AgentUiState, ok: boolean): Reduced {
   const waiting = waitingFor(state, 'consent')
   if (!ok) return unchanged(waiting.reduce((next, [key]) => withStart(next, key, { kind: 'idle', failure: { kind: 'consent_save_failed' } }), state))
   const granted: AgentUiState = { ...state, consent: { ...state.consent, grant: 'granted' } }
-  return unchanged(waiting.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'mode' }), granted))
+  return unchanged(waiting.reduce((next, [key, phase]) => withStart(next, key, { ...phase, wait: 'mode' }), granted))
 }
 
 function startSettled(state: AgentUiState, key: StartKey, chatId: string, outcome: StartOutcome): Reduced {

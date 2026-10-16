@@ -1373,7 +1373,7 @@ describe('M3: the Start and consent transitions', () => {
       failed: [],
       presentation: { kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY },
       banner: 'ask',
-      start: { kind: 'starting', request: B_REQUEST, wait: 'mode' },
+      start: { kind: 'starting', wait: 'mode', chatId: CHAT_B, toolUseId: START },
     })
     expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 3 }])
     expect(d.send({ type: 'mode_replied', seq: 3, reply: AGENT }).map((effect) => effect.type)).toEqual(['answer', 'start'])

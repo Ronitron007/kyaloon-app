@@ -225,7 +225,8 @@ export type StartFailure =
 
 export type StartPhase =
   | { readonly kind: 'idle'; readonly failure: StartFailure | null }
-  | { readonly kind: 'starting'; readonly request: StartRequest; readonly wait: 'consent' | 'mode' | 'worker' }
+  | { readonly kind: 'starting'; readonly wait: 'consent' | 'mode'; readonly chatId: string; readonly toolUseId: string }
+  | { readonly kind: 'starting'; readonly wait: 'worker'; readonly request: StartRequest }
   | { readonly kind: 'cancelling' }
   | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' | 'cancel_late' }
 
