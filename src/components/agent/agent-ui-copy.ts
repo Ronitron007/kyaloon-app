@@ -6,7 +6,7 @@ export interface CardCopy {
   readonly body: string
 }
 
-export const HANDOFF_COPY: { readonly [K in HandoffKind]: CardCopy } = {
+export const HANDOFF_COPY: { readonly [K in Exclude<HandoffKind, 'approval'>]: CardCopy } = {
   login: {
     title: 'Log in to the store',
     body: 'The store asks you to log in. Tap Take over and log in on the page. The agent cannot see what you type.',
@@ -38,10 +38,6 @@ export const HANDOFF_COPY: { readonly [K in HandoffKind]: CardCopy } = {
   address: {
     title: 'Use this address?',
     body: 'The agent wants to choose or type a delivery address. Check the address on the page.',
-  },
-  approval: {
-    title: 'The agent needs your approval',
-    body: 'Read the details and choose.',
   },
   outside_host: {
     title: 'Open another website?',

@@ -22,6 +22,7 @@ export {
   type Rule,
   type AskNotice,
   type AskOf,
+  type HandoffAskInput,
   type OpenAsk,
   type StartFailure,
   type AgentUiState,

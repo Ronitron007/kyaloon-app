@@ -1,4 +1,4 @@
-import { toPaise, type ConfirmListingInput, type Identity, type RequestHandoffInput, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
+import { toPaise, type ConfirmListingInput, type Identity, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
 import {
   APPROVAL_COPY,
   BANNER_COPY,
@@ -32,6 +32,7 @@ import {
   type Banner,
   type Choice,
   type DecodedStart,
+  type HandoffAskInput,
   type OpenAsk,
   type StartCardView,
   type Surface,
@@ -198,8 +199,8 @@ function complete(template: string, values: Readonly<Record<string, string>>): s
   return /\{\w+\}/.test(filled) ? null : filled
 }
 
-function handoffCopy(input: RequestHandoffInput): CardCopy {
-  return input.kind === 'approval' && input.approval !== undefined ? APPROVAL_COPY[input.approval] : HANDOFF_COPY[input.kind]
+function handoffCopy(input: HandoffAskInput): CardCopy {
+  return input.kind === 'approval' ? APPROVAL_COPY[input.approval] : HANDOFF_COPY[input.kind]
 }
 
 const LIMIT_FACTS = [SHEET_COPY.unitLimit, SHEET_COPY.totalLimit]

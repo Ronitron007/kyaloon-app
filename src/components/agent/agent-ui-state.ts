@@ -120,9 +120,18 @@ export const ANSWER_TABLE = {
   },
 } as const satisfies AnswerTable
 
-function handoffFamily(input: RequestHandoffInput): 'resolve' | 'commit' | 'approve' {
-  if (input.kind !== 'approval') return HANDOFF_FAMILY[input.kind]
-  return input.approval === undefined ? 'commit' : APPROVAL_FAMILY[input.approval]
+export type HandoffAskInput =
+  | (RequestHandoffInput & { readonly kind: Exclude<HandoffKind, 'approval'> })
+  | (RequestHandoffInput & { readonly kind: 'approval'; readonly approval: ApprovalKind })
+
+function handoffAskInput(input: RequestHandoffInput): HandoffAskInput | null {
+  if (input.kind !== 'approval') return { ...input, kind: input.kind }
+  const approval = input.approval
+  return approval === undefined ? null : { ...input, kind: 'approval', approval }
+}
+
+function handoffFamily(input: HandoffAskInput): 'resolve' | 'commit' | 'approve' {
+  return input.kind === 'approval' ? APPROVAL_FAMILY[input.approval] : HANDOFF_FAMILY[input.kind]
 }
 
 export type AskNotice = 'browser_not_ready'
@@ -140,9 +149,9 @@ type ListingAskInput = ConfirmListingInput & { readonly verdict: Exclude<Listing
 
 interface AskShapes {
   readonly listing: { readonly input: ListingAskInput; readonly phase: 'asking' }
-  readonly resolve: { readonly input: RequestHandoffInput; readonly phase: 'asking' | 'taken_over' }
-  readonly commit: { readonly input: RequestHandoffInput; readonly phase: 'asking' | 'taken_over' }
-  readonly approve: { readonly input: RequestHandoffInput; readonly phase: 'asking' }
+  readonly resolve: { readonly input: HandoffAskInput; readonly phase: 'asking' | 'taken_over' }
+  readonly commit: { readonly input: HandoffAskInput; readonly phase: 'asking' | 'taken_over' }
+  readonly approve: { readonly input: HandoffAskInput; readonly phase: 'asking' }
   readonly payment: { readonly input: StopAtPaymentInput; readonly phase: 'asking' | 'paying' }
 }
 
@@ -150,7 +159,7 @@ export type AskOf<F extends AskFamily> = AskBase & { readonly family: F } & AskS
 
 export type OpenAsk = { readonly [F in AskFamily]: AskOf<F> }[AskFamily]
 
-export function openAskOf(request: ControlRequest, at: number): OpenAsk | null {
+export function openAskOf(request: ControlRequest, at: number): OpenAsk | ControlAnswer {
   const base: AskBase = {
     key: askKey(request.chatId, request.toolUseId),
     chatId: request.chatId,
@@ -162,12 +171,14 @@ export function openAskOf(request: ControlRequest, at: number): OpenAsk | null {
   switch (request.tool) {
     case 'confirm_listing': {
       const verdict = request.input.verdict
-      return verdict === 'exact' ? null : { ...base, family: 'listing', input: { ...request.input, verdict }, phase: 'asking' }
+      return verdict === 'exact' ? { tool: 'confirm_listing', decision: 'auto_accepted' } : { ...base, family: 'listing', input: { ...request.input, verdict }, phase: 'asking' }
     }
     case 'stop_at_payment':
       return { ...base, family: 'payment', input: request.input, phase: 'asking' }
-    case 'request_handoff':
-      return { ...base, family: handoffFamily(request.input), input: request.input, phase: 'asking' }
+    case 'request_handoff': {
+      const input = handoffAskInput(request.input)
+      return input === null ? { tool: 'request_handoff', outcome: 'declined', user_ms: 0 } : { ...base, family: handoffFamily(input), input, phase: 'asking' }
+    }
   }
 }
 

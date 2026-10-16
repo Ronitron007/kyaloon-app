@@ -73,7 +73,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 
 function askOf(seeded: Seeded, recovered = false): OpenAsk {
   const ask = openAskOf({ ...seeded, chatId: CHAT, toolUseId: 'toolu_ask', recovered }, 0)
-  if (ask === null) throw new Error('the seed opened no ask')
+  if ('tool' in ask) throw new Error('the seed opened no ask')
   return ask
 }
 

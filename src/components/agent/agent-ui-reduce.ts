@@ -120,7 +120,7 @@ function askOpened(state: AgentUiState, request: ControlRequest, at: number): Re
   const key = askKey(request.chatId, request.toolUseId)
   if (state.asks.some((ask) => ask.key === key)) return unchanged(state)
   const ask = openAskOf(request, at)
-  if (ask === null) return { state, effects: [{ type: 'answer', key, answer: { tool: 'confirm_listing', decision: 'auto_accepted' } }] }
+  if ('tool' in ask) return { state, effects: [{ type: 'answer', key, answer: ask }] }
   const appended: AgentUiState = { ...state, asks: [...state.asks, ask] }
   if (userHold(state) !== null && takesUserHold(ask)) return unchanged(holdAsk(appended, ask))
   return unchanged(appended)

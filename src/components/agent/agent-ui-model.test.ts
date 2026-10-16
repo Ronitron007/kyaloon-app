@@ -56,6 +56,7 @@ import {
   type AskFamily,
   type AskOf,
   type Choice,
+  type HandoffAskInput,
   type FamilyOutcomes,
   type OpenAsk,
   type SystemEvent,
@@ -93,13 +94,20 @@ function payment(input: StopAtPaymentInput, toolUseId = 'toolu_payment', recover
 }
 
 function familyOfRequest(request: ControlRequest): AskFamily | 'auto' {
-  return openAskOf(request, AT)?.family ?? 'auto'
+  const ask = openAskOf(request, AT)
+  return 'tool' in ask ? 'auto' : ask.family
 }
 
 function opened(request: ControlRequest): OpenAsk {
   const ask = openAskOf(request, AT)
-  if (ask === null) throw new Error(`no ask opens for ${request.tool}`)
+  if ('tool' in ask) throw new Error(`no ask opens for ${request.tool}`)
   return ask
+}
+
+function handoffInput(input: RequestHandoffInput): HandoffAskInput {
+  const ask = opened(handoff(input))
+  if (ask.family === 'listing' || ask.family === 'payment') throw new Error(`the ${input.kind} handoff opened a ${ask.family} ask`)
+  return ask.input
 }
 
 function base(toolUseId: string, recovered = false) {
@@ -107,15 +115,15 @@ function base(toolUseId: string, recovered = false) {
 }
 
 function resolveAsk(phase: 'asking' | 'taken_over'): AskOf<'resolve'> {
-  return { ...base('toolu_login'), family: 'resolve', input: HANDOFF_SEEDS.login, phase }
+  return { ...base('toolu_login'), family: 'resolve', input: handoffInput(HANDOFF_SEEDS.login), phase }
 }
 
 function commitAsk(phase: 'asking' | 'taken_over'): AskOf<'commit'> {
-  return { ...base('toolu_commit'), family: 'commit', input: APPROVAL_SEEDS.commit_method_selected, phase }
+  return { ...base('toolu_commit'), family: 'commit', input: handoffInput(APPROVAL_SEEDS.commit_method_selected), phase }
 }
 
 function approveAsk(input: RequestHandoffInput = HANDOFF_SEEDS.address): AskOf<'approve'> {
-  return { ...base('toolu_approve'), family: 'approve', input, phase: 'asking' }
+  return { ...base('toolu_approve'), family: 'approve', input: handoffInput(input), phase: 'asking' }
 }
 
 function listingAsk(): AskOf<'listing'> {
@@ -192,6 +200,16 @@ describe('M1: the answer table and the family rules', () => {
       commit_method_selected: 'commit',
     })
     expect(familyOfRequest(payment(PAYMENT_SEEDS.plain))).toBe('payment')
+  })
+
+  it('a handoff of kind approval with no approval opens no ask and answers declined at once, so no generic approval card can show (B2-6)', () => {
+    const { approval: _dropped, ...input } = HANDOFF_SEEDS.approval
+    const d = watching()
+    expect({ effects: d.send({ type: 'ask_opened', request: handoff(input) }), asks: d.state.asks, surface: surfaceOf(d.state) }).toEqual({
+      effects: [{ type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'declined', user_ms: 0 } }],
+      asks: [],
+      surface: { kind: 'none' },
+    })
   })
 
   it('FamilyOutcomes of commit, payment and listing are exact unions', () => {
