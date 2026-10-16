@@ -480,6 +480,15 @@ describe('M2: the ask and mode transitions', () => {
     })
   })
 
+  it('a hand-back resume that replies user sets mode unknown and opens no second hand-back until a new mode event', () => {
+    const d = driver()
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([])
+    expect({ mode: d.state.mode, call: d.state.modeCall }).toEqual({ mode: 'unknown', call: null })
+    expect(d.send({ type: 'route_focused', chatId: CHAT })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 2 }])
+  })
+
   it('an ask that arrives during a free take-over opens taken_over or paying', () => {
     const login = watching()
     login.send({ type: 'mode_changed', mode: 'user' })
@@ -586,6 +595,21 @@ function traceOf(commands: readonly { readonly command: Command; readonly at: nu
 }
 
 const MODE_EFFECTS: ReadonlySet<AgentUiEffect['type']> = new Set(['take_over', 'resume', 'read_mode'])
+const USER_ACTIONS: { readonly [T in UiAction['type']]: true } = {
+  choose: true,
+  free_take_over: true,
+  free_resume: true,
+  start_tapped: true,
+  cancel_tapped: true,
+  consent_agreed: true,
+  consent_declined: true,
+  route_focused: true,
+  route_blurred: true,
+}
+
+function isUserAction(type: AgentUiEvent['type']): boolean {
+  return Object.hasOwn(USER_ACTIONS, type)
+}
 
 function holdsUser(state: AgentUiState): boolean {
   if (state.asks.some((ask) => ask.phase === 'taken_over' || ask.phase === 'paying')) return true
@@ -638,6 +662,24 @@ describe('M2: properties over random event sequences', () => {
         const replied = event.reply.kind === 'mode' ? event.reply.mode : null
         expect(before.modeCall?.event ?? replied).toBe('agent')
       }
+    }
+  })
+
+  test.prop([arbScript], params(300))('after a hand-back ends with no event and no agent reply, no hand-back opens until a mode_changed event, a user action or a view mount', (commands) => {
+    let blocked = false
+    for (const { event, before, after } of traceOf(commands)) {
+      if (event.type === 'mode_changed' || event.type === 'view_mounted' || isUserAction(event.type)) blocked = false
+      const opened = after.modeCall?.owner.kind === 'handback' && after.modeCall.seq !== before.modeCall?.seq
+      if (opened) expect({ blocked, event: event.type }).toMatchObject({ blocked: false })
+      const call = before.modeCall
+      const failed =
+        event.type === 'mode_replied' &&
+        call !== null &&
+        call.seq === event.seq &&
+        call.owner.kind === 'handback' &&
+        call.event === undefined &&
+        !(event.reply.kind === 'mode' && event.reply.mode === 'agent')
+      if (failed) blocked = true
     }
   })
 

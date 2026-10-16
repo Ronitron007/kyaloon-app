@@ -612,6 +612,8 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
   })
 })
 
+const STUCK_LIMIT = 20
+
 describe('the mode mirror when native events and replies race (rows M2, M15, S5 and S7)', () => {
   it('a touch during the mount read leaves the store in agent while the native is user', async () => {
     const rig = track(createRig())
@@ -635,5 +637,23 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     await rig.heal()
     const s = store.getState()
     expect([s.mode, s.freeTakeOver, s.modeCall, rig.native.mode(process.id)]).toEqual(['user', true, null, 'user'])
+  })
+
+  it('a hand-back resume that always replies user calls resume once, and the mode becomes unknown', async () => {
+    const rig = track(createRig())
+    let resumes = 0
+    const stuck = (process: RigProcess): Partial<AgentUiDeps> => {
+      const base = rig.native.modeFor(process.id)
+      const resume = (): Promise<string> => {
+        resumes += 1
+        return resumes > STUCK_LIMIT ? base.resume() : base.getMode()
+      }
+      return { native: { ...base, resume } }
+    }
+    const { store, process } = await created(rig, stuck)
+    rig.native.touchPage(process.id)
+    await rig.heal()
+    const state = store.getState()
+    expect([resumes, state.mode, state.modeCall, rig.native.mode(process.id)]).toEqual([1, 'unknown', null, 'user'])
   })
 })

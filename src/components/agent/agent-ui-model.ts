@@ -439,8 +439,9 @@ function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, at
   const owner = call.owner
   switch (owner.kind) {
     case 'mount':
-    case 'handback':
       return unchanged(judged.kind === 'mode' ? state : { ...state, mode: 'unknown' })
+    case 'handback':
+      return unchanged(modeIs(judged, 'agent') || call.event !== undefined ? state : { ...state, mode: 'unknown' })
     case 'start':
       return unchanged(state)
     case 'free':
