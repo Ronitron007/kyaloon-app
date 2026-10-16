@@ -2,8 +2,8 @@ import { getEventListeners } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_TASK_SETTINGS, parseContract, type TaskSpec } from '../../agent/agent-contracts'
 import type { AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
-import type { AgentClient, AgentUiPort, ControlRequest, ControlTool } from '../../agent/client'
-import { RIG_CHAT, RIG_TASK, createRig, rigPayload, rigSpec, type Rig, type RigLink, type RigProcess } from '../../agent/client/testing/client-rig'
+import type { AgentClient, AgentUiPort, ControlRequest, ControlTool, StartOutcome } from '../../agent/client'
+import { RIG_CHAT, RIG_START_MS, RIG_TASK, createRig, rigPayload, rigSpec, rigTask, rigUuid, type Rig, type RigLink, type RigProcess } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import type { EchoOrder } from '../../agent/client/testing/fake-native'
 import type { LogEntry } from '../../agent/client/testing/log'
@@ -995,6 +995,103 @@ describe.each(['before_reply', 'after_reply'] as const)('the mode calls with the
       native: 'user',
       control: { mode: 'user', hold: { kind: 'free', chatId: RIG_CHAT } },
       presentation: { kind: 'take_over', chatId: RIG_CHAT, ask: null },
+    })
+  })
+})
+
+const START_A = 'chat-a'
+const START_B = 'chat-b'
+const START_ID = 'toolu_start'
+
+interface StartBatch {
+  readonly store: AgentUiStore
+  readonly calls: string[]
+  settle(chatId: string, outcome: StartOutcome): void
+  replyResume(mode: 'agent' | 'user'): void
+}
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
+function startBatch(onStart: (chatId: string, store: AgentUiStore) => void = () => undefined): StartBatch {
+  const calls: string[] = []
+  const settlers = new Map<string, (outcome: StartOutcome) => void>()
+  const resumes: ((text: string) => void)[] = []
+  const pending = { tool_use_id: START_ID, name: 'start_purchase_task', phase: 'start', expires_at: RIG_START_MS + 600_000 } as const
+  const task = rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status: 'created', settings: null, active_run_id: null, pending })
+  const holder: { store: AgentUiStore | null } = { store: null }
+  const agent: AgentUiDeps['agent'] = {
+    userId: 'user-1',
+    phase: () => 'running',
+    start: (request) => {
+      calls.push(`start ${request.chatId}`)
+      if (holder.store !== null) onStart(request.chatId, holder.store)
+      return new Promise<StartOutcome>((resolve) => settlers.set(request.chatId, resolve))
+    },
+    cancelStart: async (chatId) => {
+      calls.push(`cancel ${chatId}`)
+      return 'cancelled'
+    },
+    task: (chatId) => (chatId === START_A || chatId === START_B ? task : null),
+    lastStep: () => null,
+    subscribe: () => () => undefined,
+    attachUi: () => () => undefined,
+  }
+  const native: AgentBrowserModeNative = {
+    takeOver: async () => JSON.stringify({ ok: true, value: 'user' }),
+    resume: () => new Promise<string>((resolve) => resumes.push(resolve)),
+    getMode: async () => JSON.stringify({ ok: true, value: 'agent' }),
+    addListener: () => ({ remove: () => undefined }),
+  }
+  const store = createAgentUiStore({ agent, native, consent: memoryConsent(true), debug: true, now: () => RIG_START_MS, openRun: (chatId) => calls.push(`open_run ${chatId}`), log: () => undefined })
+  holder.store = store
+  return {
+    store,
+    calls,
+    settle: (chatId, outcome) => settlers.get(chatId)?.(outcome),
+    replyResume: (mode) => resumes.shift()?.(JSON.stringify({ ok: true, value: mode })),
+  }
+}
+
+async function twoWaitingStarts(batch: StartBatch): Promise<void> {
+  batch.store.setChats([START_A, START_B], START_A)
+  await flush()
+  batch.store.dispatch({ type: 'start_tapped', chatId: START_A, toolUseId: START_ID })
+  batch.store.dispatch({ type: 'start_tapped', chatId: START_B, toolUseId: START_ID })
+  await flush()
+  batch.replyResume('agent')
+  await flush()
+}
+
+describe('the Start batch (A3-3)', () => {
+  it('two Starts that wait for one resume call start() at once, so a later Cancel of the second sends no start after the cancel', async () => {
+    const batch = startBatch()
+    await twoWaitingStarts(batch)
+    const afterReply = [...batch.calls]
+    batch.store.dispatch({ type: 'cancel_tapped', chatId: START_B, toolUseId: START_ID })
+    await flush()
+    batch.settle(START_A, { kind: 'started' })
+    batch.settle(START_B, { kind: 'cancelled' })
+    await flush()
+    expect({ afterReply, calls: batch.calls, phase: batch.store.getState().starts.get(startKey(START_B, START_ID)) }).toEqual({
+      afterReply: ['start chat-a', 'start chat-b'],
+      calls: ['start chat-a', 'start chat-b', 'cancel chat-b', 'open_run chat-a'],
+      phase: { kind: 'done', outcome: 'cancelled' },
+    })
+  })
+
+  it('the store reads the phase of a Start right before start(), so a Start that a Cancel ended after the reduce sends no start', async () => {
+    const cancelB = (chatId: string, store: AgentUiStore): void => {
+      if (chatId === START_A) store.dispatch({ type: 'cancel_tapped', chatId: START_B, toolUseId: START_ID })
+    }
+    const batch = startBatch(cancelB)
+    await twoWaitingStarts(batch)
+    batch.settle(START_A, { kind: 'started' })
+    await flush()
+    expect({ calls: batch.calls, phase: batch.store.getState().starts.get(startKey(START_B, START_ID)) }).toEqual({
+      calls: ['start chat-a', 'cancel chat-b', 'open_run chat-a'],
+      phase: { kind: 'done', outcome: 'cancelled' },
     })
   })
 })

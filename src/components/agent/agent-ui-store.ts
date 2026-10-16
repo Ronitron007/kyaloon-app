@@ -139,8 +139,11 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
         return modeReplied(effect.seq, () => deps.native.resume())
       case 'read_mode':
         return modeReplied(effect.seq, () => deps.native.getMode())
-      case 'start':
+      case 'start': {
+        const phase = state.starts.get(effect.key)
+        if (phase?.kind !== 'starting' || phase.wait !== 'worker') return
         return apply({ type: 'start_settled', key: effect.key, chatId: effect.request.chatId, outcome: await started(effect.request) })
+      }
       case 'cancel_start':
         return apply({ type: 'cancel_settled', key: effect.key, outcome: await cancelled(effect.chatId, effect.toolUseId) })
       case 'save_consent':
@@ -154,13 +157,18 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
     }
   }
 
+  const performed = async (effect: AgentUiEffect): Promise<void> => {
+    try {
+      await perform(effect)
+    } catch (error) {
+      deps.log('agent_ui.effect_failed', { effect: effect.type, error: errorName(error) })
+    }
+  }
+
   const runBatch = async (effects: readonly AgentUiEffect[]): Promise<void> => {
     for (const effect of effects) {
-      try {
-        await perform(effect)
-      } catch (error) {
-        deps.log('agent_ui.effect_failed', { effect: effect.type, error: errorName(error) })
-      }
+      if (effect.type === 'start') void performed(effect)
+      else await performed(effect)
     }
   }
 
