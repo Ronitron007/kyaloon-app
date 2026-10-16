@@ -606,6 +606,16 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     }).toEqual({ events: ['agent_ui.consent_save_failed'], sends: [], grant: 'absent', card: { failure: { kind: 'consent_save_failed' }, canStart: true } })
   })
 
+  it('a Start whose resume replies no_view sends no task_start, and the card shows not_ready (C2)', async () => {
+    const rig = track(createRig())
+    const { store, start } = await created(rig)
+    rig.native.failModeNext('no_view')
+    store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
+    await rig.heal()
+    const card = startCardOf(store.getState(), RIG_CHAT, start, null)
+    expect({ sends: rig.sends('task_start'), card: card.kind === 'open' ? card.failure : card.kind }).toEqual({ sends: [], card: { kind: 'unavailable', reason: 'not_ready' } })
+  })
+
   it('a recovered payment after a kill shows I paid first, and I paid answers user_says_ordered', async () => {
     const rig = track(createRig())
     const first = await wired(rig)

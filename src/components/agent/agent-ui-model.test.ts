@@ -931,31 +931,55 @@ describe('M3: the Start and consent transitions', () => {
     expect(agent.state.consent.openFor).toBe(START_KEY)
   })
 
-  it('consent_saved in mode unknown emits resume, start, and opens a resume for start', () => {
+  it('consent_saved in mode unknown opens a resume for the Start, and start leaves only after its reply of mode agent', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
     expect(modeOf(d.state)).toBe('unknown')
     expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }])
-    expect(d.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
-    expect(d.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
+    expect(d.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start', key: START_KEY } })
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
   })
 
-  it('after a hand-back that leaves mode unknown, start_tapped resumes before start', () => {
+  it('after a hand-back that leaves mode unknown, start_tapped resumes, and start follows the agent reply', () => {
     const d = startDriver(true)
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
     d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })
     expect(modeOf(d.state)).toBe('unknown')
-    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 2 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
-    expect(d.state.modeCall).toEqual({ seq: 2, call: 'resume', owner: { kind: 'start' } })
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 2 }])
+    expect(d.state.modeCall).toEqual({ seq: 2, call: 'resume', owner: { kind: 'start', key: START_KEY } })
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
   })
 
-  it('consent_saved in user mode emits resume, start, and opens a resume for start', () => {
+  it('consent_saved in user mode with no holder waits for the hand-back, and start follows its agent reply', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
     d.send({ type: 'consent_agreed' })
     const user = driver({ ...d.state, control: { mode: 'user', hold: null } })
-    expect(user.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
-    expect(user.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
+    expect(user.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(user.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'handback' } })
+    expect(user.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+  })
+
+  it('a Start during an in-flight hand-back waits for it, and after the hand-back fails the Start resumes for itself (A10, C2)', () => {
+    const d = startDriver(true)
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })).toEqual([{ type: 'resume', seq: 2 }])
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+  })
+
+  it('a Start whose resume does not reply mode agent sends no start, and the card shows not_ready (C2)', () => {
+    const replies: readonly ModeReply[] = [{ kind: 'no_view' }, { kind: 'failed' }, USER]
+    const seen = replies.map((reply) => {
+      const d = startDriver(true)
+      d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+      const effects = d.send({ type: 'mode_replied', seq: 1, reply }).filter((effect) => effect.type === 'start')
+      return { reply: reply.kind, effects, card: startCardOf(d.state, CHAT, START, null) }
+    })
+    for (const { reply, effects, card } of seen) {
+      expect({ reply, effects, card }).toMatchObject({ reply, effects: [], card: { kind: 'open', busy: null, failure: { kind: 'unavailable', reason: 'not_ready' }, canStart: true } })
+    }
   })
 
   it('consent_declined closes the notice and emits nothing', () => {
@@ -1336,9 +1360,9 @@ describe('M5: the selectors and the layer frame', () => {
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     login.send({ type: 'mode_changed', mode: 'user' })
     expect(presentationOf(login.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
-    expect(login.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(login.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
     expect(presentationOf(login.state)).toEqual({ kind: 'hidden' })
-    login.send({ type: 'mode_replied', seq: 1, reply: AGENT })
+    expect(login.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect({ phase: onlyAsk(login).phase, presentation: presentationOf(login.state) }).toEqual({ phase: 'asking', presentation: { kind: 'hidden' } })
   })
 

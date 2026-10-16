@@ -180,7 +180,7 @@ export type ModeOwner =
   | { readonly kind: 'ask'; readonly key: AskKey; readonly choice: Choice }
   | { readonly kind: 'free' }
   | { readonly kind: 'handback' }
-  | { readonly kind: 'start' }
+  | { readonly kind: 'start'; readonly key: StartKey }
   | { readonly kind: 'mount' }
 
 export interface ModeCall {
@@ -219,7 +219,7 @@ export type StartFailure =
 
 export type StartPhase =
   | { readonly kind: 'idle'; readonly failure: StartFailure | null }
-  | { readonly kind: 'starting'; readonly request: StartRequest; readonly wait: 'consent' | 'worker' }
+  | { readonly kind: 'starting'; readonly request: StartRequest; readonly wait: 'consent' | 'mode' | 'worker' }
   | { readonly kind: 'cancelling' }
   | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' }
 
@@ -514,7 +514,7 @@ function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, to
     case 'handback':
       return unchanged(state.control.mode === 'agent' || touched ? state : withControl(state, { mode: 'unknown' }))
     case 'start':
-      return unchanged(state)
+      return unchanged(modeIs(judged, 'agent') ? state : startNotReady(state, owner.key))
     case 'free':
       if (call.call === 'take_over') return unchanged(modeIs(judged, 'user') ? { ...withHold(state, { kind: 'free' }), freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
       if (call.call === 'resume') return unchanged(modeIs(judged, 'agent') ? { ...state, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
@@ -673,11 +673,26 @@ function chatOfStart(state: AgentUiState, key: StartKey): string | null {
   return null
 }
 
-function startEffects(state: AgentUiState, key: StartKey, request: StartRequest): Reduced {
-  const start: AgentUiEffect = { type: 'start', key, request }
-  if (state.control.mode === 'agent' || state.modeCall !== null) return { state, effects: [start] }
-  const resume = openMode(state, 'resume', { kind: 'start' })
-  return { state: resume.state, effects: [...resume.effects, start] }
+function startNotReady(state: AgentUiState, key: StartKey): AgentUiState {
+  const phase = state.starts.get(key)
+  return phase?.kind === 'starting' && phase.wait === 'mode' ? withStart(state, key, { kind: 'idle', failure: { kind: 'unavailable', reason: 'not_ready' } }) : state
+}
+
+function waitingFor(state: AgentUiState, wait: 'consent' | 'mode'): readonly (readonly [StartKey, StartRequest])[] {
+  return [...state.starts].flatMap(([key, phase]) => (phase.kind === 'starting' && phase.wait === wait ? [[key, phase.request] as const] : []))
+}
+
+function startsSent(reduced: Reduced): Reduced {
+  const state = reduced.state
+  const waiting = waitingFor(state, 'mode')
+  const [first] = waiting
+  if (state.agent !== 'running' || state.modeCall !== null || first === undefined) return reduced
+  if (state.control.mode !== 'agent') {
+    const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
+    return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }
+  }
+  const sent = waiting.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'worker' }), state)
+  return { state: sent, effects: [...reduced.effects, ...waiting.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
 }
 
 function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
@@ -687,7 +702,7 @@ function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Re
   if (state.consent.grant === 'loading' || !isIdle(state.starts.get(key))) return unchanged(state)
   if (!state.consent.noticeReady) return unchanged(withStart(state, key, { kind: 'idle', failure: { kind: 'consent_unavailable' } }))
   if (state.consent.grant === 'absent') return unchanged({ ...state, consent: { ...state.consent, openFor: key } })
-  return startEffects(withStart(state, key, { kind: 'starting', request, wait: 'worker' }), key, request)
+  return unchanged(withStart(state, key, { kind: 'starting', request, wait: 'mode' }))
 }
 
 function consentAgreed(state: AgentUiState): Reduced {
@@ -699,18 +714,11 @@ function consentAgreed(state: AgentUiState): Reduced {
   return { state: next, effects: [{ type: 'save_consent' }] }
 }
 
-function waitingForConsent(state: AgentUiState): readonly (readonly [StartKey, StartRequest])[] {
-  return [...state.starts].flatMap(([key, phase]) => (phase.kind === 'starting' && phase.wait === 'consent' ? [[key, phase.request] as const] : []))
-}
-
 function consentSaved(state: AgentUiState, ok: boolean): Reduced {
-  const waiting = waitingForConsent(state)
+  const waiting = waitingFor(state, 'consent')
   if (!ok) return unchanged(waiting.reduce((next, [key]) => withStart(next, key, { kind: 'idle', failure: { kind: 'consent_save_failed' } }), state))
   const granted: AgentUiState = { ...state, consent: { ...state.consent, grant: 'granted' } }
-  return waiting.reduce<Reduced>((reduced, [key, request]) => {
-    const started = startEffects(withStart(reduced.state, key, { kind: 'starting', request, wait: 'worker' }), key, request)
-    return { state: started.state, effects: [...reduced.effects, ...started.effects] }
-  }, unchanged(granted))
+  return unchanged(waiting.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'mode' }), granted))
 }
 
 function startSettled(state: AgentUiState, key: StartKey, outcome: StartOutcome): Reduced {
@@ -764,7 +772,7 @@ function holdsUser(state: AgentUiState): boolean {
   return state.asks.some(isHeld) || hold?.kind === 'stopped' || (hold?.kind === 'free' && liveChat(state) !== null)
 }
 
-function normalized(reduced: Reduced): Reduced {
+function handedBack(reduced: Reduced): Reduced {
   const state = reduced.state
   if (state.agent !== 'running' || state.control.mode !== 'user' || state.modeCall !== null || holdsUser(state)) return reduced
   const handback = openMode(state, 'resume', { kind: 'handback' })
@@ -772,7 +780,7 @@ function normalized(reduced: Reduced): Reduced {
 }
 
 export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {
-  return normalized(rowOf(state, event))
+  return startsSent(handedBack(rowOf(state, event)))
 }
 
 export type ComposerLock = 'start_open' | 'shopping'
