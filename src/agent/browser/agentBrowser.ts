@@ -27,6 +27,15 @@ export interface AgentBrowserNative {
   getMode(): Promise<string>
 }
 
+export interface AgentBrowserModeNative {
+  takeOver(): Promise<string>
+  resume(): Promise<string>
+  getMode(): Promise<string>
+  addListener(event: 'onModeChange', listener: (event: { mode: string }) => void): { remove(): void }
+}
+
+export type ModeReply = { readonly kind: 'mode'; readonly mode: NativeMode } | { readonly kind: 'no_view' } | { readonly kind: 'failed' }
+
 export const NATIVE_ERROR_CODES = ['invalid_call', 'no_running_task', 'busy', 'no_view'] as const
 export type NativeErrorCode = (typeof NATIVE_ERROR_CODES)[number]
 export type AgentBrowserErrorCode = NativeErrorCode | 'invalid_request' | 'invalid_reply' | 'native_unresponsive'
@@ -102,6 +111,19 @@ function withBackstop<T>(reply: Promise<T>, backstopMs: number): Promise<T> {
       },
     )
   })
+}
+
+export function readModeReply(text: string): ModeReply {
+  try {
+    return { kind: 'mode', mode: unwrap('NativeMode', text) }
+  } catch (error: unknown) {
+    if (error instanceof AgentBrowserError && error.code === 'no_view') return { kind: 'no_view' }
+    return { kind: 'failed' }
+  }
+}
+
+export function modeReplyOf(reply: Promise<string>, backstopMs: number = QUICK_CALL_BACKSTOP_MS): Promise<ModeReply> {
+  return withBackstop(reply, backstopMs).then(readModeReply, (): ModeReply => ({ kind: 'failed' }))
 }
 
 export function unwrap<R extends SchemaName>(schema: R, text: string): ContractType<R> {

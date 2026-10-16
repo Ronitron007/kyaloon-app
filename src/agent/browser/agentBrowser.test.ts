@@ -1,10 +1,15 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import type { AgentBrowserNativeModule } from '../../../modules/agent-browser'
 import type { StepRequest } from '../agent-contracts'
 import {
   BACKSTOP_EXTRA_MS,
   QUICK_CALL_BACKSTOP_MS,
   createAgentBrowser,
+  modeReplyOf,
+  readModeReply,
+  type AgentBrowserModeNative,
   type AgentBrowserNative,
+  type ModeReply,
 } from './agentBrowser'
 import { codeOf, goldenText } from './testSupport'
 
@@ -193,5 +198,63 @@ describe('agent browser client backstop (owner decision, 2026-10-05)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('the native mode reply (N22-D7, N22-D31)', () => {
+  it('readModeReply reads an ok envelope as the mode', () => {
+    expect(readModeReply('{"ok":true,"value":"user"}')).toEqual({ kind: 'mode', mode: 'user' })
+    expect(readModeReply('{"ok":true,"value":"agent"}')).toEqual({ kind: 'mode', mode: 'agent' })
+  })
+
+  it('readModeReply reads a no_view envelope as no_view', () => {
+    expect(readModeReply('{"ok":false,"error":"no_view"}')).toEqual({ kind: 'no_view' })
+  })
+
+  it('readModeReply reads every other error, a bad value and bad JSON as failed', () => {
+    const failed: ModeReply = { kind: 'failed' }
+    expect(readModeReply('{"ok":false,"error":"busy"}')).toEqual(failed)
+    expect(readModeReply('{"ok":false,"error":"invalid_call"}')).toEqual(failed)
+    expect(readModeReply('{"ok":false,"error":"weird"}')).toEqual(failed)
+    expect(readModeReply('{"ok":true,"value":"paused"}')).toEqual(failed)
+    expect(readModeReply('{"ok":true}')).toEqual(failed)
+    expect(readModeReply('not json')).toEqual(failed)
+  })
+
+  it('modeReplyOf gives failed after QUICK_CALL_BACKSTOP_MS when the native call never returns', async () => {
+    vi.useFakeTimers()
+    try {
+      let settled: ModeReply | null = null
+      const pending = modeReplyOf(new Promise<string>(() => {})).then((reply) => {
+        settled = reply
+        return reply
+      })
+      await vi.advanceTimersByTimeAsync(QUICK_CALL_BACKSTOP_MS - 1)
+      expect(settled).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await pending).toEqual({ kind: 'failed' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('modeReplyOf reads the reply and clears its timer', async () => {
+    vi.useFakeTimers()
+    try {
+      expect(await modeReplyOf(Promise.resolve('{"ok":true,"value":"agent"}'))).toEqual({ kind: 'mode', mode: 'agent' })
+      expect(await modeReplyOf(Promise.resolve('{"ok":false,"error":"no_view"}'))).toEqual({ kind: 'no_view' })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('modeReplyOf gives failed for a rejected call and never rejects', async () => {
+    await expect(modeReplyOf(Promise.reject(new Error('bridge gone')))).resolves.toEqual({ kind: 'failed' })
+  })
+
+  it('the native module type is an AgentBrowserModeNative', () => {
+    expectTypeOf<AgentBrowserNativeModule>().toExtend<AgentBrowserModeNative>()
+    expectTypeOf<AgentBrowserNativeModule>().toExtend<AgentBrowserNative>()
   })
 })
