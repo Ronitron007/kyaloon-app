@@ -656,4 +656,18 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     const state = store.getState()
     expect([resumes, state.mode, state.modeCall, rig.native.mode(process.id)]).toEqual([1, 'unknown', null, 'user'])
   })
+
+  it('Start after a failed hand-back in mode unknown: the resume ends before task_start and loadUrl, and the started page is not withheld', async () => {
+    const rig = track(createRig())
+    const { store, process, start } = await created(rig)
+    rig.native.failModeNext('no_view')
+    rig.native.touchPage(process.id)
+    await rig.heal()
+    const failed = [store.getState().mode, rig.native.mode(process.id), modeOps(rig, process.id)]
+    store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
+    await rig.heal()
+    expect(failed).toEqual(['unknown', 'user', ['resume']])
+    expect([payloads(rig, start, 'status'), pages(rig, start)]).toEqual([['started'], [[PAGE_URL, undefined]]])
+    expect(nativeOps(rig, process.id)).toEqual(['resume', 'resume', 'configureTask', 'loadUrl'])
+  })
 })

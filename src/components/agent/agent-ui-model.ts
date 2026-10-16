@@ -596,7 +596,7 @@ function chatOfStart(state: AgentUiState, key: StartKey): string | null {
 
 function startEffects(state: AgentUiState, key: StartKey, request: StartRequest): Reduced {
   const start: AgentUiEffect = { type: 'start', key, request }
-  if (state.mode !== 'user' || state.modeCall !== null) return { state, effects: [start] }
+  if (state.mode === 'agent' || state.modeCall !== null) return { state, effects: [start] }
   const resume = openMode(state, 'resume', { kind: 'start' })
   return { state: resume.state, effects: [...resume.effects, start] }
 }

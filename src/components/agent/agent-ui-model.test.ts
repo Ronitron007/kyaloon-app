@@ -753,12 +753,30 @@ describe('M3: the Start and consent transitions', () => {
     expect(d.state.starts.get(START_KEY)).toBeUndefined()
   })
 
-  it('consent_agreed emits save_consent, then start', () => {
+  it('consent_agreed in agent mode emits save_consent, then start', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
-    expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
-    expect(d.state.consent).toEqual({ grant: 'granted', openFor: null, noticeReady: true })
-    expect(d.state.starts.get(START_KEY)).toEqual({ kind: 'starting' })
+    const agent = driver({ ...d.state, mode: 'agent' })
+    expect(agent.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(agent.state.consent).toEqual({ grant: 'granted', openFor: null, noticeReady: true })
+    expect(agent.state.starts.get(START_KEY)).toEqual({ kind: 'starting' })
+  })
+
+  it('consent_agreed in mode unknown emits save_consent, resume, start, and opens a resume for start', () => {
+    const d = startDriver(false)
+    d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    expect(d.state.mode).toBe('unknown')
+    expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
+  })
+
+  it('after a hand-back that leaves mode unknown, start_tapped resumes before start', () => {
+    const d = startDriver(true)
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })
+    expect(d.state.mode).toBe('unknown')
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 2 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.state.modeCall).toEqual({ seq: 2, call: 'resume', owner: { kind: 'start' } })
   })
 
   it('consent_agreed in user mode emits save_consent, resume, start, and opens a resume for start', () => {
@@ -848,7 +866,7 @@ describe('M3: the Start and consent transitions', () => {
   })
 
   it('a started outcome emits open_run, and the cancel rows give the spec phases', () => {
-    const started = startDriver(true)
+    const started = driver({ ...startDriver(true).state, mode: 'agent' })
     expect(started.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(started.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })).toEqual([{ type: 'open_run', chatId: CHAT }])
     expect(started.state.starts.get(START_KEY)).toEqual({ kind: 'done', outcome: 'started' })
