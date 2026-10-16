@@ -17,7 +17,7 @@ on:
 env:
     # The selected immutable release. Change it only in a deliberate mirror-update PR,
     # together with the mirror files.
-    AGENT_CONTRACTS_RELEASE: e13c35cf6182bc46c942d107e4f34236b0241405
+    AGENT_CONTRACTS_RELEASE: e6c41426d503fcc1b60dc15c77f144930221735b
 
 jobs:
     contracts:
