@@ -781,3 +781,5 @@ export function startRequestOf(chatId: string, task: TaskState | null): StartReq
     settings: { ...DEFAULT_TASK_SETTINGS, max_total_inr: lowerInr(DEFAULT_TASK_SETTINGS.max_total_inr, task.spec.caps.max_total_inr) },
   }
 }
+
+export type PaymentFlag = 'total_over_limit' | 'unit_over_cap' | 'quantity_differs' | 'total_differs_from_lines'
