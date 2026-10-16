@@ -3,7 +3,6 @@ export {
   startKey,
   ANSWER_TABLE,
   askOrAnswerOf,
-  askOrAnswerOf as openAskOf,
   MAX_USER_MS,
   FEED_LIMIT,
   initialState,

@@ -4,7 +4,7 @@ import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
-import { askKey, bannerOf, choicesOf, initialState, openAskOf, presentationOf, reduceAgentUi, startKey, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
+import { askKey, bannerOf, choicesOf, initialState, askOrAnswerOf, presentationOf, reduceAgentUi, startKey, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
 import {
   CLOSED_SHEET,
   askCopyOf,
@@ -84,7 +84,7 @@ type Seeded = DistributiveOmit<ControlRequest, 'chatId' | 'toolUseId' | 'recover
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 
 function askOf(seeded: Seeded, recovered = false): OpenAsk {
-  const ask = openAskOf({ ...seeded, chatId: CHAT, toolUseId: 'toolu_ask', recovered }, 0)
+  const ask = askOrAnswerOf({ ...seeded, chatId: CHAT, toolUseId: 'toolu_ask', recovered }, 0)
   if ('tool' in ask) throw new Error('the seed opened no ask')
   return ask
 }
