@@ -571,8 +571,26 @@ describe('M2: the ask and mode transitions', () => {
     expect({ pay: { effects: paid, ...viewOf(pay) }, free: { effects: freed, ...viewOf(free) } }).toEqual({ pay: { effects: [], ...stopped }, free: { effects: [], ...stopped } })
   })
 
-  it('an abort removes the ask, and a later reply for its mode call sends no answer and only hands back', () => {
-    const d = driver()
+  it('a user reply for an aborted I will pay keeps the page with Close when the task ended while the agent runs, in each order of the reply and the abort (A3-1)', () => {
+    const late = watching()
+    late.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    late.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    late.send({ type: 'ask_aborted', key: PAYMENT_KEY })
+    late.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const lateEffects = late.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const early = watching()
+    early.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    early.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    early.send({ type: 'mode_replied', seq: 1, reply: USER })
+    early.send({ type: 'ask_aborted', key: PAYMENT_KEY })
+    const earlyEffects = early.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const viewOf = (d: Driver, effects: readonly AgentUiEffect[]) => ({ effects, control: d.state.control, presentation: presentationOf(d.state), banner: bannerOf(d.state) })
+    const stopped = { effects: [], control: { mode: 'user', hold: { kind: 'stopped', chatId: CHAT } }, presentation: { kind: 'take_over', chatId: CHAT, ask: null }, banner: STOPPED_BANNER }
+    expect({ late: viewOf(late, lateEffects), early: viewOf(early, earlyEffects) }).toEqual({ late: stopped, early: stopped })
+  })
+
+  it('an abort removes the ask, and a later reply for its mode call sends no answer and only hands back while the chat is watched', () => {
+    const d = watching('needs_user')
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
     expect(d.send({ type: 'ask_aborted', key: HANDOFF_KEY })).toEqual([])

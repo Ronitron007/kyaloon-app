@@ -146,7 +146,7 @@ function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly ki
   const ask = state.asks.find((candidate) => candidate.key === owner.key)
   const rule = ask === undefined ? null : ruleOf(ask.family, owner.choice)
   if (ask === undefined || rule === null) {
-    const late = state.agent !== 'running' && modeIs(reply, 'user') && !holdsUser(state)
+    const late = !(state.agent === 'running' && watchedStatus(state, owner.chatId)) && modeIs(reply, 'user') && !holdsUser(state)
     return unchanged(late ? withHold(state, { kind: 'stopped', chatId: owner.chatId }) : state)
   }
   if (rule.kind === 'answer') {
