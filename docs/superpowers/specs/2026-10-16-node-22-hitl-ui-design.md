@@ -1729,4 +1729,19 @@ The parent runs these on the simulator with the lab (plan task P2). Each item en
 
 ## Implementation reconciliation
 
-Empty until implementation starts.
+Each row is a deviation that an owner made and the parent accepted after a check of the code and the gates. The shared contract of this document still holds, except where a row says it changes.
+
+| ID | Owner | Change | Why the design still holds | Acceptance |
+|---|---|---|---|---|
+| N22-R1 | K | `failModeNext` in the fake native applies to `modeFor(p).getMode()` too. `forProcess(p).getMode()` keeps the old `failNext` rule. | Node 21 tests keep their fake. The node 22 store reads the mode through `modeFor`. | Parent, K merge `b47aa66` |
+| N22-R2 | K | A `takeOver` or `resume` call logs its op even when it gets `no_view` or never settles. | The call reached native code. The log shows what the store asked, not what changed. | Parent, `b47aa66` |
+| N22-R3 | K | `consentStoreOf().load` does not catch a SecureStore error. | Owner S decides how a load error maps to `ConsentGrant` (absent, not granted). | Parent, handed to S |
+| N22-R4 | M | `OpenAsk` is a mapped type over `AskOf<F>`, and `answerOf` is generic over the family. | The same five members and the same caller arguments. The form removes a cast. | Parent, M merge `84d5781` |
+| N22-R5 | M | New exports: `AskOf`, `openAskOf`, `REVIEW_COPY`, `ReviewKey`, `RESUME_AGENT`. `CONSENT_COPY` has no `marker` key. | The spec named these strings without a table key. `noticeBlocks` already inserts the owner marker. | Parent, `84d5781` |
+| N22-R6 | M | `askKey` and `startKey` encode the chat ID with `encodeURIComponent`. | A tool use ID can hold a colon. A UUID chat ID gives the same text as before. | Parent, `84d5781` |
+| N22-R7 | M | A `start_tapped` for a card that is not the open Start of its chat changes nothing. Row S7 finds the request by a scan for the Start key. | The model never parses a key. | Parent, `84d5781` |
+| N22-R8 | M | `presentationOf` and `layerOf` drop the user frame when any resume starts, not only a resume that the ask or the free take-over owns. | The frame property found a hand-back resume during a free take-over that kept the full-screen frame until the reply. This changes N22-D29 and the frame rows: every resume ends the user frame at once. | Parent, `84d5781`, M5 property |
+| N22-R9 | M | A `mode_replied` with mode `agent` sends every `taken_over` or `paying` ask back to `asking` and sets `freeTakeOver` to false, as row E6 does for an event. | The frame property found a hand-back reply that left `freeTakeOver` true, so Take over stayed off. This adds the rule to the `mode_replied` rows. | Parent, `84d5781`, M5 property |
+| N22-R10 | M | The mode-call property allows a mode effect in the same event as the reply that ends the previous call. | A `mode_replied` can start a hand-back resume. The two native calls never overlap. N22-D28 holds. | Parent, `84d5781` |
+| N22-R11 | M | `initialState` sets `agent: 'running'`. | The store reads a snapshot when it starts. | Parent, `84d5781` |
+| N22-R12 | M, note for V | Row M12 sets `freeNotice` after a failed free take-over, but `bannerOf` shows a notice only inside a free take-over frame. | Owner V shows the notice on the run screen. | Parent, handed to V |
