@@ -3,6 +3,7 @@ import { router } from 'expo-router'
 import * as SecureStore from 'expo-secure-store'
 import { AgentBrowserModule } from '../../../modules/agent-browser'
 import { useChatContext } from '../chat/ChatProvider'
+import { AgentAskSurface } from './AgentAskSurface'
 import type { AgentUiState, UiAction } from './agent-ui-model'
 import { agentUiFor, type AgentUiStore } from './agent-ui-store'
 import { consentStoreOf } from './consent-notice'
@@ -10,7 +11,18 @@ import { consentStoreOf } from './consent-notice'
 const AgentUiContext = createContext<AgentUiStore | null>(null)
 
 export function AgentUiProvider({ store, children }: { readonly store: AgentUiStore | null; readonly children: ReactNode }): ReactElement {
-  return <AgentUiContext.Provider value={store}>{children}</AgentUiContext.Provider>
+  return (
+    <AgentUiContext.Provider value={store}>
+      {children}
+      <AskSurfaceHost />
+    </AgentUiContext.Provider>
+  )
+}
+
+function AskSurfaceHost(): ReactElement | null {
+  const state = useAgentUiState()
+  const dispatch = useAgentUiDispatch()
+  return state === null ? null : <AgentAskSurface state={state} dispatch={dispatch} />
 }
 
 function openRun(chatId: string): void {
