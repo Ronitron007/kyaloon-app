@@ -1,0 +1,35 @@
+name: app-tests
+
+# The whole app suite. The agent-contracts job runs only src/agent, so the node 22
+# UI model, the chat decoders, the UI guard and the comment linters need this job.
+
+on:
+    pull_request:
+        branches: [main]
+    push:
+        branches: [main]
+
+jobs:
+    tests:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+
+            - name: Install the app
+              run: npm ci
+
+            - name: Typecheck
+              run: npm run typecheck
+
+            - name: Every test file
+              run: npm test
+
+            - name: No comment in a TypeScript file
+              run: npm run lint:comments:ts -- --all
+
+            - name: No comment in a Swift file
+              run: npm run lint:comments:swift -- --all
