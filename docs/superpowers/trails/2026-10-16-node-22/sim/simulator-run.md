@@ -37,6 +37,17 @@ Three Worker runs: `worker-run1.log` (steps 4 to 13), `worker-run2.log` (steps 6
 | 14 | "I paid" on the recovered card answers `user_says_ordered`, accepted | VERIFIED, on the second tap | `worker-run2.log` |
 | 15 | `handoff login` while the page is hidden shows the sheet. "End task" answers `cancelled`, accepted, and the task ends `abandoned` | VERIFIED | `worker-run2.log` |
 
+## Run 4 and run 5 (after the round-2 fixes, build at `f0aaf15`)
+
+| Check | Result | Evidence |
+|---|---|---|
+| A tap in the Watch area reaches the new lab target (the layer has no pad) and starts a free take-over with "You are in control. The agent waits." | VERIFIED | `worker-run4.log`, this session |
+| "Resume agent" returns the page, and the next step is `ok` | VERIFIED | `worker-run4.log` |
+| The Debug trace logs the sheet animation, the press and the store choice | VERIFIED | `first-tap-trace.txt` |
+| A recovered payment card after a kill: one tap on "I paid" 10 s after the sheet settles answers `user_says_ordered`, accepted | VERIFIED | `first-tap-trace.txt`, `worker-run4.log` |
+| The same, with one tap 550 ms after the sheet starts to open (before it settles) | VERIFIED | `first-tap-trace.txt`, `worker-run5.log` |
+| The back swipe on the run route on iOS 26 and later | INCONCLUSIVE | It needs the signed-in path. The lab has no back stack. |
+
 ## Not run
 
 - The signed-in app path: the chat screen with the Start card, `ChatBrowserLayer` at the root, `app/task/[id]`, the step feed and the composer lock. The dev build uses the proxy transport (`EXPO_PUBLIC_CHAT_API_URL` is empty), where the agent is always null. A run needs a sign-in by the owner on the direct transport and a Worker with the app's contract hash. INCONCLUSIVE.
@@ -44,7 +55,7 @@ Three Worker runs: `worker-run1.log` (steps 4 to 13), `worker-run2.log` (steps 6
 
 ## Defect found
 
-The first tap on a freshly shown ask sheet sometimes does nothing. It happened on the recovered payment card right after the relaunch: the Worker got the result only after a second tap. No wrong answer went out. In run 3, 16 first taps on fresh sheets all answered. The lab log has no line for the mode calls or the choices, so the cause is not traced. It is open as a follow-up.
+The first tap on a freshly shown ask sheet sometimes does nothing. It happened on the recovered payment card right after the relaunch: the Worker got the result only after a second tap. No wrong answer went out. In run 3, 16 first taps on fresh sheets all answered. After the round-2 fixes, a Debug trace logs each press and each choice. With the trace, two relaunch attempts (one tap after the sheet settled, one tap during its open animation) both answered on the first tap. The defect does not reproduce on the current build. It stays open with the trace in place, so the next sighting shows which step drops the tap.
 
 ## Not covered
 
