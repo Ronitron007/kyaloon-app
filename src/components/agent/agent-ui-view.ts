@@ -363,3 +363,38 @@ export function sheetLive(sheet: SheetState, now: number): boolean {
 export function sheetWakeIn(sheet: SheetState, now: number): number | null {
   return sheet.open ? wakeIn(sheet.settleAt, now) : null
 }
+
+export type BannerKey = AskKey | 'free'
+
+export interface BannerSwap {
+  readonly key: BannerKey | null
+  readonly settleAt: number | null
+}
+
+export const NO_BANNER: BannerSwap = { key: null, settleAt: null }
+
+function bannerKeyOf(banner: Banner | null): BannerKey | null {
+  if (banner === null) return null
+  return banner.kind === 'free' ? 'free' : banner.ask.key
+}
+
+export function bannerSwapOf(swap: BannerSwap, banner: Banner | null, now: number): BannerSwap {
+  const key = bannerKeyOf(banner)
+  if (key === swap.key) return swap
+  return { key, settleAt: key === null ? null : settleAfterSwap(swap.key, swap.settleAt, key, now) }
+}
+
+export function bannerWakeIn(swap: BannerSwap, now: number): number | null {
+  return wakeIn(swap.settleAt, now)
+}
+
+export type BannerView =
+  | { readonly kind: 'free'; readonly text: BannerText; readonly label: string; readonly disabled: boolean }
+  | { readonly kind: 'ask'; readonly text: BannerText; readonly key: AskKey; readonly buttons: readonly ChoiceButton[] }
+
+export function bannerViewOf(banner: Banner, task: TaskState | null, swap: BannerSwap, now: number): BannerView {
+  const live = liveAt(swap.settleAt, now)
+  const text = bannerTextOf(banner, task)
+  if (banner.kind === 'free') return { kind: 'free', text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
+  return { kind: 'ask', text, key: banner.ask.key, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
+}

@@ -11,7 +11,7 @@ import { useChatContext } from '../chat/ChatProvider'
 import { bannerSlotStyle, layerProps } from './agent-ui-layer'
 import { bannerOf, frameOf, presentationOf, type Banner, type Presentation, type UiAction } from './agent-ui-model'
 import { pressHandlers } from './agent-ui-trace'
-import { bannerTextOf, choiceButtonsOf, freeActionOf } from './agent-ui-view'
+import { NO_BANNER, bannerSwapOf, bannerViewOf, bannerWakeIn, type BannerSwap } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
 const HIDDEN: Presentation = { kind: 'hidden' }
@@ -47,7 +47,19 @@ interface TakeoverBannerProps {
 }
 
 function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProps): ReactElement {
-  const text = bannerTextOf(banner, task)
+  const [kept, setKept] = useState<BannerSwap>(NO_BANNER)
+  const [, setTick] = useState(0)
+  const now = Date.now()
+  const swap = bannerSwapOf(kept, banner, now)
+  if (swap !== kept) setKept(swap)
+  const wake = bannerWakeIn(swap, now)
+  useEffect(() => {
+    if (wake === null) return
+    const timer = setTimeout(() => setTick((tick) => tick + 1), wake)
+    return () => clearTimeout(timer)
+  }, [wake])
+  const view = bannerViewOf(banner, task, swap, now)
+  const { text } = view
   return (
     <Surface className="gap-2 rounded-none border-b border-separator px-4 py-3" onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
       {text.title === null ? null : <Text className="text-base font-semibold text-foreground">{text.title}</Text>}
@@ -58,13 +70,13 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
       ))}
       {text.notice === null ? null : <Text className="text-sm text-danger">{text.notice}</Text>}
       <View className="flex-row flex-wrap gap-2 pt-1">
-        {banner.kind === 'free' ? (
-          <Button size="sm" isDisabled={!banner.canResume} onPress={() => dispatch({ type: 'free_resume' })}>
-            <Button.Label>{freeActionOf(banner)}</Button.Label>
+        {view.kind === 'free' ? (
+          <Button size="sm" isDisabled={view.disabled} onPress={() => dispatch({ type: 'free_resume' })}>
+            <Button.Label>{view.label}</Button.Label>
           </Button>
         ) : (
-          choiceButtonsOf(banner.choices, banner.enabled, true).map((button) => (
-            <Button key={button.choice} size="sm" variant={button.tone} isDisabled={button.disabled} {...pressHandlers('banner', banner.ask.key, button.choice, () => dispatch({ type: 'choose', key: banner.ask.key, choice: button.choice }))}>
+          view.buttons.map((button) => (
+            <Button key={button.choice} size="sm" variant={button.tone} isDisabled={button.disabled} {...pressHandlers('banner', view.key, button.choice, () => dispatch({ type: 'choose', key: view.key, choice: button.choice }))}>
               <Button.Label>{button.label}</Button.Label>
             </Button>
           ))
