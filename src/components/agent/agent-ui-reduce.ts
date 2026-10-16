@@ -5,6 +5,7 @@ import {
   EMPTY_SLICE,
   FEED_LIMIT,
   TAKES_USER_HOLD,
+  anotherHeld,
   answerOf,
   askKey,
   holdsUser,
@@ -94,7 +95,7 @@ function holdAsk(state: AgentUiState, ask: OpenAsk): AgentUiState {
 function answered(state: AgentUiState, ask: OpenAsk, outcome: FamilyOutcomes[AskFamily], at: number): Reduced {
   const rest: AgentUiState = { ...state, asks: state.asks.filter((candidate) => candidate.key !== ask.key) }
   return {
-    state: rest.control.mode === 'user' ? withHold(rest, null) : rest,
+    state: userHold(rest)?.kind === 'free' ? withHold(rest, null) : rest,
     effects: [{ type: 'answer', key: ask.key, answer: answerOf(ask, outcome, at) }],
   }
 }
@@ -122,7 +123,7 @@ function askOpened(state: AgentUiState, request: ControlRequest, at: number): Re
   const ask = openAskOf(request, at)
   if ('tool' in ask) return { state, effects: [{ type: 'answer', key, answer: ask }] }
   const appended: AgentUiState = { ...state, asks: [...state.asks, ask] }
-  if (userHold(state) !== null && takesUserHold(ask)) return unchanged(holdAsk(appended, ask))
+  if (userHold(state) !== null && state.modeCall === null && takesUserHold(ask)) return unchanged(holdAsk(appended, ask))
   return unchanged(appended)
 }
 
@@ -153,8 +154,8 @@ function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly ki
     return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
   }
   if (rule.call === 'take_over') {
-    if (modeIs(reply, 'user')) return unchanged(holdAsk(state, ask))
-    return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
+    if (!modeIs(reply, 'user')) return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
+    return unchanged(anotherHeld(state, ask.key) ? replaceAsk(state, { ...released(ask), notice: null }) : holdAsk(state, ask))
   }
   if (modeIs(reply, 'agent')) return unchanged(replaceAsk(state, { ...released(ask), notice: null }))
   return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))

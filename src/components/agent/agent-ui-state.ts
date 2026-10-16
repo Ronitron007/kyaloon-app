@@ -405,6 +405,10 @@ export function holdsUser(state: AgentUiState): boolean {
   return state.asks.some(isHeld) || userHold(state) !== null
 }
 
+export function anotherHeld(state: AgentUiState, key: AskKey): boolean {
+  return state.asks.some((ask) => ask.key !== key && isHeld(ask))
+}
+
 export type ComposerLock = 'start_open' | 'shopping'
 
 export const STATUS_RULES = {

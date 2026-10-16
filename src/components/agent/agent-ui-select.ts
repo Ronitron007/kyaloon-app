@@ -8,6 +8,7 @@ import { RUN_COPY } from './agent-ui-copy'
 import {
   EMPTY_SLICE,
   STATUS_RULES,
+  anotherHeld,
   choicesOf,
   isHeld,
   isIdle,
@@ -37,7 +38,7 @@ function needsModeCall(ask: OpenAsk, choice: Choice): boolean {
 }
 
 export function canChoose(state: AgentUiState, ask: OpenAsk, choice: Choice): boolean {
-  return choicesOf(ask).includes(choice) && (state.modeCall === null || !needsModeCall(ask, choice))
+  return choicesOf(ask).includes(choice) && (!needsModeCall(ask, choice) || (state.modeCall === null && !anotherHeld(state, ask.key)))
 }
 
 function enabledOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
