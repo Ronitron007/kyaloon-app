@@ -1,5 +1,4 @@
 import { toPaise, type ConfirmListingInput, type Identity, type RequestHandoffInput, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
-import type { StartRequest } from '../../agent/client'
 import {
   APPROVAL_COPY,
   BANNER_COPY,
@@ -17,7 +16,7 @@ import {
   fill,
   type CardCopy,
 } from './agent-ui-copy'
-import { paymentFlagsOf, type AskFamily, type Banner, type Choice, type OpenAsk } from './agent-ui-model'
+import { agentTargetOf, paymentFlagsOf, totalLimitOf, type AskFamily, type AskOf, type Banner, type Choice, type OpenAsk } from './agent-ui-model'
 
 export interface FactRow {
   readonly label: string
@@ -83,8 +82,14 @@ function row(label: string, value: string, strong = false): FactRow {
   return { label, value, strong }
 }
 
+function startsWithBrand(identity: Identity): boolean {
+  const head = identity.name.slice(0, identity.brand.length)
+  const next = identity.name.charAt(identity.brand.length)
+  return head.toLowerCase() === identity.brand.toLowerCase() && (next === '' || /\s/.test(next))
+}
+
 function productLine(identity: Identity): string {
-  return `${identity.brand} ${identity.name}`
+  return startsWithBrand(identity) ? identity.name : `${identity.brand} ${identity.name}`
 }
 
 function packLine(identity: Identity): string {
@@ -92,19 +97,17 @@ function packLine(identity: Identity): string {
   return [...pack, `${identity.strengthPerServing} ${identity.strengthUnit} ${identity.form}`].join(' · ')
 }
 
-export function startFactsOf(task: TaskState, request: StartRequest | null): readonly FactRow[] {
-  const targetId = request?.targetId ?? task.start_grant?.target_id
-  const target = task.spec.targets.find((candidate) => candidate.targetId === targetId) ?? task.spec.targets[0]
-  const totalLimit = request?.settings.max_total_inr ?? task.settings?.max_total_inr ?? task.spec.caps.max_total_inr
-  const price = target === undefined ? [] : [row(START_CARD_COPY.price, target.priceSource === 'seed' ? `${rupees(target.expectedPriceInr)} ${START_CARD_COPY.estimate}` : rupees(target.expectedPriceInr))]
+export function startFactsOf(task: TaskState): readonly FactRow[] {
+  const target = agentTargetOf(task)
+  const price = target === null ? [] : [row(START_CARD_COPY.price, target.priceSource === 'seed' ? `${rupees(target.expectedPriceInr)} ${START_CARD_COPY.estimate}` : rupees(target.expectedPriceInr))]
   return [
     row(START_CARD_COPY.product, productLine(task.spec.identity)),
     row(START_CARD_COPY.pack, packLine(task.spec.identity)),
-    ...(target === undefined ? [] : [row(START_CARD_COPY.store, target.merchantName ?? target.domain)]),
+    ...(target === null ? [] : [row(START_CARD_COPY.store, target.merchantName ?? target.domain)]),
     ...price,
     row(START_CARD_COPY.quantity, String(task.spec.caps.quantity)),
     row(START_CARD_COPY.unitLimit, rupees(task.spec.caps.max_unit_price_inr)),
-    row(START_CARD_COPY.totalLimit, rupees(totalLimit), true),
+    row(START_CARD_COPY.totalLimit, rupees(totalLimitOf(task)), true),
   ]
 }
 
@@ -116,7 +119,7 @@ function limitValues(task: TaskState | null): Readonly<Record<string, string>> {
   if (task === null) return {}
   return {
     max_unit_price_inr: inrDigits(task.spec.caps.max_unit_price_inr),
-    max_total_inr: inrDigits(task.settings?.max_total_inr ?? task.spec.caps.max_total_inr),
+    max_total_inr: inrDigits(totalLimitOf(task)),
     quantity: String(task.spec.caps.quantity),
   }
 }
@@ -130,10 +133,17 @@ function handoffCopy(input: RequestHandoffInput): CardCopy {
   return input.kind === 'approval' && input.approval !== undefined ? APPROVAL_COPY[input.approval] : HANDOFF_COPY[input.kind]
 }
 
-function handoffFacts(input: RequestHandoffInput): readonly string[] {
-  if (input.kind === 'outside_host') return [SHEET_COPY.website]
-  if (input.kind !== 'approval' || input.approval === 'commit_method_selected') return []
-  return [SHEET_COPY.unitLimit, SHEET_COPY.totalLimit]
+const LIMIT_FACTS = [SHEET_COPY.unitLimit, SHEET_COPY.totalLimit]
+
+function handoffFacts(ask: AskOf<'resolve'> | AskOf<'commit'> | AskOf<'approve'>): readonly string[] {
+  switch (ask.family) {
+    case 'resolve':
+    case 'commit':
+      return []
+    case 'approve':
+      if (ask.input.kind === 'outside_host') return [SHEET_COPY.website]
+      return ask.input.kind === 'approval' ? LIMIT_FACTS : []
+  }
 }
 
 function notesOf(ask: OpenAsk): readonly string[] {
@@ -154,7 +164,7 @@ export function askCopyOf(ask: OpenAsk, task: TaskState | null): AskCopy {
     case 'approve': {
       const copy = handoffCopy(ask.input)
       const values = ask.input.host === undefined ? limitValues(task) : { ...limitValues(task), host: ask.input.host }
-      const facts = handoffFacts(ask.input).flatMap((line) => complete(line, values) ?? [])
+      const facts = handoffFacts(ask).flatMap((line) => complete(line, values) ?? [])
       return { title: copy.title, body: complete(copy.body, values), facts, agentSays: ask.input.reason, notes }
     }
   }

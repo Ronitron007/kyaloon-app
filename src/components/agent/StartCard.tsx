@@ -77,7 +77,7 @@ export function StartCard({ chatId, toolUseId, decoded }: StartCardProps): React
         <Card.Title>{START_CARD_COPY.title}</Card.Title>
       </Card.Header>
       <Card.Body className="gap-3">
-        <FactRows rows={startFactsOf(card.task, card.request)} />
+        <FactRows rows={startFactsOf(card.task)} />
         <Separator />
         {deadline === null ? null : <Text className="text-sm text-muted">{deadline}</Text>}
         {card.busy === null ? null : (
