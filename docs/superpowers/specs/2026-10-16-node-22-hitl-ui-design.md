@@ -1788,3 +1788,25 @@ Each row is a deviation that an owner made and the parent accepted after a check
 | N22-R51 | parent | Open defect: the first tap on a freshly shown ask sheet sometimes does nothing. Seen once on the recovered payment card after a relaunch. No wrong answer goes out. | Not traced. A follow-up investigates it on the device. | `sim/simulator-run.md`, `sim/worker-run2.log` |
 
 Open after this round: a failed hand-back still leaves the mode `unknown` while the native view can stay in user mode, and nothing retries the hand-back until a user action, a mode event or a view mount (N22-R15). Row M8 still shows "browser not ready" when the user's own touch beat a resume. The model trusts the atomic Swift reply (owner F1). With the old Swift module, a touch during a Take over call that replies `agent` would read as the echo.
+
+### Commit messages that do not match their diffs
+
+The branch keeps its history, so these corrections stand here. Reviewer C (round 1) and the trail review found them.
+
+| Commit | The message says | The diff does |
+|---|---|---|
+| `7c94443` | A Start resumes before `start()` when the mode is unknown. | Only when no mode call is in flight. |
+| `2f93b94` | The model never parses a key. | `chatOfStart` matched the key by its prefix until `72adcfa` removed it. |
+| `de4cc0c` | Every view reads one pure selector. | The views read raw state in some places (F3 open items below). |
+| `7a8bbfb` | The fake checks the mode per action. | The fake checks the mode once per step. |
+| `8d0e606` | A new flag fails the build. | `PAYMENT_FLAGS` was a hand list until `ff44b68`. |
+| `7fbf8ee` | Nothing else rejects. | True, but one path never settled until `65c7d45`. |
+| `85efa09` | `test(...)` title. | It also fixes a model fault: a waiting Start sent `start()` after its task went away. |
+| `2c67fe5` | 21 verdict items. | F2 owned 19 act-on items. 21 is its commit count. |
+
+### Open items after the F3 round
+
+- No view reads `pending`. `enabled` carries the tap rule.
+- Parts of review items C13 and C23 stay: `RunScreen` reads `freeNotice` from state, the banner reads its task from state, and `StepFeed` calls `runViewOf` again.
+- The ui-guard style count (review B10) does not count style objects that a view passes by name.
+- Some green gates ran with `vitest --maxWorkers=4`, because the comment-lint CLI tests time out at 5 s under machine load. Those tests pass when they run alone.
