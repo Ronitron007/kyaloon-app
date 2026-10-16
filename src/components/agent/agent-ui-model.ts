@@ -1,17 +1,19 @@
-import type {
-  ActionStatus,
-  ApprovalKind,
-  ConfirmListingInput,
-  ConfirmListingResult,
-  HandoffKind,
-  NativeMode,
-  RequestHandoffInput,
-  RequestHandoffResult,
-  StartPurchaseTaskResult,
-  StopAtPaymentInput,
-  StopAtPaymentResult,
-  TaskState,
-  TaskStatus,
+import {
+  DEFAULT_TASK_SETTINGS,
+  toPaise,
+  type ActionStatus,
+  type ApprovalKind,
+  type ConfirmListingInput,
+  type ConfirmListingResult,
+  type HandoffKind,
+  type NativeMode,
+  type RequestHandoffInput,
+  type RequestHandoffResult,
+  type StartPurchaseTaskResult,
+  type StopAtPaymentInput,
+  type StopAtPaymentResult,
+  type TaskState,
+  type TaskStatus,
 } from '../../agent/agent-contracts'
 import type { ModeReply } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlAnswer, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
@@ -525,14 +527,113 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
     case 'route_blurred':
       return state.route === event.chatId ? unchanged({ ...state, route: null }) : unchanged(state)
     case 'start_tapped':
+      return startTapped(state, event.chatId, event.toolUseId)
     case 'cancel_tapped':
+      return cancelTapped(state, event.chatId, event.toolUseId)
     case 'consent_agreed':
+      return consentAgreed(state)
     case 'consent_declined':
+      return state.consent.openFor === null ? unchanged(state) : unchanged({ ...state, consent: { ...state.consent, openFor: null } })
     case 'consent_loaded':
+      return state.consent.grant === 'loading' ? unchanged({ ...state, consent: { ...state.consent, grant: event.granted ? 'granted' : 'absent' } }) : unchanged(state)
     case 'start_settled':
+      return startSettled(state, event.key, event.outcome)
     case 'cancel_settled':
-      return unchanged(state)
+      return cancelSettled(state, event.key, event.outcome)
   }
+}
+
+function isIdle(phase: StartPhase | undefined): boolean {
+  return phase === undefined || phase.kind === 'idle'
+}
+
+function withStart(state: AgentUiState, key: StartKey, phase: StartPhase): AgentUiState {
+  const starts = new Map(state.starts)
+  starts.set(key, phase)
+  return { ...state, starts }
+}
+
+function openStartRequest(state: AgentUiState, chatId: string, toolUseId: string): StartRequest | null {
+  const request = startRequestOf(chatId, state.chats.get(chatId)?.task ?? null)
+  return request !== null && request.toolUseId === toolUseId ? request : null
+}
+
+function requestFor(state: AgentUiState, key: StartKey): StartRequest | null {
+  for (const [chatId, slice] of state.chats) {
+    const request = startRequestOf(chatId, slice.task)
+    if (request !== null && startKey(chatId, request.toolUseId) === key) return request
+  }
+  return null
+}
+
+function chatOfStart(state: AgentUiState, key: StartKey): string | null {
+  for (const chatId of state.chats.keys()) {
+    if (key.startsWith(`start:${encodeURIComponent(chatId)}:`)) return chatId
+  }
+  return null
+}
+
+function startEffects(state: AgentUiState, key: StartKey, request: StartRequest): Reduced {
+  const start: AgentUiEffect = { type: 'start', key, request }
+  if (state.mode !== 'user' || state.modeCall !== null) return { state, effects: [start] }
+  const resume = openMode(state, 'resume', { kind: 'start' })
+  return { state: resume.state, effects: [...resume.effects, start] }
+}
+
+function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
+  const key = startKey(chatId, toolUseId)
+  const request = openStartRequest(state, chatId, toolUseId)
+  if (state.agent !== 'running' || request === null) return unchanged(state)
+  if (state.consent.grant === 'loading' || !isIdle(state.starts.get(key))) return unchanged(state)
+  if (!state.consent.noticeReady) return unchanged(withStart(state, key, { kind: 'idle', failure: { kind: 'consent_unavailable' } }))
+  if (state.consent.grant === 'absent') return unchanged({ ...state, consent: { ...state.consent, openFor: key } })
+  return startEffects(withStart(state, key, { kind: 'starting' }), key, request)
+}
+
+function consentAgreed(state: AgentUiState): Reduced {
+  const key = state.consent.openFor
+  if (key === null) return unchanged(state)
+  const granted: AgentUiState = { ...state, consent: { ...state.consent, grant: 'granted', openFor: null } }
+  const request = requestFor(state, key)
+  if (request === null || !isIdle(state.starts.get(key))) return { state: granted, effects: [{ type: 'save_consent' }] }
+  const started = startEffects(withStart(granted, key, { kind: 'starting' }), key, request)
+  return { state: started.state, effects: [{ type: 'save_consent' }, ...started.effects] }
+}
+
+function startSettled(state: AgentUiState, key: StartKey, outcome: StartOutcome): Reduced {
+  const phase = state.starts.get(key)
+  switch (outcome.kind) {
+    case 'started': {
+      if (phase?.kind !== 'starting') return unchanged(state)
+      const chatId = chatOfStart(state, key)
+      const next = withStart(state, key, { kind: 'done', outcome: 'started' })
+      return { state: next, effects: chatId === null ? [] : [{ type: 'open_run', chatId }] }
+    }
+    case 'cancelled':
+      return phase?.kind === 'starting' || phase?.kind === 'cancelling' ? unchanged(withStart(state, key, { kind: 'done', outcome: 'cancelled' })) : unchanged(state)
+    case 'refused':
+    case 'unavailable':
+      return phase?.kind === 'starting' ? unchanged(withStart(state, key, { kind: 'idle', failure: outcome })) : unchanged(state)
+  }
+}
+
+function cancelTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {
+  const key = startKey(chatId, toolUseId)
+  const phase = state.starts.get(key)
+  if (state.agent !== 'running' || !(isIdle(phase) || phase?.kind === 'starting')) return unchanged(state)
+  const cancelling = withStart(state, key, { kind: 'cancelling' })
+  const next = state.consent.openFor === key ? { ...cancelling, consent: { ...cancelling.consent, openFor: null } } : cancelling
+  return { state: next, effects: [{ type: 'cancel_start', key, chatId, toolUseId }] }
+}
+
+const CANCEL_PHASE = {
+  cancelled: { kind: 'done', outcome: 'cancelled' },
+  already_answered: { kind: 'idle', failure: null },
+  unavailable: { kind: 'idle', failure: { kind: 'cancel_failed' } },
+} as const satisfies { readonly [O in CancelStartOutcome]: StartPhase }
+
+function cancelSettled(state: AgentUiState, key: StartKey, outcome: CancelStartOutcome): Reduced {
+  return state.starts.get(key)?.kind === 'cancelling' ? unchanged(withStart(state, key, CANCEL_PHASE[outcome])) : unchanged(state)
 }
 
 function watchedStatus(state: AgentUiState, chatId: string): boolean {
@@ -612,5 +713,71 @@ export function surfaceOf(state: AgentUiState): Surface {
     task: state.chats.get(ask.chatId)?.task ?? null,
     choices: choicesOf(state, ask),
     elsewhere: ask.chatId !== (state.route ?? state.activeChat),
+  }
+}
+
+export type StartCardView =
+  | { readonly kind: 'unavailable'; readonly reason: 'no_agent' | 'halted' }
+  | { readonly kind: 'waiting' }
+  | {
+      readonly kind: 'open'
+      readonly task: TaskState
+      readonly request: StartRequest | null
+      readonly busy: 'starting' | 'cancelling' | 'consent' | null
+      readonly failure: StartFailure | null
+      readonly canStart: boolean
+      readonly canCancel: boolean
+    }
+  | { readonly kind: 'closed'; readonly outcome: 'started' | 'cancelled' | 'gone'; readonly canWatch: boolean }
+
+export const UNAVAILABLE_CARD: StartCardView = { kind: 'unavailable', reason: 'no_agent' }
+
+function holdsOpenStart(task: TaskState | null, toolUseId: string): task is TaskState {
+  return task !== null && task.status === 'created' && task.pending?.phase === 'start' && task.pending.tool_use_id === toolUseId
+}
+
+function busyOf(state: AgentUiState, key: StartKey, phase: StartPhase | undefined, task: TaskState): 'starting' | 'cancelling' | 'consent' | null {
+  if (phase?.kind === 'cancelling') return 'cancelling'
+  if (phase?.kind === 'starting' || task.start_grant !== undefined) return 'starting'
+  return state.consent.openFor === key ? 'consent' : null
+}
+
+export function startCardOf(state: AgentUiState, chatId: string, toolUseId: string, decoded: DecodedStart | null): StartCardView {
+  if (state.agent !== 'running') return { kind: 'unavailable', reason: 'halted' }
+  const key = startKey(chatId, toolUseId)
+  const phase = state.starts.get(key)
+  const task = state.chats.get(chatId)?.task ?? null
+  const canWatch = task !== null && STATUS_RULES[task.status].watch
+  if (phase?.kind === 'done') return { kind: 'closed', outcome: phase.outcome, canWatch }
+  if (holdsOpenStart(task, toolUseId)) {
+    const request = startRequestOf(chatId, task)
+    return {
+      kind: 'open',
+      task,
+      request,
+      busy: busyOf(state, key, phase, task),
+      failure: phase?.kind === 'idle' ? phase.failure : null,
+      canStart: state.consent.grant !== 'loading' && request !== null && isIdle(phase),
+      canCancel: isIdle(phase) || phase?.kind === 'starting',
+    }
+  }
+  if (decoded !== null) return { kind: 'closed', outcome: decoded === 'contract_mismatch' ? 'gone' : decoded, canWatch }
+  if (task === null) return { kind: 'waiting' }
+  return { kind: 'closed', outcome: 'gone', canWatch }
+}
+
+function lowerInr(a: number, b: number): number {
+  return toPaise(a) <= toPaise(b) ? a : b
+}
+
+export function startRequestOf(chatId: string, task: TaskState | null): StartRequest | null {
+  if (task === null || task.status !== 'created' || task.pending?.phase !== 'start' || task.start_grant !== undefined) return null
+  const target = task.spec.targets.find((candidate) => candidate.policyMode === 'agent')
+  if (target === undefined) return null
+  return {
+    chatId,
+    toolUseId: task.pending.tool_use_id,
+    targetId: target.targetId,
+    settings: { ...DEFAULT_TASK_SETTINGS, max_total_inr: lowerInr(DEFAULT_TASK_SETTINGS.max_total_inr, task.spec.caps.max_total_inr) },
   }
 }

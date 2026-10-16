@@ -1,6 +1,7 @@
 import { fc, test } from '@fast-check/vitest'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
+  parseContract,
   validateControlResult,
   type ConfirmListingInput,
   type JsonValue,
@@ -13,7 +14,7 @@ import {
 import type { ModeReply } from '../../agent/browser/agentBrowser'
 import { goldenText } from '../../agent/browser/testSupport'
 import type { AgentPhase, ControlRequest } from '../../agent/client'
-import { rigTask, rigUuid } from '../../agent/client/testing/client-rig'
+import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import {
   ANSWER_TABLE,
@@ -26,6 +27,10 @@ import {
   initialState,
   openAskOf,
   reduceAgentUi,
+  startCardOf,
+  startKey,
+  startRequestOf,
+  surfaceOf,
   type AgentUiEffect,
   type AgentUiEvent,
   type AgentUiState,
@@ -577,5 +582,171 @@ describe('M2: properties over random event sequences', () => {
       const stranded = after.agent === 'running' && after.mode === 'user' && after.modeCall === null && !holdsUser(after)
       expect(stranded).toBe(false)
     }
+  })
+})
+
+const START = 'toolu_start'
+const START_KEY = startKey(CHAT, START)
+const START_PENDING = { tool_use_id: START, name: 'start_purchase_task', phase: 'start', expires_at: AT + 600_000 } as const
+const DEFAULT_REQUEST = { chatId: CHAT, toolUseId: START, targetId: 't1', settings: { max_total_inr: 5000, auto_pick_address: false, auto_apply_coupon: false } }
+
+function startTask(overrides: Partial<TaskState> = {}): TaskState {
+  return taskOf('created', { settings: null, pending: START_PENDING, ...overrides })
+}
+
+function startDriver(grant: boolean | null, noticeReady = true, task: TaskState = startTask()): Driver {
+  const d = driver(initialState(noticeReady))
+  d.send({ type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT })
+  if (grant !== null) d.send({ type: 'consent_loaded', granted: grant })
+  d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task, step: null }] })
+  return d
+}
+
+function smallProductTask(): TaskState {
+  const spec = rigSpec()
+  const [target] = spec.targets
+  if (target === undefined) throw new Error('the rig spec has no target')
+  const parsed = parseContract('TaskState', {
+    ...startTask(),
+    spec: { ...spec, targets: [{ ...target, expectedPriceInr: 500 }], caps: { ...spec.caps, quantity: 1, max_unit_price_inr: 650, max_total_inr: 1150 } },
+  })
+  if (!parsed.ok) throw new Error(`the 500 INR task fails TaskState: ${JSON.stringify(parsed.errors)}`)
+  return parsed.value
+}
+
+describe('M3: the Start and consent transitions', () => {
+  it('start_tapped with no grant opens the notice and emits no start', () => {
+    const d = startDriver(false)
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
+    expect(d.state.consent.openFor).toBe(START_KEY)
+    expect(surfaceOf(d.state)).toEqual({ kind: 'consent' })
+    expect(d.state.starts.get(START_KEY)).toBeUndefined()
+  })
+
+  it('consent_agreed emits save_consent, then start', () => {
+    const d = startDriver(false)
+    d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.state.consent).toEqual({ grant: 'granted', openFor: null, noticeReady: true })
+    expect(d.state.starts.get(START_KEY)).toEqual({ kind: 'starting' })
+  })
+
+  it('consent_agreed in user mode emits save_consent, resume, start, and opens a resume for start', () => {
+    const d = startDriver(false)
+    d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    const user = driver({ ...d.state, mode: 'user' })
+    expect(user.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(user.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
+  })
+
+  it('consent_declined closes the notice and emits nothing', () => {
+    const d = startDriver(false)
+    d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    expect(d.send({ type: 'consent_declined' })).toEqual([])
+    expect({ consent: d.state.consent, phase: d.state.starts.get(START_KEY), surface: surfaceOf(d.state) }).toEqual({
+      consent: { grant: 'absent', openFor: null, noticeReady: true },
+      phase: undefined,
+      surface: { kind: 'none' },
+    })
+  })
+
+  it('with noticeReady false, start_tapped sets consent_unavailable and emits no start, also with a grant', () => {
+    for (const grant of [false, true]) {
+      const d = startDriver(grant, false)
+      expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
+      expect({ grant, phase: d.state.starts.get(START_KEY), openFor: d.state.consent.openFor }).toEqual({
+        grant,
+        phase: { kind: 'idle', failure: { kind: 'consent_unavailable' } },
+        openFor: null,
+      })
+    }
+  })
+
+  it('start_tapped while the grant loads changes nothing', () => {
+    const d = startDriver(null)
+    const before = d.state
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
+    expect(d.state).toBe(before)
+  })
+
+  it('startRequestOf clamps max_total_inr to 1150 for a 500 INR product at quantity 1, and keeps 5000 for a large cap', () => {
+    expect(startRequestOf(CHAT, smallProductTask())).toEqual({ ...DEFAULT_REQUEST, settings: { ...DEFAULT_REQUEST.settings, max_total_inr: 1150 } })
+    expect(startRequestOf(CHAT, startTask())).toEqual(DEFAULT_REQUEST)
+  })
+
+  it('startRequestOf is null with start_grant, with another pending phase, and with no task', () => {
+    const granted = startTask({ settings: RIG_SETTINGS, start_grant: { request_id: rigUuid(9), target_id: 't1', expires_at: AT + 60_000 } })
+    const device = taskOf('running', { pending: { tool_use_id: 'toolu_step', name: 'browser_step', phase: 'device', expires_at: AT + 60_000 } })
+    expect([startRequestOf(CHAT, granted), startRequestOf(CHAT, device), startRequestOf(CHAT, null)]).toEqual([null, null, null])
+  })
+
+  it('startCardOf gives halted, open, busy, closed by phase, closed by decoded result, waiting and gone', () => {
+    const open = startDriver(true)
+    const halted = driver(open.state)
+    halted.send({ type: 'snapshot', agent: 'halted', chats: [] })
+    expect(startCardOf(halted.state, CHAT, START, null)).toEqual({ kind: 'unavailable', reason: 'halted' })
+    expect(startCardOf(open.state, CHAT, START, null)).toEqual({
+      kind: 'open',
+      task: startTask(),
+      request: DEFAULT_REQUEST,
+      busy: null,
+      failure: null,
+      canStart: true,
+      canCancel: true,
+    })
+    const consent = startDriver(false)
+    consent.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    expect(startCardOf(consent.state, CHAT, START, null)).toMatchObject({ kind: 'open', busy: 'consent' })
+    const starting = startDriver(true)
+    starting.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    expect(startCardOf(starting.state, CHAT, START, null)).toMatchObject({ kind: 'open', busy: 'starting', canStart: false, canCancel: true })
+    const granted = startDriver(true, true, startTask({ settings: RIG_SETTINGS, start_grant: { request_id: rigUuid(9), target_id: 't1', expires_at: AT + 60_000 } }))
+    expect(startCardOf(granted.state, CHAT, START, null)).toMatchObject({ kind: 'open', busy: 'starting', request: null, canStart: false })
+    const cancelling = startDriver(true)
+    cancelling.send({ type: 'cancel_tapped', chatId: CHAT, toolUseId: START })
+    expect(startCardOf(cancelling.state, CHAT, START, null)).toMatchObject({ kind: 'open', busy: 'cancelling', canStart: false, canCancel: false })
+    starting.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })
+    expect(startCardOf(starting.state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'started', canWatch: false })
+    starting.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }] })
+    expect(startCardOf(starting.state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'started', canWatch: true })
+    const reloaded = driver()
+    expect(startCardOf(reloaded.state, CHAT, START, 'cancelled')).toEqual({ kind: 'closed', outcome: 'cancelled', canWatch: false })
+    expect(startCardOf(reloaded.state, CHAT, START, 'started')).toEqual({ kind: 'closed', outcome: 'started', canWatch: false })
+    expect(startCardOf(reloaded.state, CHAT, START, 'contract_mismatch')).toEqual({ kind: 'closed', outcome: 'gone', canWatch: false })
+    expect(startCardOf(reloaded.state, CHAT, START, null)).toEqual({ kind: 'waiting' })
+    expect(startCardOf(watching('ordered').state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'gone', canWatch: false })
+  })
+
+  it('a started outcome emits open_run, and the cancel rows give the spec phases', () => {
+    const started = startDriver(true)
+    expect(started.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(started.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })).toEqual([{ type: 'open_run', chatId: CHAT }])
+    expect(started.state.starts.get(START_KEY)).toEqual({ kind: 'done', outcome: 'started' })
+    expect(started.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })).toEqual([])
+
+    const refused = startDriver(true)
+    refused.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    refused.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'refused', code: 'invalid_frame' } })
+    expect(refused.state.starts.get(START_KEY)).toEqual({ kind: 'idle', failure: { kind: 'refused', code: 'invalid_frame' } })
+
+    const phaseAfter = (...outcomes: readonly ('cancelled' | 'already_answered' | 'unavailable')[]) =>
+      outcomes.map((outcome) => {
+        const d = startDriver(true)
+        expect(d.send({ type: 'cancel_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'cancel_start', key: START_KEY, chatId: CHAT, toolUseId: START }])
+        expect(d.state.starts.get(START_KEY)).toEqual({ kind: 'cancelling' })
+        d.send({ type: 'cancel_settled', key: START_KEY, outcome })
+        return d.state.starts.get(START_KEY)
+      })
+    expect(phaseAfter('cancelled', 'already_answered', 'unavailable')).toEqual([
+      { kind: 'done', outcome: 'cancelled' },
+      { kind: 'idle', failure: null },
+      { kind: 'idle', failure: { kind: 'cancel_failed' } },
+    ])
+
+    const raced = startDriver(true)
+    raced.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    raced.send({ type: 'cancel_tapped', chatId: CHAT, toolUseId: START })
+    raced.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'cancelled' } })
+    expect(raced.state.starts.get(START_KEY)).toEqual({ kind: 'done', outcome: 'cancelled' })
   })
 })
