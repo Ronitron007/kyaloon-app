@@ -256,6 +256,8 @@ export function startFailureCopy(failure: StartFailure): string {
       return 'The cancel did not go through. Try again.'
     case 'consent_unavailable':
       return 'The agent is not ready yet.'
+    case 'consent_save_failed':
+      return 'The app could not save your agreement. Try again.'
   }
 }
 

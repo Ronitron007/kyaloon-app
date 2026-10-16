@@ -80,7 +80,9 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
       await deps.consent.save(deps.agent.userId, deps.now())
     } catch (error) {
       deps.log('agent_ui.consent_save_failed', { error: errorName(error) })
+      return apply({ type: 'consent_saved', ok: false })
     }
+    apply({ type: 'consent_saved', ok: true })
   }
 
   const perform = async (effect: AgentUiEffect): Promise<void> => {

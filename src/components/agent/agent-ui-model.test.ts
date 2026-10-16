@@ -904,20 +904,39 @@ describe('M3: the Start and consent transitions', () => {
     expect(d.state.starts.get(START_KEY)).toBeUndefined()
   })
 
-  it('consent_agreed in agent mode emits save_consent, then start', () => {
+  it('consent_agreed emits only save_consent, and start leaves only after consent_saved ok (A1)', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
     const agent = driver({ ...d.state, control: { mode: 'agent' } })
-    expect(agent.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
-    expect(agent.state.consent).toEqual({ grant: 'granted', openFor: null, noticeReady: true })
-    expect(agent.state.starts.get(START_KEY)).toEqual({ kind: 'starting' })
+    expect(agent.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }])
+    expect({ consent: agent.state.consent, card: startCardOf(agent.state, CHAT, START, null) }).toMatchObject({
+      consent: { grant: 'absent', openFor: null, noticeReady: true },
+      card: { kind: 'open', busy: 'starting', canStart: false, canCancel: true },
+    })
+    expect(agent.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(agent.state.consent.grant).toBe('granted')
   })
 
-  it('consent_agreed in mode unknown emits save_consent, resume, start, and opens a resume for start', () => {
+  it('a failed consent save sends no start, keeps the grant absent, and the card shows consent_save_failed (A1)', () => {
+    const d = startDriver(false)
+    d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    const agent = driver({ ...d.state, control: { mode: 'agent' } })
+    agent.send({ type: 'consent_agreed' })
+    expect(agent.send({ type: 'consent_saved', ok: false })).toEqual([])
+    expect({ grant: agent.state.consent.grant, card: startCardOf(agent.state, CHAT, START, null) }).toMatchObject({
+      grant: 'absent',
+      card: { kind: 'open', busy: null, failure: { kind: 'consent_save_failed' }, canStart: true },
+    })
+    expect(agent.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
+    expect(agent.state.consent.openFor).toBe(START_KEY)
+  })
+
+  it('consent_saved in mode unknown emits resume, start, and opens a resume for start', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
     expect(modeOf(d.state)).toBe('unknown')
-    expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }])
+    expect(d.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(d.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
   })
 
@@ -930,11 +949,12 @@ describe('M3: the Start and consent transitions', () => {
     expect(d.state.modeCall).toEqual({ seq: 2, call: 'resume', owner: { kind: 'start' } })
   })
 
-  it('consent_agreed in user mode emits save_consent, resume, start, and opens a resume for start', () => {
+  it('consent_saved in user mode emits resume, start, and opens a resume for start', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    d.send({ type: 'consent_agreed' })
     const user = driver({ ...d.state, control: { mode: 'user', hold: null } })
-    expect(user.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(user.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(user.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
   })
 

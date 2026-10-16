@@ -150,7 +150,7 @@ export function consentStoreOf(secure: KeyStore): ConsentStore {
     },
     save: async (userId, at) => {
       const key = consentKey(userId)
-      if (key === null) return
+      if (key === null) throw new Error('no consent key for this user ID')
       const { purpose, version, sha256 } = BUYING_AGENT_NOTICE
       await secure.setItemAsync(key, JSON.stringify({ purpose, version, sha256, granted_at: at }))
     },

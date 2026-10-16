@@ -215,10 +215,11 @@ export type StartFailure =
   | Exclude<StartOutcome, { readonly kind: 'started' } | { readonly kind: 'cancelled' }>
   | { readonly kind: 'cancel_failed' }
   | { readonly kind: 'consent_unavailable' }
+  | { readonly kind: 'consent_save_failed' }
 
 export type StartPhase =
   | { readonly kind: 'idle'; readonly failure: StartFailure | null }
-  | { readonly kind: 'starting' }
+  | { readonly kind: 'starting'; readonly request: StartRequest; readonly wait: 'consent' | 'worker' }
   | { readonly kind: 'cancelling' }
   | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' }
 
@@ -267,6 +268,7 @@ export type SystemEvent =
   | { readonly type: 'mode_changed'; readonly mode: NativeMode }
   | { readonly type: 'mode_replied'; readonly seq: number; readonly reply: ModeReply }
   | { readonly type: 'consent_loaded'; readonly granted: boolean }
+  | { readonly type: 'consent_saved'; readonly ok: boolean }
   | { readonly type: 'start_settled'; readonly key: StartKey; readonly outcome: StartOutcome }
   | { readonly type: 'cancel_settled'; readonly key: StartKey; readonly outcome: CancelStartOutcome }
 
@@ -630,6 +632,8 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
       return consentAgreed(state)
     case 'consent_declined':
       return state.consent.openFor === null ? unchanged(state) : unchanged({ ...state, consent: { ...state.consent, openFor: null } })
+    case 'consent_saved':
+      return consentSaved(state, event.ok)
     case 'consent_loaded':
       return state.consent.grant === 'loading' ? unchanged({ ...state, consent: { ...state.consent, grant: event.granted ? 'granted' : 'absent' } }) : unchanged(state)
     case 'start_settled':
@@ -683,17 +687,30 @@ function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Re
   if (state.consent.grant === 'loading' || !isIdle(state.starts.get(key))) return unchanged(state)
   if (!state.consent.noticeReady) return unchanged(withStart(state, key, { kind: 'idle', failure: { kind: 'consent_unavailable' } }))
   if (state.consent.grant === 'absent') return unchanged({ ...state, consent: { ...state.consent, openFor: key } })
-  return startEffects(withStart(state, key, { kind: 'starting' }), key, request)
+  return startEffects(withStart(state, key, { kind: 'starting', request, wait: 'worker' }), key, request)
 }
 
 function consentAgreed(state: AgentUiState): Reduced {
   const key = state.consent.openFor
   if (key === null) return unchanged(state)
-  const granted: AgentUiState = { ...state, consent: { ...state.consent, grant: 'granted', openFor: null } }
+  const closed: AgentUiState = { ...state, consent: { ...state.consent, openFor: null } }
   const request = requestFor(state, key)
-  if (request === null || !isIdle(state.starts.get(key))) return { state: granted, effects: [{ type: 'save_consent' }] }
-  const started = startEffects(withStart(granted, key, { kind: 'starting' }), key, request)
-  return { state: started.state, effects: [{ type: 'save_consent' }, ...started.effects] }
+  const next = request === null || !isIdle(state.starts.get(key)) ? closed : withStart(closed, key, { kind: 'starting', request, wait: 'consent' })
+  return { state: next, effects: [{ type: 'save_consent' }] }
+}
+
+function waitingForConsent(state: AgentUiState): readonly (readonly [StartKey, StartRequest])[] {
+  return [...state.starts].flatMap(([key, phase]) => (phase.kind === 'starting' && phase.wait === 'consent' ? [[key, phase.request] as const] : []))
+}
+
+function consentSaved(state: AgentUiState, ok: boolean): Reduced {
+  const waiting = waitingForConsent(state)
+  if (!ok) return unchanged(waiting.reduce((next, [key]) => withStart(next, key, { kind: 'idle', failure: { kind: 'consent_save_failed' } }), state))
+  const granted: AgentUiState = { ...state, consent: { ...state.consent, grant: 'granted' } }
+  return waiting.reduce<Reduced>((reduced, [key, request]) => {
+    const started = startEffects(withStart(reduced.state, key, { kind: 'starting', request, wait: 'worker' }), key, request)
+    return { state: started.state, effects: [...reduced.effects, ...started.effects] }
+  }, unchanged(granted))
 }
 
 function startSettled(state: AgentUiState, key: StartKey, outcome: StartOutcome): Reduced {

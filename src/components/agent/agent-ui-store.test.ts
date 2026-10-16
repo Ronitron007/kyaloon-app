@@ -585,7 +585,7 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     expect([payloads(rig, start, 'status'), pages(rig, start)]).toEqual([['started'], [[PAGE_URL, undefined]]])
   })
 
-  it('a failed grant write logs agent_ui.consent_save_failed, and the Start still runs', async () => {
+  it('a failed grant write logs agent_ui.consent_save_failed, sends no task_start, keeps the grant absent and shows the failure (A1)', async () => {
     const rig = track(createRig())
     const consent: ConsentStore = {
       load: async () => false,
@@ -597,7 +597,13 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
     store.dispatch({ type: 'consent_agreed' })
     await rig.heal()
-    expect([events, payloads(rig, start, 'status'), store.getState().consent.grant]).toEqual([['agent_ui.consent_save_failed'], ['started'], 'granted'])
+    const card = startCardOf(store.getState(), RIG_CHAT, start, null)
+    expect({
+      events,
+      sends: rig.sends('task_start'),
+      grant: store.getState().consent.grant,
+      card: card.kind === 'open' ? { failure: card.failure, canStart: card.canStart } : card.kind,
+    }).toEqual({ events: ['agent_ui.consent_save_failed'], sends: [], grant: 'absent', card: { failure: { kind: 'consent_save_failed' }, canStart: true } })
   })
 
   it('a recovered payment after a kill shows I paid first, and I paid answers user_says_ordered', async () => {
