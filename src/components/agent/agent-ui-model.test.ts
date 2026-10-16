@@ -1048,28 +1048,45 @@ describe('M3: the Start and consent transitions', () => {
     const cancelling = startDriver(true)
     cancelling.send({ type: 'cancel_tapped', chatId: CHAT, toolUseId: START })
     expect(startCardOf(cancelling.state, CHAT, START, null)).toMatchObject({ kind: 'open', busy: 'cancelling', canStart: false, canCancel: false })
-    starting.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })
-    expect(startCardOf(starting.state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'started', canWatch: false })
+    starting.send({ type: 'start_settled', key: START_KEY, chatId: CHAT, outcome: { kind: 'started' } })
+    expect(startCardOf(starting.state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'started', canWatch: false, cancelLate: false })
     starting.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }] })
-    expect(startCardOf(starting.state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'started', canWatch: true })
+    expect(startCardOf(starting.state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'started', canWatch: true, cancelLate: false })
     const reloaded = driver()
-    expect(startCardOf(reloaded.state, CHAT, START, 'cancelled')).toEqual({ kind: 'closed', outcome: 'cancelled', canWatch: false })
-    expect(startCardOf(reloaded.state, CHAT, START, 'started')).toEqual({ kind: 'closed', outcome: 'started', canWatch: false })
-    expect(startCardOf(reloaded.state, CHAT, START, 'contract_mismatch')).toEqual({ kind: 'closed', outcome: 'gone', canWatch: false })
+    expect(startCardOf(reloaded.state, CHAT, START, 'cancelled')).toEqual({ kind: 'closed', outcome: 'cancelled', canWatch: false, cancelLate: false })
+    expect(startCardOf(reloaded.state, CHAT, START, 'started')).toEqual({ kind: 'closed', outcome: 'started', canWatch: false, cancelLate: false })
+    expect(startCardOf(reloaded.state, CHAT, START, 'contract_mismatch')).toEqual({ kind: 'closed', outcome: 'gone', canWatch: false, cancelLate: false })
     expect(startCardOf(reloaded.state, CHAT, START, null)).toEqual({ kind: 'waiting' })
-    expect(startCardOf(watching('ordered').state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'gone', canWatch: false })
+    expect(startCardOf(watching('ordered').state, CHAT, START, null)).toEqual({ kind: 'closed', outcome: 'gone', canWatch: false, cancelLate: false })
+  })
+
+  it('a Cancel that loses the race to the grant ends in started with open_run, in each settle order, and the card says the cancel came too late (A6)', () => {
+    const seen = (['started_first', 'cancel_first'] as const).map((order) => {
+      const d = driver({ ...startDriver(true).state, control: { mode: 'agent' } })
+      d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+      d.send({ type: 'cancel_tapped', chatId: CHAT, toolUseId: START })
+      const started = (): readonly AgentUiEffect[] => d.send({ type: 'start_settled', key: START_KEY, chatId: CHAT, outcome: { kind: 'started' } })
+      const refused = (): readonly AgentUiEffect[] => d.send({ type: 'cancel_settled', key: START_KEY, outcome: 'already_answered' })
+      const effects = order === 'started_first' ? [...started(), ...refused()] : [...refused(), ...started()]
+      d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }] })
+      return { order, effects, card: startCardOf(d.state, CHAT, START, null) }
+    })
+    expect(seen).toEqual([
+      { order: 'started_first', effects: [{ type: 'open_run', chatId: CHAT }], card: { kind: 'closed', outcome: 'started', canWatch: true, cancelLate: true } },
+      { order: 'cancel_first', effects: [{ type: 'open_run', chatId: CHAT }], card: { kind: 'closed', outcome: 'started', canWatch: true, cancelLate: true } },
+    ])
   })
 
   it('a started outcome emits open_run, and the cancel rows give the spec phases', () => {
     const started = driver({ ...startDriver(true).state, control: { mode: 'agent' } })
     expect(started.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
-    expect(started.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })).toEqual([{ type: 'open_run', chatId: CHAT }])
+    expect(started.send({ type: 'start_settled', key: START_KEY, chatId: CHAT, outcome: { kind: 'started' } })).toEqual([{ type: 'open_run', chatId: CHAT }])
     expect(started.state.starts.get(START_KEY)).toEqual({ kind: 'done', outcome: 'started' })
-    expect(started.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })).toEqual([])
+    expect(started.send({ type: 'start_settled', key: START_KEY, chatId: CHAT, outcome: { kind: 'started' } })).toEqual([])
 
     const refused = startDriver(true)
     refused.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
-    refused.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'refused', code: 'invalid_frame' } })
+    refused.send({ type: 'start_settled', key: START_KEY, chatId: CHAT, outcome: { kind: 'refused', code: 'invalid_frame' } })
     expect(refused.state.starts.get(START_KEY)).toEqual({ kind: 'idle', failure: { kind: 'refused', code: 'invalid_frame' } })
 
     const phaseAfter = (...outcomes: readonly ('cancelled' | 'already_answered' | 'unavailable')[]) =>
@@ -1089,7 +1106,7 @@ describe('M3: the Start and consent transitions', () => {
     const raced = startDriver(true)
     raced.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
     raced.send({ type: 'cancel_tapped', chatId: CHAT, toolUseId: START })
-    raced.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'cancelled' } })
+    raced.send({ type: 'start_settled', key: START_KEY, chatId: CHAT, outcome: { kind: 'cancelled' } })
     expect(raced.state.starts.get(START_KEY)).toEqual({ kind: 'done', outcome: 'cancelled' })
   })
 })

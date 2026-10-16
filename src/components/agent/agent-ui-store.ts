@@ -96,7 +96,7 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
       case 'read_mode':
         return modeReplied(effect.seq, () => deps.native.getMode())
       case 'start':
-        return apply({ type: 'start_settled', key: effect.key, outcome: await deps.agent.start(effect.request) })
+        return apply({ type: 'start_settled', key: effect.key, chatId: effect.request.chatId, outcome: await deps.agent.start(effect.request) })
       case 'cancel_start':
         return apply({ type: 'cancel_settled', key: effect.key, outcome: await deps.agent.cancelStart(effect.chatId, effect.toolUseId) })
       case 'save_consent':

@@ -221,7 +221,7 @@ export type StartPhase =
   | { readonly kind: 'idle'; readonly failure: StartFailure | null }
   | { readonly kind: 'starting'; readonly request: StartRequest; readonly wait: 'consent' | 'mode' | 'worker' }
   | { readonly kind: 'cancelling' }
-  | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' }
+  | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' | 'cancel_late' }
 
 export type UserHold = { readonly kind: 'free' } | { readonly kind: 'stopped'; readonly chatId: string }
 
@@ -269,7 +269,7 @@ export type SystemEvent =
   | { readonly type: 'mode_replied'; readonly seq: number; readonly reply: ModeReply }
   | { readonly type: 'consent_loaded'; readonly granted: boolean }
   | { readonly type: 'consent_saved'; readonly ok: boolean }
-  | { readonly type: 'start_settled'; readonly key: StartKey; readonly outcome: StartOutcome }
+  | { readonly type: 'start_settled'; readonly key: StartKey; readonly chatId: string; readonly outcome: StartOutcome }
   | { readonly type: 'cancel_settled'; readonly key: StartKey; readonly outcome: CancelStartOutcome }
 
 export type AgentUiEvent = (UiAction | SystemEvent) & { readonly at: number }
@@ -637,7 +637,7 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
     case 'consent_loaded':
       return state.consent.grant === 'loading' ? unchanged({ ...state, consent: { ...state.consent, grant: event.granted ? 'granted' : 'absent' } }) : unchanged(state)
     case 'start_settled':
-      return startSettled(state, event.key, event.outcome)
+      return startSettled(state, event.key, event.chatId, event.outcome)
     case 'cancel_settled':
       return cancelSettled(state, event.key, event.outcome)
   }
@@ -662,13 +662,6 @@ function requestFor(state: AgentUiState, key: StartKey): StartRequest | null {
   for (const [chatId, slice] of state.chats) {
     const request = startRequestOf(chatId, slice.task)
     if (request !== null && startKey(chatId, request.toolUseId) === key) return request
-  }
-  return null
-}
-
-function chatOfStart(state: AgentUiState, key: StartKey): string | null {
-  for (const chatId of state.chats.keys()) {
-    if (key.startsWith(`start:${encodeURIComponent(chatId)}:`)) return chatId
   }
   return null
 }
@@ -721,14 +714,13 @@ function consentSaved(state: AgentUiState, ok: boolean): Reduced {
   return unchanged(waiting.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'mode' }), granted))
 }
 
-function startSettled(state: AgentUiState, key: StartKey, outcome: StartOutcome): Reduced {
+function startSettled(state: AgentUiState, key: StartKey, chatId: string, outcome: StartOutcome): Reduced {
   const phase = state.starts.get(key)
   switch (outcome.kind) {
     case 'started': {
-      if (phase?.kind !== 'starting') return unchanged(state)
-      const chatId = chatOfStart(state, key)
-      const next = withStart(state, key, { kind: 'done', outcome: 'started' })
-      return { state: next, effects: chatId === null ? [] : [{ type: 'open_run', chatId }] }
+      if (phase === undefined || phase.kind === 'done') return unchanged(state)
+      const next = withStart(state, key, { kind: 'done', outcome: phase.kind === 'starting' ? 'started' : 'cancel_late' })
+      return { state: next, effects: [{ type: 'open_run', chatId }] }
     }
     case 'cancelled':
       return phase?.kind === 'starting' || phase?.kind === 'cancelling' ? unchanged(withStart(state, key, { kind: 'done', outcome: 'cancelled' })) : unchanged(state)
@@ -893,7 +885,7 @@ export type StartCardView =
       readonly canStart: boolean
       readonly canCancel: boolean
     }
-  | { readonly kind: 'closed'; readonly outcome: 'started' | 'cancelled' | 'gone'; readonly canWatch: boolean }
+  | { readonly kind: 'closed'; readonly outcome: 'started' | 'cancelled' | 'gone'; readonly canWatch: boolean; readonly cancelLate: boolean }
 
 export const UNAVAILABLE_CARD: StartCardView = { kind: 'unavailable', reason: 'no_agent' }
 
@@ -913,7 +905,7 @@ export function startCardOf(state: AgentUiState, chatId: string, toolUseId: stri
   const phase = state.starts.get(key)
   const task = state.chats.get(chatId)?.task ?? null
   const canWatch = task !== null && STATUS_RULES[task.status].watch
-  if (phase?.kind === 'done') return { kind: 'closed', outcome: phase.outcome, canWatch }
+  if (phase?.kind === 'done') return { kind: 'closed', outcome: phase.outcome === 'cancel_late' ? 'started' : phase.outcome, canWatch, cancelLate: phase.outcome === 'cancel_late' }
   if (holdsOpenStart(task, toolUseId)) {
     const request = startRequestOf(chatId, task)
     return {
@@ -926,9 +918,9 @@ export function startCardOf(state: AgentUiState, chatId: string, toolUseId: stri
       canCancel: isIdle(phase) || phase?.kind === 'starting',
     }
   }
-  if (decoded !== null) return { kind: 'closed', outcome: decoded === 'contract_mismatch' ? 'gone' : decoded, canWatch }
+  if (decoded !== null) return { kind: 'closed', outcome: decoded === 'contract_mismatch' ? 'gone' : decoded, canWatch, cancelLate: false }
   if (task === null) return { kind: 'waiting' }
-  return { kind: 'closed', outcome: 'gone', canWatch }
+  return { kind: 'closed', outcome: 'gone', canWatch, cancelLate: false }
 }
 
 function lowerInr(a: number, b: number): number {
