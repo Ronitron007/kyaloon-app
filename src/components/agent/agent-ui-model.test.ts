@@ -406,6 +406,89 @@ describe('M2: the ask and mode transitions', () => {
     expect({ mode: d.state.mode, asks: d.state.asks, owner: d.state.modeCall?.owner }).toEqual({ mode: 'user', asks: [], owner: { kind: 'handback' } })
   })
 
+  it('a touch during the mount read: the user event beats the stale agent reply, and the touch becomes a free take-over', () => {
+    const d = watching()
+    expect(d.send({ type: 'view_mounted' })).toEqual([{ type: 'read_mode', seq: 1 }])
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
+    expect({ mode: d.state.mode, free: d.state.freeTakeOver, call: d.state.modeCall, presentation: presentationOf(d.state) }).toEqual({
+      mode: 'user',
+      free: true,
+      call: null,
+      presentation: { kind: 'take_over', chatId: CHAT, ask: null },
+    })
+  })
+
+  it('a touch during the mount read with an open login ask takes the ask over, as E3 does', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'view_mounted' })
+    d.send({ type: 'mode_changed', mode: 'user' })
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
+    expect({ mode: d.state.mode, phase: onlyAsk(d).phase, free: d.state.freeTakeOver }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
+  })
+
+  it('a touch after the resume of a login ask keeps the ask taken over and sends no resolved answer', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 2 }])
+    expect(d.send({ type: 'mode_changed', mode: 'agent' })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([])
+    expect({ mode: d.state.mode, call: d.state.modeCall, ask: onlyAsk(d) }).toMatchObject({ mode: 'user', call: null, ask: { phase: 'taken_over', notice: 'browser_not_ready' } })
+  })
+
+  it('an agent event during the resume of a login ask answers resolved, also when the reply fails', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    d.send({ type: 'mode_changed', mode: 'agent' })
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: { kind: 'failed' } }, AT + 3000)).toEqual([
+      { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'resolved', user_ms: 3000 } },
+    ])
+    expect({ mode: d.state.mode, asks: d.state.asks }).toEqual({ mode: 'agent', asks: [] })
+  })
+
+  it('an agent event during a hand-back whose reply fails ends in mode agent, as E6 does', () => {
+    const d = driver()
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_changed', mode: 'agent' })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'failed' } })).toEqual([])
+    expect({ mode: d.state.mode, call: d.state.modeCall, free: d.state.freeTakeOver }).toEqual({ mode: 'agent', call: null, free: false })
+  })
+
+  it('a touch after a hand-back resume decides the mode: the stale agent reply loses, and the touch becomes a free take-over', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'mode_changed', mode: 'user' })
+    expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'cannot' }, AT + 500)).toEqual([
+      { type: 'resume', seq: 1 },
+      { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'declined', user_ms: 500 } },
+    ])
+    d.send({ type: 'mode_changed', mode: 'agent' })
+    d.send({ type: 'mode_changed', mode: 'user' })
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
+    expect({ mode: d.state.mode, free: d.state.freeTakeOver, call: d.state.modeCall, presentation: presentationOf(d.state) }).toEqual({
+      mode: 'user',
+      free: true,
+      call: null,
+      presentation: { kind: 'take_over', chatId: CHAT, ask: null },
+    })
+  })
+
+  it('a hand-back resume that replies user sets mode unknown and opens no second hand-back until a new mode event', () => {
+    const d = driver()
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([])
+    expect({ mode: d.state.mode, call: d.state.modeCall }).toEqual({ mode: 'unknown', call: null })
+    expect(d.send({ type: 'route_focused', chatId: CHAT })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 2 }])
+  })
+
   it('an ask that arrives during a free take-over opens taken_over or paying', () => {
     const login = watching()
     login.send({ type: 'mode_changed', mode: 'user' })
@@ -512,6 +595,21 @@ function traceOf(commands: readonly { readonly command: Command; readonly at: nu
 }
 
 const MODE_EFFECTS: ReadonlySet<AgentUiEffect['type']> = new Set(['take_over', 'resume', 'read_mode'])
+const USER_ACTIONS: { readonly [T in UiAction['type']]: true } = {
+  choose: true,
+  free_take_over: true,
+  free_resume: true,
+  start_tapped: true,
+  cancel_tapped: true,
+  consent_agreed: true,
+  consent_declined: true,
+  route_focused: true,
+  route_blurred: true,
+}
+
+function isUserAction(type: AgentUiEvent['type']): boolean {
+  return Object.hasOwn(USER_ACTIONS, type)
+}
 
 function holdsUser(state: AgentUiState): boolean {
   if (state.asks.some((ask) => ask.phase === 'taken_over' || ask.phase === 'paying')) return true
@@ -554,15 +652,34 @@ describe('M2: properties over random event sequences', () => {
     }
   })
 
-  test.prop([arbScript], params(300))('every resolved answer follows a mode_replied with mode agent and the seq of a resume owned by that ask', (commands) => {
+  test.prop([arbScript], params(300))('every resolved answer ends a resume owned by that ask, and the newest mode of that call is agent: the event during the call, else the reply', (commands) => {
     for (const { event, before, effects } of traceOf(commands)) {
       for (const effect of effects) {
         if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff' || effect.answer.outcome !== 'resolved') continue
         expect(event.type).toBe('mode_replied')
         if (event.type !== 'mode_replied') continue
-        expect(event.reply).toEqual(AGENT)
-        expect(before.modeCall).toEqual({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
+        expect(before.modeCall).toMatchObject({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
+        const replied = event.reply.kind === 'mode' ? event.reply.mode : null
+        expect(before.modeCall?.event ?? replied).toBe('agent')
       }
+    }
+  })
+
+  test.prop([arbScript], params(300))('after a hand-back ends with no event and no agent reply, no hand-back opens until a mode_changed event, a user action or a view mount', (commands) => {
+    let blocked = false
+    for (const { event, before, after } of traceOf(commands)) {
+      if (event.type === 'mode_changed' || event.type === 'view_mounted' || isUserAction(event.type)) blocked = false
+      const opened = after.modeCall?.owner.kind === 'handback' && after.modeCall.seq !== before.modeCall?.seq
+      if (opened) expect({ blocked, event: event.type }).toMatchObject({ blocked: false })
+      const call = before.modeCall
+      const failed =
+        event.type === 'mode_replied' &&
+        call !== null &&
+        call.seq === event.seq &&
+        call.owner.kind === 'handback' &&
+        call.event === undefined &&
+        !(event.reply.kind === 'mode' && event.reply.mode === 'agent')
+      if (failed) blocked = true
     }
   })
 
@@ -636,12 +753,30 @@ describe('M3: the Start and consent transitions', () => {
     expect(d.state.starts.get(START_KEY)).toBeUndefined()
   })
 
-  it('consent_agreed emits save_consent, then start', () => {
+  it('consent_agreed in agent mode emits save_consent, then start', () => {
     const d = startDriver(false)
     d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
-    expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
-    expect(d.state.consent).toEqual({ grant: 'granted', openFor: null, noticeReady: true })
-    expect(d.state.starts.get(START_KEY)).toEqual({ kind: 'starting' })
+    const agent = driver({ ...d.state, mode: 'agent' })
+    expect(agent.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(agent.state.consent).toEqual({ grant: 'granted', openFor: null, noticeReady: true })
+    expect(agent.state.starts.get(START_KEY)).toEqual({ kind: 'starting' })
+  })
+
+  it('consent_agreed in mode unknown emits save_consent, resume, start, and opens a resume for start', () => {
+    const d = startDriver(false)
+    d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
+    expect(d.state.mode).toBe('unknown')
+    expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }, { type: 'resume', seq: 1 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start' } })
+  })
+
+  it('after a hand-back that leaves mode unknown, start_tapped resumes before start', () => {
+    const d = startDriver(true)
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })
+    expect(d.state.mode).toBe('unknown')
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 2 }, { type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.state.modeCall).toEqual({ seq: 2, call: 'resume', owner: { kind: 'start' } })
   })
 
   it('consent_agreed in user mode emits save_consent, resume, start, and opens a resume for start', () => {
@@ -731,7 +866,7 @@ describe('M3: the Start and consent transitions', () => {
   })
 
   it('a started outcome emits open_run, and the cancel rows give the spec phases', () => {
-    const started = startDriver(true)
+    const started = driver({ ...startDriver(true).state, mode: 'agent' })
     expect(started.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
     expect(started.send({ type: 'start_settled', key: START_KEY, outcome: { kind: 'started' } })).toEqual([{ type: 'open_run', chatId: CHAT }])
     expect(started.state.starts.get(START_KEY)).toEqual({ kind: 'done', outcome: 'started' })
@@ -780,18 +915,24 @@ function frame(layer: LayerInput, hidden: HiddenPlacement) {
   return frameOf(layer, SCREEN, INSETS, BANNER, hidden)
 }
 
+type NativeOutcome = 'ok' | 'stuck' | 'no_view' | 'failed'
+
 type NativeCommand =
   | { readonly kind: 'model'; readonly command: Command; readonly at: number }
   | { readonly kind: 'touch' }
-  | { readonly kind: 'settle'; readonly reply: 'ok' | 'no_view' | 'failed'; readonly eventFirst: boolean }
+  | { readonly kind: 'run'; readonly outcome: NativeOutcome }
+  | { readonly kind: 'event' }
+  | { readonly kind: 'reply' }
 
 const arbModelCommand = arbCommand.filter(({ command }) => command.kind !== 'mode_changed' && command.kind !== 'reply')
 
 const arbNativeScript = fc.array(
   fc.oneof(
     { arbitrary: arbModelCommand.map(({ command, at }): NativeCommand => ({ kind: 'model', command, at })), weight: 6 },
-    { arbitrary: fc.constant<NativeCommand>({ kind: 'touch' }), weight: 1 },
-    { arbitrary: fc.record({ kind: fc.constant('settle' as const), reply: fc.constantFrom('ok' as const, 'ok' as const, 'ok' as const, 'no_view' as const, 'failed' as const), eventFirst: fc.boolean() }), weight: 4 },
+    { arbitrary: fc.constant<NativeCommand>({ kind: 'touch' }), weight: 2 },
+    { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'ok', 'ok', 'stuck', 'no_view', 'failed') }), weight: 3 },
+    { arbitrary: fc.constant<NativeCommand>({ kind: 'event' }), weight: 2 },
+    { arbitrary: fc.constant<NativeCommand>({ kind: 'reply' }), weight: 2 },
   ),
   { minLength: 10, maxLength: 120, size: 'max' },
 )
@@ -802,45 +943,87 @@ interface NativeStep {
   readonly native: NativeMode
 }
 
-function nativeTraceOf(commands: readonly NativeCommand[]): readonly NativeStep[] {
+interface NativeRun {
+  readonly steps: readonly NativeStep[]
+  readonly state: AgentUiState
+  readonly native: NativeMode
+  readonly quiet: boolean
+}
+
+const CALL_TARGET = { take_over: 'user', resume: 'agent', read_mode: null } as const satisfies {
+  readonly [C in 'take_over' | 'resume' | 'read_mode']: NativeMode | null
+}
+const DRAIN_ROUNDS = 200
+
+function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
   let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state
   let native: NativeMode = 'agent'
-  const pending: { readonly seq: number; readonly call: 'take_over' | 'resume' | 'read_mode' }[] = []
+  let fired = 0
+  let delivered = 0
+  const issued: { readonly seq: number; readonly call: keyof typeof CALL_TARGET }[] = []
+  const events: NativeMode[] = []
+  const replies: { readonly seq: number; readonly reply: ModeReply; readonly after: number }[] = []
   const steps: NativeStep[] = []
   const apply = (event: UiAction | SystemEvent, at = AT) => {
     const reduced = reduceAgentUi(state, { ...event, at })
     steps.push({ before: state, after: reduced.state, native })
     state = reduced.state
     for (const effect of reduced.effects) {
-      if (effect.type === 'take_over' || effect.type === 'resume' || effect.type === 'read_mode') pending.push({ seq: effect.seq, call: effect.type })
+      if (effect.type === 'take_over' || effect.type === 'resume' || effect.type === 'read_mode') issued.push({ seq: effect.seq, call: effect.type })
     }
   }
+  const fire = (mode: NativeMode) => {
+    native = mode
+    events.push(mode)
+    fired += 1
+  }
+  const run = (outcome: NativeOutcome) => {
+    const call = issued.shift()
+    if (call === undefined) return
+    const after = fired
+    const target = outcome === 'ok' ? CALL_TARGET[call.call] : null
+    if (target !== null && target !== native) fire(target)
+    const reply: ModeReply = outcome === 'no_view' || outcome === 'failed' ? { kind: outcome } : { kind: 'mode', mode: native }
+    replies.push({ seq: call.seq, reply, after })
+  }
+  const deliverEvent = () => {
+    const mode = events.shift()
+    if (mode === undefined) return
+    delivered += 1
+    apply({ type: 'mode_changed', mode })
+  }
+  const deliverReply = () => {
+    const next = replies.shift()
+    if (next === undefined) return
+    while (delivered < next.after) deliverEvent()
+    apply({ type: 'mode_replied', seq: next.seq, reply: next.reply })
+  }
+  const busy = () => issued.length + events.length + replies.length > 0
   for (const command of commands) {
-    if (command.kind === 'model') {
-      apply(eventOf(command.command, state), command.at)
-      continue
+    switch (command.kind) {
+      case 'model':
+        apply(eventOf(command.command, state), command.at)
+        break
+      case 'touch':
+        if (native === 'agent') fire('user')
+        break
+      case 'run':
+        run(command.outcome)
+        break
+      case 'event':
+        deliverEvent()
+        break
+      case 'reply':
+        deliverReply()
+        break
     }
-    if (command.kind === 'touch') {
-      if (native === 'agent') {
-        native = 'user'
-        apply({ type: 'mode_changed', mode: 'user' })
-      }
-      continue
-    }
-    const call = pending.shift()
-    if (call === undefined) continue
-    if (command.reply !== 'ok') {
-      apply({ type: 'mode_replied', seq: call.seq, reply: { kind: command.reply } })
-      continue
-    }
-    const next: NativeMode = call.call === 'take_over' ? 'user' : call.call === 'resume' ? 'agent' : native
-    const changed = next !== native
-    native = next
-    if (changed && command.eventFirst) apply({ type: 'mode_changed', mode: native })
-    apply({ type: 'mode_replied', seq: call.seq, reply: { kind: 'mode', mode: native } })
-    if (changed && !command.eventFirst) apply({ type: 'mode_changed', mode: native })
   }
-  return steps
+  for (let round = 0; round < DRAIN_ROUNDS && busy(); round += 1) {
+    if (issued.length > 0) run('ok')
+    else if (events.length > 0) deliverEvent()
+    else deliverReply()
+  }
+  return { steps, state, native, quiet: !busy() }
 }
 
 function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]): StepView {
@@ -852,8 +1035,27 @@ function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]):
 }
 
 describe('M5: the selectors and the layer frame', () => {
+  test.prop([arbNativeScript], params(300))('when every native call has run and every event and reply has arrived, the model mode is never the opposite of the native mode', (commands) => {
+    const run = nativeRunOf(commands)
+    const mirror = run.state.mode === 'unknown' ? 'unknown' : run.state.mode === run.native ? 'same' : 'opposite'
+    expect({ quiet: run.quiet, mirror }).toMatchObject({ quiet: true, mirror: expect.stringMatching(/^(same|unknown)$/) })
+  })
+
+  it('the simulated native: a touch during the mount read leaves the model in user mode with a free take-over', () => {
+    const script: readonly NativeCommand[] = [
+      { kind: 'model', command: { kind: 'snapshot', status: STATUSES.indexOf('running'), agent: PHASES.indexOf('running'), gone: false }, at: AT },
+      { kind: 'model', command: { kind: 'view_mounted' }, at: AT },
+      { kind: 'run', outcome: 'ok' },
+      { kind: 'touch' },
+      { kind: 'event' },
+      { kind: 'reply' },
+    ]
+    const run = nativeRunOf(script)
+    expect({ quiet: run.quiet, mode: run.state.mode, free: run.state.freeTakeOver, native: run.native }).toEqual({ quiet: true, mode: 'user', free: true, native: 'user' })
+  })
+
   test.prop([arbNativeScript], params(300))('if the frame view differs before and after an event, the native mode after the event is user and the model mode is not agent', (commands) => {
-    for (const { before, after, native } of nativeTraceOf(commands)) {
+    for (const { before, after, native } of nativeRunOf(commands).steps) {
       for (const hidden of PLACEMENTS) {
         const moved = JSON.stringify(frame(layerOf(before), hidden).view) !== JSON.stringify(frame(layerOf(after), hidden).view)
         if (moved) expect({ native, modelSaysAgent: after.mode === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })

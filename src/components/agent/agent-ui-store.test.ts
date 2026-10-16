@@ -611,3 +611,63 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     ])
   })
 })
+
+const STUCK_LIMIT = 20
+
+describe('the mode mirror when native events and replies race (rows M2, M15, S5 and S7)', () => {
+  it('a touch during the mount read leaves the store in agent while the native is user', async () => {
+    const rig = track(createRig())
+    const process = rig.process({ ui: false })
+    const store = createAgentUiStore({
+      agent: process.client,
+      native: rig.native.modeFor(process.id),
+      consent: { load: async () => true, save: async () => undefined },
+      debug: true,
+      now: rig.now,
+      openRun: () => undefined,
+      log: () => undefined,
+    })
+    const link = await process.connect()
+    if (link === null) throw new Error('no link')
+    await rig.serverStart(process, link)
+    store.setChats([RIG_CHAT], RIG_CHAT)
+    store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
+    store.viewMounted()
+    rig.native.touchPage(process.id)
+    await rig.heal()
+    const s = store.getState()
+    expect([s.mode, s.freeTakeOver, s.modeCall, rig.native.mode(process.id)]).toEqual(['user', true, null, 'user'])
+  })
+
+  it('a hand-back resume that always replies user calls resume once, and the mode becomes unknown', async () => {
+    const rig = track(createRig())
+    let resumes = 0
+    const stuck = (process: RigProcess): Partial<AgentUiDeps> => {
+      const base = rig.native.modeFor(process.id)
+      const resume = (): Promise<string> => {
+        resumes += 1
+        return resumes > STUCK_LIMIT ? base.resume() : base.getMode()
+      }
+      return { native: { ...base, resume } }
+    }
+    const { store, process } = await created(rig, stuck)
+    rig.native.touchPage(process.id)
+    await rig.heal()
+    const state = store.getState()
+    expect([resumes, state.mode, state.modeCall, rig.native.mode(process.id)]).toEqual([1, 'unknown', null, 'user'])
+  })
+
+  it('Start after a failed hand-back in mode unknown: the resume ends before task_start and loadUrl, and the started page is not withheld', async () => {
+    const rig = track(createRig())
+    const { store, process, start } = await created(rig)
+    rig.native.failModeNext('no_view')
+    rig.native.touchPage(process.id)
+    await rig.heal()
+    const failed = [store.getState().mode, rig.native.mode(process.id), modeOps(rig, process.id)]
+    store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
+    await rig.heal()
+    expect(failed).toEqual(['unknown', 'user', ['resume']])
+    expect([payloads(rig, start, 'status'), pages(rig, start)]).toEqual([['started'], [[PAGE_URL, undefined]]])
+    expect(nativeOps(rig, process.id)).toEqual(['resume', 'resume', 'configureTask', 'loadUrl'])
+  })
+})
