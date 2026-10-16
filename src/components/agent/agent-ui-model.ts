@@ -187,6 +187,7 @@ export interface ModeCall {
   readonly seq: number
   readonly call: 'read' | 'take_over' | 'resume'
   readonly owner: ModeOwner
+  readonly event?: NativeMode
 }
 
 export interface FeedLine {
@@ -434,39 +435,52 @@ function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly ki
   return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
 }
 
-function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: number): Reduced {
-  const call = state.modeCall
-  if (call === null || call.seq !== seq) return unchanged(state)
-  const replied: AgentUiState = { ...state, modeCall: null, mode: reply.kind === 'mode' ? reply.mode : state.mode }
-  const next = modeIs(reply, 'agent') ? releasedAll(replied) : replied
+function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, at: number): Reduced {
   const owner = call.owner
   switch (owner.kind) {
     case 'mount':
     case 'handback':
-      return unchanged(reply.kind === 'mode' ? next : { ...next, mode: 'unknown' })
+      return unchanged(judged.kind === 'mode' ? state : { ...state, mode: 'unknown' })
     case 'start':
-      return unchanged(next)
+      return unchanged(state)
     case 'free':
-      if (call.call === 'take_over') return unchanged(modeIs(reply, 'user') ? { ...next, freeTakeOver: true, freeNotice: null } : { ...next, freeNotice: 'browser_not_ready' })
-      if (call.call === 'resume') return unchanged(modeIs(reply, 'agent') ? { ...next, freeTakeOver: false, freeNotice: null } : { ...next, freeNotice: 'browser_not_ready' })
-      return unchanged(next)
+      if (call.call === 'take_over') return unchanged(modeIs(judged, 'user') ? { ...state, freeTakeOver: true, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
+      if (call.call === 'resume') return unchanged(modeIs(judged, 'agent') ? { ...state, freeTakeOver: false, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
+      return unchanged(state)
     case 'ask':
-      return askReplied(next, owner, reply, at)
+      return askReplied(state, owner, judged, at)
   }
+}
+
+function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: number): Reduced {
+  const call = state.modeCall
+  if (call === null || call.seq !== seq) return unchanged(state)
+  const judged: ModeReply = call.event === undefined ? reply : { kind: 'mode', mode: call.event }
+  const replied: AgentUiState = { ...state, modeCall: null, mode: judged.kind === 'mode' ? judged.mode : state.mode }
+  const owned = ownerReplied(modeIs(judged, 'agent') ? releasedAll(replied) : replied, call, judged, at)
+  if (call.event !== 'user' || hasHolder(owned.state)) return owned
+  return { state: takenOver(owned.state), effects: owned.effects }
 }
 
 function releasedAll(state: AgentUiState): AgentUiState {
   return { ...state, asks: state.asks.map(released), freeTakeOver: false }
 }
 
-function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
-  if (mode === state.mode) return unchanged(state)
-  if (state.modeCall !== null) return unchanged({ ...state, mode })
-  if (mode === 'agent') return unchanged(releasedAll({ ...state, mode }))
+function hasHolder(state: AgentUiState): boolean {
+  return state.freeTakeOver || state.asks.some((ask) => ask.phase !== 'asking')
+}
+
+function takenOver(state: AgentUiState): AgentUiState {
   const handoff = state.asks.find((ask) => ask.phase === 'asking' && (ask.family === 'resolve' || ask.family === 'commit'))
   const target = handoff ?? state.asks.find((ask) => ask.phase === 'asking' && ask.family === 'payment')
-  if (target !== undefined) return unchanged(replaceAsk({ ...state, mode }, held(target)))
-  return unchanged({ ...state, mode, freeTakeOver: true })
+  return target === undefined ? { ...state, freeTakeOver: true } : replaceAsk(state, held(target))
+}
+
+function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
+  if (mode === state.mode) return unchanged(state)
+  if (state.modeCall !== null) return unchanged({ ...state, mode, modeCall: { ...state.modeCall, event: mode } })
+  if (mode === 'agent') return unchanged(releasedAll({ ...state, mode }))
+  return unchanged(takenOver({ ...state, mode }))
 }
 
 function freeTakeOver(state: AgentUiState): Reduced {

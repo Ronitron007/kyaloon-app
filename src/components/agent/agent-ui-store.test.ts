@@ -611,3 +611,29 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     ])
   })
 })
+
+describe('the mode mirror when native events and replies race (rows M2, M15, S5 and S7)', () => {
+  it('a touch during the mount read leaves the store in agent while the native is user', async () => {
+    const rig = track(createRig())
+    const process = rig.process({ ui: false })
+    const store = createAgentUiStore({
+      agent: process.client,
+      native: rig.native.modeFor(process.id),
+      consent: { load: async () => true, save: async () => undefined },
+      debug: true,
+      now: rig.now,
+      openRun: () => undefined,
+      log: () => undefined,
+    })
+    const link = await process.connect()
+    if (link === null) throw new Error('no link')
+    await rig.serverStart(process, link)
+    store.setChats([RIG_CHAT], RIG_CHAT)
+    store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
+    store.viewMounted()
+    rig.native.touchPage(process.id)
+    await rig.heal()
+    const s = store.getState()
+    expect([s.mode, s.freeTakeOver, s.modeCall, rig.native.mode(process.id)]).toEqual(['user', true, null, 'user'])
+  })
+})
