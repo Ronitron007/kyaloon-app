@@ -119,7 +119,7 @@ function approveAsk(input: RequestHandoffInput = HANDOFF_SEEDS.address): AskOf<'
 }
 
 function listingAsk(): AskOf<'listing'> {
-  return { ...base('toolu_listing'), family: 'listing', input: LISTING_SEEDS.unsure, phase: 'asking' }
+  return { ...base('toolu_listing'), family: 'listing', input: { ...LISTING_SEEDS.unsure, verdict: 'unsure' }, phase: 'asking' }
 }
 
 function paymentAsk(phase: 'asking' | 'paying', recovered = false): AskOf<'payment'> {

@@ -218,7 +218,7 @@ export function askCopyOf(ask: OpenAsk, task: TaskState | null): AskCopy {
   const notes = notesOf(ask)
   switch (ask.family) {
     case 'listing': {
-      const copy = ask.input.verdict === 'exact' ? VERDICT_COPY.unsure : VERDICT_COPY[ask.input.verdict]
+      const copy = VERDICT_COPY[ask.input.verdict]
       return { title: copy.title, body: copy.body, facts: [], agentSays: ask.input.evidence, notes }
     }
     case 'payment':
