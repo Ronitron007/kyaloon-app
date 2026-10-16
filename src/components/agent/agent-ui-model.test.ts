@@ -1296,6 +1296,32 @@ describe('M5: the selectors and the layer frame', () => {
     expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: false, notice: null })
   })
 
+  it('banner: while the resume of a held ask runs, the banner keeps that ask with its exits on and its own button pending, and an exit still answers (B2)', () => {
+    const login = watching()
+    login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    login.send({ type: 'mode_replied', seq: 1, reply: USER })
+    login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    expect({ presentation: presentationOf(login.state).kind, surface: surfaceOf(login.state).kind, banner: bannerOf(login.state) }).toEqual({
+      presentation: 'watch',
+      surface: 'none',
+      banner: { kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'], pending: true, enabled: ['cannot', 'end'] },
+    })
+    expect(login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'cannot' }, AT + 900)).toEqual([
+      { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'declined', user_ms: 900 } },
+    ])
+    const pay = driver()
+    pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    pay.send({ type: 'mode_replied', seq: 1, reply: USER })
+    pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'give_back' })
+    expect(bannerOf(pay.state)).toEqual({ kind: 'ask', ask: onlyAsk(pay), choices: ['paid', 'not_paid', 'give_back'], pending: true, enabled: ['paid', 'not_paid'] })
+    const handback = watching()
+    handback.send({ type: 'mode_changed', mode: 'user' })
+    handback.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('awaiting_confirmation'), step: null }] })
+    expect({ owner: handback.state.modeCall?.owner, banner: bannerOf(handback.state) }).toEqual({ owner: { kind: 'handback' }, banner: null })
+  })
+
   it('runViewOf: nowLine and canTakeOver, which needs Watch, no modeCall, mode not user and no sheet', () => {
     const d = watching()
     expect(runViewOf(d.state, CHAT)).toEqual({ agent: 'running', task: cachedTask('running'), feed: [], nowLine: 'Working in the store', canTakeOver: true })

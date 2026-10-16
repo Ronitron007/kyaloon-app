@@ -808,12 +808,25 @@ export type Banner =
   | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[]; readonly pending: boolean; readonly enabled: readonly Choice[] }
   | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null }
 
+function askBanner(state: AgentUiState, ask: OpenAsk): Banner {
+  return { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask) }
+}
+
+function resumingAsk(state: AgentUiState): OpenAsk | null {
+  const call = state.modeCall
+  if (call === null || call.call !== 'resume' || call.owner.kind !== 'ask') return null
+  const key = call.owner.key
+  return state.asks.find((ask) => ask.key === key && isHeld(ask)) ?? null
+}
+
 export function bannerOf(state: AgentUiState): Banner | null {
+  const resuming = resumingAsk(state)
+  if (resuming !== null) return askBanner(state, resuming)
   const presentation = presentationOf(state)
   if (presentation.kind === 'hidden' || presentation.kind === 'watch') return null
   if (presentation.ask === null) return { kind: 'free', canResume: state.modeCall === null, notice: state.freeNotice }
   const ask = state.asks.find((candidate) => candidate.key === presentation.ask)
-  return ask === undefined ? null : { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask) }
+  return ask === undefined ? null : askBanner(state, ask)
 }
 
 export type StartCardView =
