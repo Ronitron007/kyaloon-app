@@ -313,7 +313,7 @@ Dominant access patterns:
 1. A request arrives. `askPort` calls `port.answer(request, signal)`. The store adds a waiter and applies `ask_opened`. The model appends one `OpenAsk`. `surfaceOf` returns it. `AgentAskSurface` renders the card. One lookup by key and one append.
 2. The user taps a button. The view sends `choose { key, choice }`. The model reads the rule from `ANSWER_TABLE`, checks the choice against `choicesOf`, and returns an `answer` effect or a mode effect. The store settles the waiters of that key. The client builds the frame.
 3. The client notifies. The store reads `phase()`, `task(chatId)` and `lastStep(chatId)` for each chat in `chatsToRead(state)` and applies `snapshot`. One map write per chat.
-4. A frame. `AgentBrowserLayer` calls `frameOf(layerOf(state), screen, insets, bannerHeight)`. Pure arithmetic.
+4. A frame. `AgentBrowserLayer` calls `frameOf(presentationOf(state), screen, insets, bannerHeight)` (N22-R59). Pure arithmetic.
 
 The ask list is short. The Worker allows one open device call per task (`fake-worker.ts:926` mirrors the rule), and one user has one live task (N22-D46). A linear scan is enough.
 
@@ -1183,7 +1183,7 @@ Shorthand:
 | A4 | no ask with the key | `ask_opened` | otherwise | append the ask in phase `asking`, `askedAt = at`, `recovered` from the request | |
 | A5 | ask with the key | `ask_opened` | | no change | |
 | A6 | ask with the key | `ask_aborted` | | remove the ask. If the ask held user mode, its hold becomes `{ kind: 'stopped', chatId }` (N22-R27) | |
-| A7 | ask `a` | `choose c` | `c` not in `choicesOf(state, a)` | no change | |
+| A7 | ask `a` | `choose c` | `c` not in `choicesOf(a)` | no change | |
 | A8 | ask `a` | `choose c` | rule is mode C | open C for `ask(a.key, c)` | C |
 | A9 | ask `a` | `choose c` | rule is an answer with `before: 'resume_required'` | open `resume` for `ask(a.key, c)` | `resume` |
 | A10 | ask `a` | `choose c` | rule is an answer with `before: 'none'` | answer `rule.outcome` | `answer` |
@@ -1202,7 +1202,7 @@ Shorthand:
 | M8 | owner `ask(k, c)`, rule of `c` is an answer, other reply | phase stays `taken_over`, `notice = 'browser_not_ready'` | |
 | M9 | owner `ask(k, give_back)`, reply mode `agent` | `payment` back to `asking`, `notice = null` | |
 | M10 | owner `ask(k, give_back)`, other reply | phase stays `paying`, `notice = 'browser_not_ready'` | |
-| M11 | owner `free`, call `take_over`, judged mode `user` | control `user` with hold `free`, `freeNotice = null` | |
+| M11 | owner `free`, call `take_over`, judged mode `user` | control `user` with hold `{ kind: 'free', chatId }`, `freeNotice = null`. A login or commit ask in `asking` takes the hold instead (`takenOver`) | changed by N22-R53 and N22-R57 |
 | M12 | owner `free`, call `take_over`, other reply | `freeNotice = 'browser_not_ready'` | |
 | M13 | owner `free`, call `resume`, judged mode `agent` | control `agent` (the hold ends with it), `freeNotice = null` | |
 | M14 | owner `free`, call `resume`, other reply | `freeNotice = 'browser_not_ready'` | |
@@ -1234,7 +1234,7 @@ In F1, mode `unknown` passes the guard (N22-D17).
 | S2 | `start_tapped` | grant `loading`, or phase not idle | no change | |
 | S3 | `start_tapped` | `!noticeReady` | phase `idle` with failure `consent_unavailable` | |
 | S4 | `start_tapped` | grant `absent` | `consent.openFor = key` | |
-| S5 | `start_tapped` | grant `granted` | phase `starting`, wait `mode` | none. The Start pass sends it (N22-R29) |
+| S5 | `start_tapped` | grant `granted` | phase `starting`, wait `mode` | none. The Start pass sends it (N22-R29). The pass waits while `holdsUser` is true, and opens a Start resume only from control `unknown` (changed by N22-R52) |
 | S6 | `consent_agreed` | `openFor === null` | no change | |
 | S7 | `consent_agreed` | request not null, phase idle | `openFor = null`, phase `starting`, wait `consent` | `save_consent` (N22-R32) |
 | S8 | `consent_agreed` | otherwise | `openFor = null` | `save_consent` |
@@ -1263,20 +1263,26 @@ In F1, mode `unknown` passes the guard (N22-D17).
 **Normalization** runs after every row:
 
 ```
-if agent === 'running' and mode === 'user' and modeCall === null and not holdsUser(state):
-  open resume for handback
-  effects = [resume, ...effects]
-holdsUser(state) = some ask in phase taken_over or paying
-                   or (freeTakeOver and liveChat(state) !== null)
+pageKept:   a hold { kind: 'free', chatId } becomes { kind: 'stopped', chatId }
+            when agent !== 'running' or its chat is not watched (N22-R53)
+handedBack: if agent === 'running' and mode === 'user' and modeCall === null and not holdsUser(state):
+              open resume for handback
+              effects = [resume, ...effects]
+startsSent: keeps every waiting Start while holdsUser(state) is true,
+            opens a Start resume only from control unknown, and sends each
+            waiting Start with the request of its current open Start (N22-R52, N22-R63)
+holdsUser(state) = some ask in phase taken_over or paying, or control.hold !== null
 liveChat(state) = the route chat if STATUS_RULES[its status].watch,
                   else the first known chat with STATUS_RULES[status].watch, else null
 ```
+
+The three steps run in this order after every row (`reduceAgentUi`).
 
 This rule returns the view to the agent when the last reason for user mode ends. The reasons end on an answer, an abort, a final task or a stop. Because the rule puts `resume` first, "I paid", "I cannot do this" and "End task" send `[resume, answer]` in that order (N22-D29). A failed hand-back sets `mode = 'unknown'` (M15), so the rule does not loop on a missing view.
 
 ### Selectors
 
-`choicesOf(state, ask)`. A choice marked * needs `modeCall === null` to act. It always keeps its slot. The surface and the banner leave it out of `enabled` and set `pending` while a mode call runs (N22-R26).
+`choicesOf(ask)`. A choice marked * needs `modeCall === null` to act. It always keeps its slot. The surface and the banner leave it out of `enabled` and set `pending` while a mode call runs (N22-R26).
 
 | Family and phase | Choices |
 |---|---|
@@ -1670,7 +1676,7 @@ Each item names the type or the test that enforces it.
 7. A dismissal never answers and never rejects. Enforced by: the sheet has no dismiss path (`isCloseOnPress={false}`, `enablePanDownToClose={false}`, and `onOpenChange` ignores a close). The store rejects only on an abort.
 8. No `start()` before a stored grant of the current notice (08-R3). Enforced by: the Start pass is the only source of `start`, and it sends only Starts in wait `mode`, which only rows S5 (grant `granted`) and S19 (`consent_saved ok`) make (N22-R32). Tests: the start property over random sequences, the A1 model tests and the store test of a failed write.
 9. A Release build with a null owner value never starts (N22-D21). Enforced by: row S3 and `noticeReady`. Test: the store test with `debug: false`.
-10. `max_total_inr` never goes above `spec.caps.max_total_inr` (N22-D10). Enforced by: `startRequestOf` in paise. Test: the model test of the clamp.
+10. `max_total_inr` never goes above `spec.caps.max_total_inr` (N22-D10). Enforced by: `startRequestOf` in paise, and `startsSent` rebuilds each waiting Start from its current open Start at send time (`ae938cb`, N22-R63). Test: the model test of the clamp, the example test of a lowered cap, and the cap property.
 11. No UI code sends page data while the user holds control (D51). Enforced by: the UI never reads a page, `resolved` waits for mode `agent`, and the hand-back puts `resume` first. Test: the store test that the `resolved` page is not withheld.
 12. One native mode call at a time (N22-D28). Enforced by: `modeCall` and `modeSeq`. Test: a property over random event sequences.
 13. The view never unmounts while a user stays signed in, and never moves in the view tree. Enforced by: the layer structure, and `frameOf` changes only styles. Test: the frame property "the view size changes only while the mode is `user`".
@@ -1678,7 +1684,7 @@ Each item names the type or the test that enforces it.
 15. In Watch the page takes no touch and is hidden from accessibility. A take-over starts only from a user action that calls native `takeOver()` (N22-R34). A touch in a user frame still reaches the recognizer, and rows E3 and E5 still mirror it. Enforced by: `frameOf`. Tests: the frame test of touches and accessibility, and the store test with `touchPage`.
 16. `user_ms` stays in 0 to 86,400,000 (N22-D38). Enforced by: the clamp in `answerOf`. Test: a property with a clock that goes back.
 17. `host_approved` shows only for `outside_host` with `approved`, and it equals `input.host`. Enforced by: `answerOf`. Test: the M1 contract loop.
-18. Page touches are off while a resume is in flight (N22-D23). Enforced by: `frameOf` reads `layer.resuming`. Test: the model test of the frame.
+18. Page touches are off while a resume is in flight (N22-D23). Enforced by: `presentationOf` drops the user frame while any resume is in flight (N22-R8, N22-R59). Test: the frame property.
 19. The UI never sends `abort` (context 6, constraint 18). Enforced by: the store has no path to a frame. It calls only `AgentControls` and the port.
 
 ## Tradeoffs accepted
@@ -1797,6 +1803,8 @@ Each row is a deviation that an owner made and the parent accepted after a check
 | N22-R60 | G | `openAskOf` parses the handoff input into `HandoffAskInput`, in which kind `approval` always has `approval`. It returns the ask to open, or the answer to send at once: `auto_accepted` for a listing with verdict `exact` (row A1), and `declined` for a handoff of kind `approval` with no approval. `HANDOFF_COPY` has no `approval` key, and `handoffFamily` and `handoffCopy` have no fallback. This completes N22-R38 and N22-R47. | Round-2 finding B2-6 and the rest of item 23: the client boundary rejects that input, so the fallback family and copy were dead. The model never approves what it cannot name. | Pending review, `9e7311b` |
 | N22-R61 | G | The lab `openLabChat` is a `useCallback` on `write`. The memoized ask surface host then renders only when its data changes, as in the app. | Round-2 finding B2-4: the lab rendered the full sheet again on each log line, so the device check ran an older render path than the app. | Pending review, `2df03f7` |
 | N22-R62 | G | Debug-only traces for N22-R51. The store logs `agent_ui.choice` (`key`, `choice`, `accepted`, `at`) through `deps.log` for each `choose`. `agent-ui-trace.ts` logs `agent_ui.press_in` and `agent_ui.press` with `Date.now()` for each ask button in the sheet and the banner. The sheet passes the gorhom `onAnimate` and `onChange` (`agent_ui.sheet_animate`, `agent_ui.sheet_change`). Each trace sits behind `typeof __DEV__ !== 'undefined' && __DEV__`. | Round-2 item 11: neither reviewer could explain the first-tap defect from the code. The Release bundle has none of the five strings: `grep -a -c -F` on the iOS .hbc gives 0 for each, and 1 for three controls. The device run is open. | Pending review, `5a8bb83`, device run open |
+| N22-R63 | parent | `startsSent` sends each waiting Start with `openStartRequest` of its current open Start at send time, not the request stored at the tap. A waiting Start whose open Start closed ends with `no_open_start`. Invariant 10 now names this rule. | The cap property failed on seeds 3 and 455730518: a snapshot lowered the task cap while a Start waited for a resume, and the stored request carried the old cap. | `ae938cb`, example test, the cap property (round 3) |
+| N22-R64 | lead | The five comment-lint describe blocks that parse Swift or spawn the CLI get a 30 s cap. A new workflow `app-tests` runs the typecheck, every test file and both comment linters on every pull request and on `main`. | Round-3 findings C3-1 and C3-2: CI ran only `src/agent`, so no node 22 test ran in CI, and the Swift parse tests failed under load (each parse starts a worker and compiles the wasm grammar). | `dfcb7f3`, CI green on PR #27 |
 
 Open after this round: a failed hand-back still leaves the mode `unknown` while the native view can stay in user mode, and nothing retries the hand-back until a user action, a mode event or a view mount (N22-R15). Row M8 still shows "browser not ready" when the user's own touch beat a resume. The model trusts the atomic Swift reply (owner F1). With the old Swift module, a touch during a Take over call that replies `agent` would read as the echo.
 
@@ -1814,10 +1822,14 @@ The branch keeps its history, so these corrections stand here. Reviewer C (round
 | `7fbf8ee` | Nothing else rejects. | True, but one path never settled until `65c7d45`. |
 | `85efa09` | `test(...)` title. | It also fixes a model fault: a waiting Start sent `start()` after its task went away. |
 | `2c67fe5` | 21 verdict items. | F2 owned 19 act-on items. 21 is its commit count. |
+| `391f1ac` | `fix(agent-client)`. | The diff changes only the test fake and its tests. The type is `test`. |
+| `9e7311b` | `fix(agent-ui)`. | No reachable input used the old branches, so it is a refactor. It also adds a `declined` answer for an input that the client boundary rejects. |
+| `ae938cb` | The property found the cap defect on two seeds. | The property misses a revert in 20 of 20 random runs (C3-5). The example test of a lowered cap is the reliable guard until N22-R63 adds the cap property. |
+| `6d89736` | A Start resume opens only from control `unknown`. | The code said `!== 'agent'` until the round-3 fix (C3-12). Both agree on every traced path, because the hand-back runs first. |
 
 ### Open items after the F3 round
 
 - No view reads `pending`. `enabled` carries the tap rule.
 - Parts of review items C13 and C23 stay: `RunScreen` reads `freeNotice` from state, the banner reads its task from state, and `StepFeed` calls `runViewOf` again.
 - The ui-guard style count (review B10) does not count style objects that a view passes by name.
-- Some green gates ran with `vitest --maxWorkers=4`, because the comment-lint CLI tests time out at 5 s under machine load. Those tests pass when they run alone.
+- Some green gates ran with `vitest --maxWorkers=4`, because the comment-lint CLI tests time out at 5 s under machine load. Those tests pass when they run alone. `dfcb7f3` caps the five comment-lint describe blocks at 30 s (N22-R64).
