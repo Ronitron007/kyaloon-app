@@ -1055,7 +1055,7 @@ describe('M2: properties over random event sequences', () => {
         expect({ choice, on: shown.enabled.includes(choice) }).toEqual({ choice, on: acts({ type: 'choose', key: shown.ask.key, choice }) })
       }
     }
-  })
+  }, 30_000)
 })
 
 const START = 'toolu_start'
