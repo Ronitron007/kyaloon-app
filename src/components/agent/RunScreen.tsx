@@ -1,5 +1,6 @@
-import { useCallback, type ReactElement } from 'react'
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { useCallback, useMemo, type ReactElement } from 'react'
+import { ScrollView, Text, View, useWindowDimensions, type ViewProps } from 'react-native'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useFocusEffect } from 'expo-router'
 import { Button, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -45,6 +46,28 @@ function RunStatus({ view, notice }: { readonly view: RunView | null; readonly n
   )
 }
 
+const WATCH_TAP_SLOP = 10
+
+export function WatchTarget({ canTakeOver, style }: { readonly canTakeOver: boolean; readonly style: ViewProps['style'] }): ReactElement {
+  const dispatch = useAgentUiDispatch()
+  const tap = useMemo(
+    () =>
+      Gesture.Tap()
+        .runOnJS(true)
+        .enabled(canTakeOver)
+        .maxDistance(WATCH_TAP_SLOP)
+        .onEnd((_event, success) => {
+          if (success) dispatch({ type: 'free_take_over' })
+        }),
+    [canTakeOver, dispatch],
+  )
+  return (
+    <GestureDetector gesture={tap}>
+      <View collapsable={false} style={style} />
+    </GestureDetector>
+  )
+}
+
 export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement {
   const state = useAgentUiState()
   const dispatch = useAgentUiDispatch()
@@ -65,7 +88,7 @@ export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement
   const takeOver = () => dispatch({ type: 'free_take_over' })
   return (
     <View className="flex-1 bg-background" style={safeArea}>
-      {watching ? <Pressable accessible={false} disabled={!view.canTakeOver} style={spacer} onPress={takeOver} /> : null}
+      {watching ? <WatchTarget canTakeOver={view.canTakeOver} style={spacer} /> : null}
       <ScrollView className="flex-1" contentContainerClassName="gap-3 px-5 py-4">
         <RunStatus view={view} notice={state?.freeNotice ?? null} />
         <Separator />
