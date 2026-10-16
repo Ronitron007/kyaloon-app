@@ -2,7 +2,9 @@
 
 Date: 2026-10-16, 19:12 to 19:26 local time. Device: iOS simulator "iPhone 17e", iOS 27.0. App: the Debug dev build of `abhay/node-22-hitl-ui` at `118f742`, with the Swift `takeOver()` and the atomic mode replies. Worker: the scripted lab Worker (`LAB_PORT=8788 npm run lab:worker`). Lab: `kyaloon://agent-lab?ui=node22&port=8788`, signed out, with the node 22 store, the real `AgentBrowserLayer`, the real ask sheet, the real Start card and the real consent overlay.
 
-The run used port 8788 and a second simulator, because a demo of node 21 held port 8787, port 8081 and the iPhone 17.
+The run used port 8788 and a second simulator, because a demo of node 21 held port 8787, port 8081 and the iPhone 17. Correction: before the run found that demo, the baseline build at 08:10 reinstalled and relaunched the app on that iPhone 17, and owner K ran the Swift tests on it. Check the node 21 demo before you rely on it.
+
+Three Worker runs: `worker-run1.log` (steps 4 to 13), `worker-run2.log` (steps 6, 14, 15 and a second Start) and `worker-run3.log` (the kinds that run 1 did not cover). The lab ledger and the Worker were reset between runs.
 
 ## Results
 
@@ -11,20 +13,22 @@ The run used port 8788 and a second simulator, because a demo of node 21 held po
 | 4 | The Start opens the consent overlay with the node 08 text and equal "Not now" and "I agree" buttons | VERIFIED | `01-consent.png` |
 | 4 | The Debug build shows the owner marker for `PROVIDER_RETENTION` | VERIFIED | `01b-consent-owner-marker.png` |
 | 4 | "I agree" stores the grant, then one `task_start` goes out with `max_total_inr` 5000, and the Worker accepts `started` | VERIFIED | `worker-run1.log` |
-| 4 | A later Start with a stored grant shows no notice | VERIFIED | `worker-run2.log` |
+| 4 | A later Start with a stored grant shows no notice | VERIFIED (observed) | `worker-run2.log` and `worker-run3.log` show `task_start` right after the tap. No screenshot of the absent notice is saved. |
 | 5 | A visible step: both actions `ok`, accepted | VERIFIED | `worker-run1.log` |
 | 5 | The step feed shows a tick | INCONCLUSIVE | The lab has no run screen. The feed rule has unit tests. |
-| 6 | The real layer in the hidden frame (opacity 0, route blurred): two steps `ok` and accepted, and the page scrolls | VERIFIED | `03-hidden-real-layer.png`, `worker-run2.log` |
+| 6 | The real layer in the hidden frame (opacity 0, route blurred): two steps accepted. `get_page_info` is `ok` twice. The first `scroll` is `ok`, and the second is `no_effect` because the page was at its end. | VERIFIED | `03-hidden-real-layer.png`, `worker-run2.log` |
 | 7 | A tap on the Watch clip starts a free take-over with "You are in control. The agent waits." and "Resume agent" | VERIFIED | `04-watch-touch-takeover.png` |
 | 7 | A step during the take-over: every action `refused_user_control`, and the page is `withheld: user_control` | VERIFIED | `worker-run1.log` |
 | 7 | "Resume agent" returns to Watch, and the next step is `ok` | VERIFIED | `worker-run1.log` |
 | 8 | `handoff login`: the sheet uses fixed copy, the model reason is secondary text, and the buttons are Take over, "I cannot do this" and End task | VERIFIED | `05-login.png` |
 | 8 | Take over, then Resume: `resolved` with the observed page (no `withheld`), accepted | VERIFIED | `05b-login-takeover.png`, `worker-run1.log` |
 | 10 | `otp` resolved, `captcha` declined, `address` approved, `outside_host` approved with `host_approved` `secure.payu.in` | VERIFIED | `06-*.png`, `worker-run1.log` |
-| 10 | `location`, `identity_check`, `cart_cta`, `stuck` | NOT RUN | The same resolve sheet as `login`, `otp` and `captcha`. The answers have unit tests. |
+| 10 | `location`, `identity_check`, `cart_cta`, `stuck`: each sheet shows its own copy, and "I cannot do this" answers `declined`, accepted | VERIFIED | `12-handoff-*.png`, `worker-run3.log` |
+| 9 | Touch the page while the login sheet is open | SUPERSEDED | The sheet covers the page, and the page takes no touches outside a take-over (review item 14). The sheet's Take over button is the path, and step 8 verifies it. A tap on the visible page above the sheet changed nothing. |
 | 11 | `approval commit_method_selected`: no Approve button. Take over, then Resume answers `declined`, accepted | VERIFIED | `07-commit_method_selected.png`, `worker-run1.log` |
-| 11 | The other five approval kinds | NOT RUN | The same approve card as `address`. The answers have unit tests. |
+| 11 | `unit_price_over_cap`, `total_over_cap`, `unexpected_cart_line`, `substitute`, `coupon_side_effect`: each card shows its own copy and the limits it knows, and Decline answers `declined`, accepted | VERIFIED | `12-approval-*.png`, `worker-run3.log` |
 | 12 | `listing exact` answers `auto_accepted` with no sheet. `different_pack` shows both sides, and "Find another listing" answers `user_rejected` | VERIFIED | `08-different_pack.png`, `worker-run1.log` |
+| 12 | `different_product` and `unsure` answer `user_rejected`, accepted | VERIFIED | `12-listing-*.png`, `worker-run3.log` |
 | 13 | `pay flagged`: the review card shows ₹ amounts, a bold total and the two flags that apply at a ₹5,000 limit | VERIFIED | `09-review.png` |
 | 13 | "I will pay" shows the paying banner with the UPI fallback text, "I paid", "I did not pay" and "Give control back" | VERIFIED | `10-paying.png` |
 | 13 | "Give control back" returns to the review card with no answer | VERIFIED | `worker-run1.log` (no result until "I paid") |
@@ -33,9 +37,14 @@ The run used port 8788 and a second simulator, because a demo of node 21 held po
 | 14 | "I paid" on the recovered card answers `user_says_ordered`, accepted | VERIFIED, on the second tap | `worker-run2.log` |
 | 15 | `handoff login` while the page is hidden shows the sheet. "End task" answers `cancelled`, accepted, and the task ends `abandoned` | VERIFIED | `worker-run2.log` |
 
+## Not run
+
+- The signed-in app path: the chat screen with the Start card, `ChatBrowserLayer` at the root, `app/task/[id]`, the step feed and the composer lock. The dev build uses the proxy transport (`EXPO_PUBLIC_CHAT_API_URL` is empty), where the agent is always null. A run needs a sign-in by the owner on the direct transport and a Worker with the app's contract hash. INCONCLUSIVE.
+- Device-check item 3 (the banner over a sticky page header) and review items 14 and 15 (the back-swipe gutter, VoiceOver, one native view in Watch). The lab page has no sticky header, and the lab does not show the run screen. INCONCLUSIVE.
+
 ## Defect found
 
-The first tap on a freshly shown ask sheet sometimes does nothing. It happened on the recovered payment card right after the relaunch, with no native call in between: the Worker got the result only after a second tap. No wrong answer went out. The cause is not traced. It is open as a follow-up.
+The first tap on a freshly shown ask sheet sometimes does nothing. It happened on the recovered payment card right after the relaunch: the Worker got the result only after a second tap. No wrong answer went out. In run 3, 16 first taps on fresh sheets all answered. The lab log has no line for the mode calls or the choices, so the cause is not traced. It is open as a follow-up.
 
 ## Not covered
 
