@@ -1,23 +1,49 @@
+import { fc, test } from '@fast-check/vitest'
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { validateControlResult, type ConfirmListingInput, type JsonValue, type RequestHandoffInput, type StopAtPaymentInput } from '../../agent/agent-contracts'
+import {
+  validateControlResult,
+  type ConfirmListingInput,
+  type JsonValue,
+  type NativeMode,
+  type RequestHandoffInput,
+  type StopAtPaymentInput,
+  type TaskState,
+  type TaskStatus,
+} from '../../agent/agent-contracts'
+import type { ModeReply } from '../../agent/browser/agentBrowser'
 import { goldenText } from '../../agent/browser/testSupport'
-import type { ControlRequest } from '../../agent/client'
+import type { AgentPhase, ControlRequest } from '../../agent/client'
+import { rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import {
   ANSWER_TABLE,
   MAX_USER_MS,
+  STATUS_RULES,
   answerOf,
   askKey,
   choicesOf,
   familyOf,
   initialState,
   openAskOf,
+  reduceAgentUi,
+  type AgentUiEffect,
+  type AgentUiEvent,
   type AgentUiState,
   type AnswerRule,
+  type AskKey,
   type AskOf,
+  type Choice,
   type FamilyOutcomes,
   type OpenAsk,
+  type SystemEvent,
+  type UiAction,
 } from './agent-ui-model'
+
+const FC_SEED = process.env.FC_SEED === undefined || process.env.FC_SEED === '' ? null : Number(process.env.FC_SEED)
+
+function params(numRuns: number): { readonly numRuns: number; readonly seed?: number } {
+  return FC_SEED === null ? { numRuns } : { numRuns, seed: FC_SEED }
+}
 
 const CHAT = 'chat-a'
 const AT = 1_760_000_000_000
@@ -190,5 +216,366 @@ describe('M1: the answer table and the family rules', () => {
       'payment asking recovered': { idle: ['paid', 'not_paid', 'pay'], busy: ['paid', 'not_paid'] },
       'payment paying': { idle: ['paid', 'not_paid', 'give_back'], busy: ['paid', 'not_paid'] },
     })
+  })
+})
+
+function taskOf(status: TaskStatus, overrides: Partial<TaskState> = {}): TaskState {
+  return rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status, ...overrides })
+}
+
+const TASKS: { readonly [S in TaskStatus]?: TaskState } = {}
+
+function cachedTask(status: TaskStatus): TaskState {
+  const known = TASKS[status]
+  if (known !== undefined) return known
+  const made = status === 'created' ? taskOf(status, { settings: null, active_run_id: null }) : status === 'failed' ? taskOf(status, { failure_code: 'cannot_proceed' }) : taskOf(status)
+  Object.assign(TASKS, { [status]: made })
+  return made
+}
+
+interface Driver {
+  readonly state: AgentUiState
+  send(event: UiAction | SystemEvent, at?: number): readonly AgentUiEffect[]
+}
+
+function driver(start: AgentUiState = initialState(true)): Driver {
+  let state = start
+  return {
+    get state() {
+      return state
+    },
+    send(event, at = AT) {
+      const reduced = reduceAgentUi(state, { ...event, at })
+      state = reduced.state
+      return reduced.effects
+    },
+  }
+}
+
+function watching(status: TaskStatus = 'running'): Driver {
+  const d = driver()
+  d.send({ type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT })
+  d.send({ type: 'route_focused', chatId: CHAT })
+  d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask(status), step: null }] })
+  return d
+}
+
+const USER: ModeReply = { kind: 'mode', mode: 'user' }
+const AGENT: ModeReply = { kind: 'mode', mode: 'agent' }
+const HANDOFF_KEY = askKey(CHAT, 'toolu_handoff')
+const PAYMENT_KEY = askKey(CHAT, 'toolu_payment')
+
+function onlyAsk(d: Driver): OpenAsk {
+  const [ask, ...rest] = d.state.asks
+  if (ask === undefined || rest.length > 0) throw new Error(`expected one ask, got ${d.state.asks.length}`)
+  return ask
+}
+
+describe('M2: the ask and mode transitions', () => {
+  it('an exact listing answers auto_accepted and opens no ask', () => {
+    const d = driver()
+    expect(d.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.exact) })).toEqual([
+      { type: 'answer', key: askKey(CHAT, 'toolu_listing'), answer: { tool: 'confirm_listing', decision: 'auto_accepted' } },
+    ])
+    expect(d.state.asks).toEqual([])
+  })
+
+  it('login: take over, then resume, answers resolved only after the mode reply agent', () => {
+    const d = driver()
+    expect(d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })).toEqual([])
+    expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })).toEqual([{ type: 'take_over', seq: 1 }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([])
+    expect(onlyAsk(d).phase).toBe('taken_over')
+    expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 2 }])
+    expect(d.send({ type: 'mode_changed', mode: 'agent' })).toEqual([])
+    expect(onlyAsk(d).phase).toBe('taken_over')
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT }, AT + 4000)).toEqual([
+      { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'resolved', user_ms: 4000 } },
+    ])
+    expect(d.state.asks).toEqual([])
+  })
+
+  it('a no_view reply to resume keeps the ask taken_over with browser_not_ready and sends nothing', () => {
+    const d = driver()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: { kind: 'no_view' } })).toEqual([])
+    expect(onlyAsk(d)).toMatchObject({ phase: 'taken_over', notice: 'browser_not_ready' })
+    expect(d.state.modeCall).toBeNull()
+  })
+
+  it('a mode_replied with another seq changes nothing', () => {
+    const d = driver()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    const before = d.state
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: USER })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 0, reply: USER })).toEqual([])
+    expect(d.state).toBe(before)
+  })
+
+  it('a touch event with an asking login ask moves it to taken_over, and with no ask sets freeTakeOver', () => {
+    const asking = watching()
+    asking.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    expect(asking.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
+    expect({ mode: asking.state.mode, phase: onlyAsk(asking).phase, free: asking.state.freeTakeOver }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
+    const empty = watching()
+    expect(empty.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
+    expect({ mode: empty.state.mode, free: empty.state.freeTakeOver }).toEqual({ mode: 'user', free: true })
+  })
+
+  it('mode unknown allows the free take-over, and view_mounted opens one read', () => {
+    const d = watching()
+    expect(d.state.mode).toBe('unknown')
+    expect(d.send({ type: 'free_take_over' })).toEqual([{ type: 'take_over', seq: 1 }])
+    const mount = driver()
+    expect(mount.send({ type: 'view_mounted' })).toEqual([{ type: 'read_mode', seq: 1 }])
+    expect(mount.send({ type: 'view_mounted' })).toEqual([])
+    expect(mount.state.modeCall).toEqual({ seq: 1, call: 'read', owner: { kind: 'mount' } })
+  })
+
+  it('give back resumes and returns the payment ask to asking with no answer', () => {
+    const d = driver()
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    expect(d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })).toEqual([{ type: 'take_over', seq: 1 }])
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    expect(onlyAsk(d).phase).toBe('paying')
+    expect(d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'give_back' })).toEqual([{ type: 'resume', seq: 2 }])
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([])
+    expect(onlyAsk(d)).toMatchObject({ phase: 'asking', notice: null })
+  })
+
+  it('I paid in user mode gives the effects resume, then answer', () => {
+    const d = driver()
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    expect(d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'paid' })).toEqual([
+      { type: 'resume', seq: 2 },
+      { type: 'answer', key: PAYMENT_KEY, answer: { tool: 'stop_at_payment', outcome: 'user_says_ordered' } },
+    ])
+    expect(d.state.modeCall).toEqual({ seq: 2, call: 'resume', owner: { kind: 'handback' } })
+  })
+
+  it('a failed hand-back sets mode unknown and the next event opens no second hand-back', () => {
+    const d = driver()
+    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'failed' } })).toEqual([])
+    expect(d.state.mode).toBe('unknown')
+    expect(d.send({ type: 'route_focused', chatId: CHAT })).toEqual([])
+    expect(d.state.modeCall).toBeNull()
+  })
+
+  it('End task answers cancelled while a take-over call is in flight', () => {
+    const d = driver()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'end' }, AT + 900)).toEqual([
+      { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'cancelled', user_ms: 900 } },
+    ])
+    expect(d.state.asks).toEqual([])
+  })
+
+  it('an abort removes the ask, and a later reply for its mode call sends no answer and only hands back', () => {
+    const d = driver()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    expect(d.send({ type: 'ask_aborted', key: HANDOFF_KEY })).toEqual([])
+    expect(d.state.asks).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([{ type: 'resume', seq: 2 }])
+    expect({ mode: d.state.mode, asks: d.state.asks, owner: d.state.modeCall?.owner }).toEqual({ mode: 'user', asks: [], owner: { kind: 'handback' } })
+  })
+
+  it('an ask that arrives during a free take-over opens taken_over or paying', () => {
+    const login = watching()
+    login.send({ type: 'mode_changed', mode: 'user' })
+    login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    expect({ phase: onlyAsk(login).phase, free: login.state.freeTakeOver }).toEqual({ phase: 'taken_over', free: false })
+    const pay = watching()
+    pay.send({ type: 'mode_changed', mode: 'user' })
+    pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    expect({ phase: onlyAsk(pay).phase, free: pay.state.freeTakeOver }).toEqual({ phase: 'paying', free: false })
+  })
+})
+
+const ASK_IDS = ['toolu_a', 'toolu_b'] as const
+const ASK_SEEDS: readonly ((toolUseId: string, recovered: boolean) => ControlRequest)[] = [
+  ...Object.values(HANDOFF_SEEDS).map((input) => (toolUseId: string, recovered: boolean) => handoff(input, toolUseId, recovered)),
+  ...Object.values(APPROVAL_SEEDS).map((input) => (toolUseId: string, recovered: boolean) => handoff(input, toolUseId, recovered)),
+  ...Object.values(LISTING_SEEDS).map((input) => (toolUseId: string) => listing(input, toolUseId)),
+  (toolUseId: string, recovered: boolean) => payment(PAYMENT_SEEDS.plain, toolUseId, recovered),
+  (toolUseId: string, recovered: boolean) => payment(PAYMENT_SEEDS.flagged, toolUseId, recovered),
+]
+const CHOICES: readonly Choice[] = ['accept', 'reject', 'end', 'take_over', 'resume', 'cannot', 'approve', 'decline', 'pay', 'give_back', 'do_not_buy', 'paid', 'not_paid']
+const STATUSES: readonly TaskStatus[] = ['created', 'running', 'needs_user', 'at_payment', 'user_paying', 'awaiting_confirmation', 'ordered', 'abandoned', 'failed']
+const REPLIES: readonly ModeReply[] = [USER, AGENT, { kind: 'no_view' }, { kind: 'failed' }]
+const MODES: readonly NativeMode[] = ['user', 'agent']
+const PHASES: readonly AgentPhase[] = ['running', 'running', 'running', 'halted']
+
+type Command =
+  | { readonly kind: 'open'; readonly id: number; readonly seed: number; readonly recovered: boolean }
+  | { readonly kind: 'abort'; readonly id: number }
+  | { readonly kind: 'choose'; readonly id: number; readonly choice: number; readonly offered: boolean }
+  | { readonly kind: 'mode_changed'; readonly mode: number }
+  | { readonly kind: 'reply'; readonly reply: number; readonly current: boolean; readonly seq: number }
+  | { readonly kind: 'snapshot'; readonly status: number; readonly agent: number; readonly gone: boolean }
+  | { readonly kind: 'route'; readonly focus: boolean }
+  | { readonly kind: 'free_take_over' }
+  | { readonly kind: 'free_resume' }
+  | { readonly kind: 'view_mounted' }
+
+const arbAt = fc.oneof(fc.integer({ min: AT - 2_000, max: AT + 20_000 }), fc.integer({ min: AT - MAX_USER_MS, max: AT + 2 * MAX_USER_MS }))
+
+const arbCommand: fc.Arbitrary<{ readonly command: Command; readonly at: number }> = fc.record({
+  command: fc.oneof(
+    { arbitrary: fc.record({ kind: fc.constant('open' as const), id: fc.nat(1), seed: fc.nat(ASK_SEEDS.length - 1), recovered: fc.boolean() }), weight: 3 },
+    { arbitrary: fc.record({ kind: fc.constant('abort' as const), id: fc.nat(1) }), weight: 1 },
+    { arbitrary: fc.record({ kind: fc.constant('choose' as const), id: fc.nat(1), choice: fc.nat(CHOICES.length - 1), offered: fc.boolean() }), weight: 6 },
+    { arbitrary: fc.record({ kind: fc.constant('mode_changed' as const), mode: fc.nat(1) }), weight: 2 },
+    { arbitrary: fc.record({ kind: fc.constant('reply' as const), reply: fc.nat(REPLIES.length - 1), current: fc.nat(3).map((n) => n > 0), seq: fc.nat(1000) }), weight: 7 },
+    { arbitrary: fc.record({ kind: fc.constant('snapshot' as const), status: fc.nat(STATUSES.length - 1), agent: fc.nat(PHASES.length - 1), gone: fc.boolean() }), weight: 2 },
+    { arbitrary: fc.record({ kind: fc.constant('route' as const), focus: fc.boolean() }), weight: 1 },
+    { arbitrary: fc.constant({ kind: 'free_take_over' as const }), weight: 1 },
+    { arbitrary: fc.constant({ kind: 'free_resume' as const }), weight: 1 },
+    { arbitrary: fc.constant({ kind: 'view_mounted' as const }), weight: 1 },
+  ),
+  at: arbAt,
+})
+
+function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent {
+  switch (command.kind) {
+    case 'open':
+      return { type: 'ask_opened', request: (ASK_SEEDS[command.seed] ?? ASK_SEEDS[0])(ASK_IDS[command.id] ?? 'toolu_a', command.recovered) }
+    case 'abort':
+      return { type: 'ask_aborted', key: askKey(CHAT, ASK_IDS[command.id] ?? 'toolu_a') }
+    case 'choose': {
+      const key = askKey(CHAT, ASK_IDS[command.id] ?? 'toolu_a')
+      const ask = state.asks.find((candidate) => candidate.key === key)
+      const offered = ask === undefined ? [] : choicesOf(state, ask)
+      const choice = command.offered && offered.length > 0 ? offered[command.choice % offered.length] : CHOICES[command.choice]
+      return { type: 'choose', key, choice: choice ?? 'end' }
+    }
+    case 'mode_changed':
+      return { type: 'mode_changed', mode: MODES[command.mode] ?? 'user' }
+    case 'reply': {
+      const seq = command.current && state.modeCall !== null ? state.modeCall.seq : command.seq % (state.modeSeq + 2)
+      return { type: 'mode_replied', seq, reply: REPLIES[command.reply] ?? USER }
+    }
+    case 'snapshot':
+      return { type: 'snapshot', agent: PHASES[command.agent] ?? 'running', chats: [{ chatId: CHAT, task: command.gone ? null : cachedTask(STATUSES[command.status] ?? 'running'), step: null }] }
+    case 'route':
+      return command.focus ? { type: 'route_focused', chatId: CHAT } : { type: 'route_blurred', chatId: CHAT }
+    case 'free_take_over':
+    case 'free_resume':
+    case 'view_mounted':
+      return { type: command.kind }
+  }
+}
+
+interface Step {
+  readonly event: AgentUiEvent
+  readonly before: AgentUiState
+  readonly after: AgentUiState
+  readonly effects: readonly AgentUiEffect[]
+}
+
+function traceOf(commands: readonly { readonly command: Command; readonly at: number }[]): readonly Step[] {
+  let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state
+  const steps: Step[] = []
+  for (const { command, at } of commands) {
+    const event: AgentUiEvent = { ...eventOf(command, state), at }
+    const reduced = reduceAgentUi(state, event)
+    steps.push({ event, before: state, after: reduced.state, effects: reduced.effects })
+    state = reduced.state
+  }
+  return steps
+}
+
+const MODE_EFFECTS: ReadonlySet<AgentUiEffect['type']> = new Set(['take_over', 'resume', 'read_mode'])
+
+function holdsUser(state: AgentUiState): boolean {
+  if (state.asks.some((ask) => ask.phase === 'taken_over' || ask.phase === 'paying')) return true
+  if (!state.freeTakeOver) return false
+  const chats = state.route === null ? state.knownChats : [state.route, ...state.knownChats]
+  return chats.some((chatId) => {
+    const status = state.chats.get(chatId)?.task?.status
+    return status !== undefined && STATUS_RULES[status].watch
+  })
+}
+
+const arbScript = fc.array(arbCommand, { minLength: 10, maxLength: 120, size: 'max' })
+
+describe('M2: properties over random event sequences', () => {
+  test.prop([arbScript], params(300))('each ask key gets at most one answer effect, and none after its ask_aborted', (commands) => {
+    const epochs = new Map<AskKey, { answers: number; aborted: boolean }>()
+    for (const { event, effects } of traceOf(commands)) {
+      if (event.type === 'ask_opened') epochs.set(askKey(event.request.chatId, event.request.toolUseId), { answers: 0, aborted: false })
+      if (event.type === 'ask_aborted') {
+        const epoch = epochs.get(event.key)
+        if (epoch !== undefined) epoch.aborted = true
+      }
+      for (const effect of effects) {
+        if (effect.type !== 'answer') continue
+        const epoch = epochs.get(effect.key)
+        expect(epoch).toMatchObject({ answers: 0, aborted: false })
+        if (epoch !== undefined) epoch.answers += 1
+      }
+    }
+  })
+
+  test.prop([arbScript], params(300))('no answer effect carries approved for a commit_method_selected ask', (commands) => {
+    for (const { before, effects } of traceOf(commands)) {
+      for (const effect of effects) {
+        if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff') continue
+        const ask = before.asks.find((candidate) => candidate.key === effect.key)
+        const committed = ask !== undefined && ask.family !== 'listing' && ask.family !== 'payment' && ask.input.approval === 'commit_method_selected'
+        if (committed) expect(effect.answer.outcome).not.toBe('approved')
+      }
+    }
+  })
+
+  test.prop([arbScript], params(300))('every resolved answer follows a mode_replied with mode agent and the seq of a resume owned by that ask', (commands) => {
+    for (const { event, before, effects } of traceOf(commands)) {
+      for (const effect of effects) {
+        if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff' || effect.answer.outcome !== 'resolved') continue
+        expect(event.type).toBe('mode_replied')
+        if (event.type !== 'mode_replied') continue
+        expect(event.reply).toEqual(AGENT)
+        expect(before.modeCall).toEqual({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
+      }
+    }
+  })
+
+  test.prop([arbScript], params(300))('a mode effect leaves only when the state before had no modeCall, or the event is the reply that ends it', (commands) => {
+    for (const { event, before, after, effects } of traceOf(commands)) {
+      const mode = effects.filter((effect) => MODE_EFFECTS.has(effect.type))
+      expect(mode.length).toBeLessThanOrEqual(1)
+      if (mode.length === 1) {
+        const ends = event.type === 'mode_replied' && before.modeCall !== null && before.modeCall.seq === event.seq
+        expect(before.modeCall === null || ends).toBe(true)
+        expect(after.modeCall?.seq).toBe(after.modeSeq)
+        expect(mode[0]).toMatchObject({ seq: after.modeSeq })
+      }
+    }
+  })
+
+  test.prop([arbScript], params(300))('every user_ms is an integer from 0 to MAX_USER_MS', (commands) => {
+    for (const { effects } of traceOf(commands)) {
+      for (const effect of effects) {
+        if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff') continue
+        expect(Number.isInteger(effect.answer.user_ms)).toBe(true)
+        expect(effect.answer.user_ms).toBeGreaterThanOrEqual(0)
+        expect(effect.answer.user_ms).toBeLessThanOrEqual(MAX_USER_MS)
+      }
+    }
+  })
+
+  test.prop([arbScript], params(300))('after every event, mode user with no holder and no modeCall never happens while the agent runs', (commands) => {
+    for (const { after } of traceOf(commands)) {
+      const stranded = after.agent === 'running' && after.mode === 'user' && after.modeCall === null && !holdsUser(after)
+      expect(stranded).toBe(false)
+    }
   })
 })

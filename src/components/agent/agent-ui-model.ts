@@ -11,8 +11,10 @@ import type {
   StopAtPaymentInput,
   StopAtPaymentResult,
   TaskState,
+  TaskStatus,
 } from '../../agent/agent-contracts'
-import type { AgentPhase, ControlAnswer, ControlRequest, StartOutcome } from '../../agent/client'
+import type { ModeReply } from '../../agent/browser/agentBrowser'
+import type { AgentPhase, CancelStartOutcome, ControlAnswer, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
 
 export type AskKey = `ask:${string}:${string}`
 export type StartKey = `start:${string}:${string}`
@@ -113,6 +115,11 @@ export const ANSWER_TABLE = {
   },
 } as const satisfies AnswerTable
 
+function handoffFamily(input: RequestHandoffInput): 'resolve' | 'commit' | 'approve' {
+  if (input.kind !== 'approval') return HANDOFF_FAMILY[input.kind]
+  return input.approval === undefined ? 'commit' : APPROVAL_FAMILY[input.approval]
+}
+
 export function familyOf(request: ControlRequest): AskFamily | 'auto' {
   switch (request.tool) {
     case 'confirm_listing':
@@ -120,8 +127,7 @@ export function familyOf(request: ControlRequest): AskFamily | 'auto' {
     case 'stop_at_payment':
       return 'payment'
     case 'request_handoff':
-      if (request.input.kind !== 'approval') return HANDOFF_FAMILY[request.input.kind]
-      return request.input.approval === undefined ? 'commit' : APPROVAL_FAMILY[request.input.approval]
+      return handoffFamily(request.input)
   }
 }
 
@@ -162,11 +168,8 @@ export function openAskOf(request: ControlRequest, at: number): OpenAsk | null {
       return request.input.verdict === 'exact' ? null : { ...base, family: 'listing', input: request.input, phase: 'asking' }
     case 'stop_at_payment':
       return { ...base, family: 'payment', input: request.input, phase: 'asking' }
-    case 'request_handoff': {
-      const family = familyOf(request)
-      if (family === 'resolve' || family === 'commit' || family === 'approve') return { ...base, family, input: request.input, phase: 'asking' }
-      return null
-    }
+    case 'request_handoff':
+      return { ...base, family: handoffFamily(request.input), input: request.input, phase: 'asking' }
   }
 }
 
@@ -231,6 +234,52 @@ export interface AgentUiState {
   readonly starts: ReadonlyMap<StartKey, StartPhase>
 }
 
+export type UiAction =
+  | { readonly type: 'choose'; readonly key: AskKey; readonly choice: Choice }
+  | { readonly type: 'free_take_over' }
+  | { readonly type: 'free_resume' }
+  | { readonly type: 'start_tapped'; readonly chatId: string; readonly toolUseId: string }
+  | { readonly type: 'cancel_tapped'; readonly chatId: string; readonly toolUseId: string }
+  | { readonly type: 'consent_agreed' }
+  | { readonly type: 'consent_declined' }
+  | { readonly type: 'route_focused'; readonly chatId: string }
+  | { readonly type: 'route_blurred'; readonly chatId: string }
+
+export interface ChatRead {
+  readonly chatId: string
+  readonly task: TaskState | null
+  readonly step: StepView | null
+}
+
+export type SystemEvent =
+  | { readonly type: 'ask_opened'; readonly request: ControlRequest }
+  | { readonly type: 'ask_aborted'; readonly key: AskKey }
+  | { readonly type: 'snapshot'; readonly agent: AgentPhase; readonly chats: readonly ChatRead[] }
+  | { readonly type: 'chats_known'; readonly chatIds: readonly string[]; readonly activeChatId: string | null }
+  | { readonly type: 'view_mounted' }
+  | { readonly type: 'mode_changed'; readonly mode: NativeMode }
+  | { readonly type: 'mode_replied'; readonly seq: number; readonly reply: ModeReply }
+  | { readonly type: 'consent_loaded'; readonly granted: boolean }
+  | { readonly type: 'start_settled'; readonly key: StartKey; readonly outcome: StartOutcome }
+  | { readonly type: 'cancel_settled'; readonly key: StartKey; readonly outcome: CancelStartOutcome }
+
+export type AgentUiEvent = (UiAction | SystemEvent) & { readonly at: number }
+
+export type AgentUiEffect =
+  | { readonly type: 'answer'; readonly key: AskKey; readonly answer: ControlAnswer }
+  | { readonly type: 'take_over'; readonly seq: number }
+  | { readonly type: 'resume'; readonly seq: number }
+  | { readonly type: 'read_mode'; readonly seq: number }
+  | { readonly type: 'start'; readonly key: StartKey; readonly request: StartRequest }
+  | { readonly type: 'cancel_start'; readonly key: StartKey; readonly chatId: string; readonly toolUseId: string }
+  | { readonly type: 'save_consent' }
+  | { readonly type: 'open_run'; readonly chatId: string }
+
+export interface Reduced {
+  readonly state: AgentUiState
+  readonly effects: readonly AgentUiEffect[]
+}
+
 export const MAX_USER_MS = 86_400_000
 export const FEED_LIMIT = 50
 
@@ -292,4 +341,276 @@ const ANSWER_BUILDERS: AnswerBuilders = {
 export function answerOf<F extends AskFamily>(ask: AskOf<F>, outcome: FamilyOutcomes[F], at: number): ControlAnswer {
   const build: AnswerBuilders[F] = ANSWER_BUILDERS[ask.family]
   return build(ask, outcome, at)
+}
+
+const EMPTY_SLICE: ChatSlice = { task: null, feedTaskId: null, feed: [], seenStepId: null }
+
+function unchanged(state: AgentUiState): Reduced {
+  return { state, effects: [] }
+}
+
+function ruleOf(family: AskFamily, choice: Choice): Rule<AskFamily> | null {
+  const table: { readonly [C in Choice]?: Rule<AskFamily> } = ANSWER_TABLE[family]
+  return table[choice] ?? null
+}
+
+const MODE_EFFECT = { read: 'read_mode', take_over: 'take_over', resume: 'resume' } as const satisfies {
+  readonly [C in ModeCall['call']]: AgentUiEffect['type']
+}
+
+function openMode(state: AgentUiState, call: ModeCall['call'], owner: ModeOwner): Reduced {
+  const seq = state.modeSeq + 1
+  return { state: { ...state, modeSeq: seq, modeCall: { seq, call, owner } }, effects: [{ type: MODE_EFFECT[call], seq }] }
+}
+
+function held(ask: OpenAsk): OpenAsk {
+  switch (ask.family) {
+    case 'resolve':
+    case 'commit':
+      return { ...ask, phase: 'taken_over' }
+    case 'payment':
+      return { ...ask, phase: 'paying' }
+    case 'listing':
+    case 'approve':
+      return ask
+  }
+}
+
+function released(ask: OpenAsk): OpenAsk {
+  return ask.phase === 'asking' ? ask : { ...ask, phase: 'asking' }
+}
+
+function replaceAsk(state: AgentUiState, next: OpenAsk): AgentUiState {
+  return { ...state, asks: state.asks.map((ask) => (ask.key === next.key ? next : ask)) }
+}
+
+function answered(state: AgentUiState, ask: OpenAsk, outcome: FamilyOutcomes[AskFamily], at: number): Reduced {
+  return {
+    state: { ...state, asks: state.asks.filter((candidate) => candidate.key !== ask.key), freeTakeOver: false },
+    effects: [{ type: 'answer', key: ask.key, answer: answerOf(ask, outcome, at) }],
+  }
+}
+
+function askOpened(state: AgentUiState, request: ControlRequest, at: number): Reduced {
+  const key = askKey(request.chatId, request.toolUseId)
+  if (state.asks.some((ask) => ask.key === key)) return unchanged(state)
+  const ask = openAskOf(request, at)
+  if (ask === null) return { state, effects: [{ type: 'answer', key, answer: { tool: 'confirm_listing', decision: 'auto_accepted' } }] }
+  const takesHeld = state.mode === 'user' && state.freeTakeOver && ask.family !== 'listing' && ask.family !== 'approve'
+  if (takesHeld) return unchanged({ ...state, asks: [...state.asks, held(ask)], freeTakeOver: false })
+  return unchanged({ ...state, asks: [...state.asks, ask] })
+}
+
+function choose(state: AgentUiState, key: AskKey, choice: Choice, at: number): Reduced {
+  const ask = state.asks.find((candidate) => candidate.key === key)
+  if (ask === undefined || !choicesOf(state, ask).includes(choice)) return unchanged(state)
+  const rule = ruleOf(ask.family, choice)
+  if (rule === null) return unchanged(state)
+  if (rule.kind === 'mode') return openMode(state, rule.call, { kind: 'ask', key, choice })
+  if (rule.before === 'resume_required') return openMode(state, 'resume', { kind: 'ask', key, choice })
+  return answered(state, ask, rule.outcome, at)
+}
+
+function modeIs(reply: ModeReply, mode: NativeMode): boolean {
+  return reply.kind === 'mode' && reply.mode === mode
+}
+
+function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly kind: 'ask' }>, reply: ModeReply, at: number): Reduced {
+  const ask = state.asks.find((candidate) => candidate.key === owner.key)
+  const rule = ask === undefined ? null : ruleOf(ask.family, owner.choice)
+  if (ask === undefined || rule === null) return unchanged(state)
+  if (rule.kind === 'answer') {
+    if (modeIs(reply, 'agent')) return answered(state, ask, rule.outcome, at)
+    return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
+  }
+  if (rule.call === 'take_over') {
+    if (modeIs(reply, 'user')) return unchanged(replaceAsk(state, { ...held(ask), notice: null }))
+    return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
+  }
+  if (modeIs(reply, 'agent')) return unchanged(replaceAsk(state, { ...released(ask), notice: null }))
+  return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
+}
+
+function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: number): Reduced {
+  const call = state.modeCall
+  if (call === null || call.seq !== seq) return unchanged(state)
+  const next: AgentUiState = { ...state, modeCall: null, mode: reply.kind === 'mode' ? reply.mode : state.mode }
+  const owner = call.owner
+  switch (owner.kind) {
+    case 'mount':
+    case 'handback':
+      return unchanged(reply.kind === 'mode' ? next : { ...next, mode: 'unknown' })
+    case 'start':
+      return unchanged(next)
+    case 'free':
+      if (call.call === 'take_over') return unchanged(modeIs(reply, 'user') ? { ...next, freeTakeOver: true, freeNotice: null } : { ...next, freeNotice: 'browser_not_ready' })
+      if (call.call === 'resume') return unchanged(modeIs(reply, 'agent') ? { ...next, freeTakeOver: false, freeNotice: null } : { ...next, freeNotice: 'browser_not_ready' })
+      return unchanged(next)
+    case 'ask':
+      return askReplied(next, owner, reply, at)
+  }
+}
+
+function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
+  if (mode === state.mode) return unchanged(state)
+  if (state.modeCall !== null) return unchanged({ ...state, mode })
+  if (mode === 'agent') return unchanged({ ...state, mode, asks: state.asks.map(released), freeTakeOver: false })
+  const handoff = state.asks.find((ask) => ask.phase === 'asking' && (ask.family === 'resolve' || ask.family === 'commit'))
+  const target = handoff ?? state.asks.find((ask) => ask.phase === 'asking' && ask.family === 'payment')
+  if (target !== undefined) return unchanged(replaceAsk({ ...state, mode }, held(target)))
+  return unchanged({ ...state, mode, freeTakeOver: true })
+}
+
+function freeTakeOver(state: AgentUiState): Reduced {
+  const allowed = state.modeCall === null && state.mode !== 'user' && !state.freeTakeOver
+  if (!allowed || presentationOf(state).kind !== 'watch' || surfaceOf(state).kind !== 'none') return unchanged(state)
+  return openMode(state, 'take_over', { kind: 'free' })
+}
+
+function stepOutcome(step: StepView): ActionStatus {
+  return step.results.find((result) => result.status !== 'ok')?.status ?? 'ok'
+}
+
+function sliceOf(slice: ChatSlice, read: ChatRead): ChatSlice {
+  const taskId = read.task?.task_id ?? null
+  if (taskId !== slice.feedTaskId) return { task: read.task, feedTaskId: taskId, feed: [], seenStepId: read.step?.toolUseId ?? null }
+  const current = read.task === slice.task ? slice : { ...slice, task: read.task }
+  if (read.step === null || read.step.toolUseId === slice.seenStepId) return current
+  const line: FeedLine = { toolUseId: read.step.toolUseId, statusLine: read.step.statusLine, outcome: stepOutcome(read.step) }
+  return { ...current, feed: [...current.feed, line].slice(-FEED_LIMIT), seenStepId: read.step.toolUseId }
+}
+
+function snapshot(state: AgentUiState, agent: AgentPhase, reads: readonly ChatRead[]): Reduced {
+  let chats: Map<string, ChatSlice> | null = null
+  for (const read of reads) {
+    const slice = (chats ?? state.chats).get(read.chatId) ?? EMPTY_SLICE
+    const next = sliceOf(slice, read)
+    if (next === slice) continue
+    chats ??= new Map(state.chats)
+    chats.set(read.chatId, next)
+  }
+  const consent = agent !== 'running' && state.consent.openFor !== null ? { ...state.consent, openFor: null } : state.consent
+  if (chats === null && agent === state.agent && consent === state.consent) return unchanged(state)
+  return unchanged({ ...state, agent, chats: chats ?? state.chats, consent })
+}
+
+function sameChats(state: AgentUiState, chatIds: readonly string[], activeChatId: string | null): boolean {
+  return state.activeChat === activeChatId && state.knownChats.length === chatIds.length && state.knownChats.every((chatId, i) => chatId === chatIds[i])
+}
+
+function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
+  switch (event.type) {
+    case 'ask_opened':
+      return askOpened(state, event.request, event.at)
+    case 'ask_aborted':
+      return state.asks.some((ask) => ask.key === event.key) ? unchanged({ ...state, asks: state.asks.filter((ask) => ask.key !== event.key) }) : unchanged(state)
+    case 'choose':
+      return choose(state, event.key, event.choice, event.at)
+    case 'mode_replied':
+      return modeReplied(state, event.seq, event.reply, event.at)
+    case 'mode_changed':
+      return modeChanged(state, event.mode)
+    case 'free_take_over':
+      return freeTakeOver(state)
+    case 'free_resume':
+      return state.modeCall === null && state.freeTakeOver ? openMode(state, 'resume', { kind: 'free' }) : unchanged(state)
+    case 'view_mounted':
+      return state.modeCall === null ? openMode(state, 'read', { kind: 'mount' }) : unchanged(state)
+    case 'snapshot':
+      return snapshot(state, event.agent, event.chats)
+    case 'chats_known':
+      return sameChats(state, event.chatIds, event.activeChatId) ? unchanged(state) : unchanged({ ...state, knownChats: event.chatIds, activeChat: event.activeChatId })
+    case 'route_focused':
+      return state.route === event.chatId ? unchanged(state) : unchanged({ ...state, route: event.chatId })
+    case 'route_blurred':
+      return state.route === event.chatId ? unchanged({ ...state, route: null }) : unchanged(state)
+    case 'start_tapped':
+    case 'cancel_tapped':
+    case 'consent_agreed':
+    case 'consent_declined':
+    case 'consent_loaded':
+    case 'start_settled':
+    case 'cancel_settled':
+      return unchanged(state)
+  }
+}
+
+function watchedStatus(state: AgentUiState, chatId: string): boolean {
+  const status = state.chats.get(chatId)?.task?.status
+  return status !== undefined && STATUS_RULES[status].watch
+}
+
+function liveChat(state: AgentUiState): string | null {
+  if (state.route !== null && watchedStatus(state, state.route)) return state.route
+  return state.knownChats.find((chatId) => watchedStatus(state, chatId)) ?? null
+}
+
+function holdsUser(state: AgentUiState): boolean {
+  return state.asks.some((ask) => ask.phase !== 'asking') || (state.freeTakeOver && liveChat(state) !== null)
+}
+
+function normalized(reduced: Reduced): Reduced {
+  const state = reduced.state
+  if (state.agent !== 'running' || state.mode !== 'user' || state.modeCall !== null || holdsUser(state)) return reduced
+  const handback = openMode(state, 'resume', { kind: 'handback' })
+  return { state: handback.state, effects: [...handback.effects, ...reduced.effects] }
+}
+
+export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {
+  return normalized(rowOf(state, event))
+}
+
+export type ComposerLock = 'start_open' | 'shopping'
+
+export const STATUS_RULES = {
+  created: { lock: 'start_open', watch: false },
+  running: { lock: 'shopping', watch: true },
+  needs_user: { lock: 'shopping', watch: true },
+  at_payment: { lock: 'shopping', watch: true },
+  user_paying: { lock: 'shopping', watch: true },
+  awaiting_confirmation: { lock: null, watch: false },
+  ordered: { lock: null, watch: false },
+  abandoned: { lock: null, watch: false },
+  aborted: { lock: null, watch: false },
+  expired: { lock: null, watch: false },
+  failed: { lock: null, watch: false },
+} as const satisfies { readonly [S in TaskStatus]: { readonly lock: ComposerLock | null; readonly watch: boolean } }
+
+export type Presentation =
+  | { readonly kind: 'hidden' }
+  | { readonly kind: 'watch'; readonly chatId: string }
+  | { readonly kind: 'take_over'; readonly chatId: string; readonly ask: AskKey | null }
+  | { readonly kind: 'paying'; readonly chatId: string; readonly ask: AskKey }
+
+function resumes(state: AgentUiState, owner: (owner: ModeOwner) => boolean): boolean {
+  return state.modeCall !== null && state.modeCall.call === 'resume' && owner(state.modeCall.owner)
+}
+
+export function presentationOf(state: AgentUiState): Presentation {
+  const owned = state.asks.find((ask) => ask.phase !== 'asking' && !resumes(state, (owner) => owner.kind === 'ask' && owner.key === ask.key))
+  if (owned !== undefined) return owned.family === 'payment' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
+  const live = liveChat(state)
+  if (state.mode === 'user' && state.freeTakeOver && !resumes(state, (owner) => owner.kind === 'free') && live !== null) return { kind: 'take_over', chatId: live, ask: null }
+  if (state.route !== null && watchedStatus(state, state.route)) return { kind: 'watch', chatId: state.route }
+  return { kind: 'hidden' }
+}
+
+export type Surface =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'consent' }
+  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly task: TaskState | null; readonly choices: readonly Choice[]; readonly elsewhere: boolean }
+
+export function surfaceOf(state: AgentUiState): Surface {
+  if (state.consent.openFor !== null) return { kind: 'consent' }
+  const presentation = presentationOf(state)
+  if (presentation.kind === 'paying' || (presentation.kind === 'take_over' && presentation.ask !== null)) return { kind: 'none' }
+  const ask = state.asks.find((candidate) => candidate.phase === 'asking')
+  if (ask === undefined) return { kind: 'none' }
+  return {
+    kind: 'ask',
+    ask,
+    task: state.chats.get(ask.chatId)?.task ?? null,
+    choices: choicesOf(state, ask),
+    elsewhere: ask.chatId !== (state.route ?? state.activeChat),
+  }
 }
