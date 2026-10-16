@@ -1636,6 +1636,7 @@ interface NativeStep {
   readonly before: AgentUiState
   readonly after: AgentUiState
   readonly native: NativeMode
+  readonly pending: number
 }
 
 interface NativeRun {
@@ -1661,7 +1662,7 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
   const steps: NativeStep[] = []
   const apply = (event: UiAction | SystemEvent, at = AT) => {
     const reduced = reduceAgentUi(state, { ...event, at })
-    steps.push({ before: state, after: reduced.state, native })
+    steps.push({ before: state, after: reduced.state, native, pending: events.length })
     state = reduced.state
     for (const effect of reduced.effects) {
       if (effect.type === 'take_over' || effect.type === 'resume' || effect.type === 'read_mode') issued.push({ seq: effect.seq, call: effect.type })
@@ -1749,13 +1750,34 @@ describe('M5: the selectors and the layer frame', () => {
     expect({ quiet: run.quiet, mode: modeOf(run.state), free: isFree(run.state), native: run.native }).toEqual({ quiet: true, mode: 'user', free: true, native: 'user' })
   })
 
-  test.prop([arbNativeScript], params(300))('if the frame view differs before and after an event, the native mode after the event is user and the model mode is not agent', (commands) => {
-    for (const { before, after, native } of nativeRunOf(commands).steps) {
+  test.prop([arbNativeScript], params(300))('when no native event is in flight, a full frame means the native mode is user and the model mode is not agent', (commands) => {
+    for (const { after, native, pending } of nativeRunOf(commands).steps) {
       for (const hidden of PLACEMENTS) {
-        const moved = JSON.stringify(frame(presentationOf(before), hidden).view) !== JSON.stringify(frame(presentationOf(after), hidden).view)
-        if (moved) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
+        if (pending === 0 && frame(presentationOf(after), hidden).full) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
       }
     }
+  })
+
+  it('a touch event that reaches the model after a Start resume started lets the user win for one step, until the native agent event corrects it (N22-R71)', () => {
+    const script: readonly NativeCommand[] = [
+      { kind: 'model', command: { kind: 'consent', event: 2 }, at: AT },
+      { kind: 'model', command: { kind: 'open', chat: 0, id: 0, seed: 0, recovered: false }, at: AT },
+      { kind: 'touch' },
+      { kind: 'model', command: { kind: 'snapshot', chat: 0, status: STATUSES.indexOf('created'), agent: PHASES.indexOf('running'), gone: false, start: 1 }, at: AT },
+      { kind: 'model', command: { kind: 'start', chat: 0, cancel: false }, at: AT },
+      { kind: 'run', outcome: 'ok' },
+      { kind: 'reply' },
+    ]
+    const run = nativeRunOf(script)
+    const glitch = run.steps.filter(({ after, native }) => frame(presentationOf(after), 'transparent').full && native === 'agent')
+    expect(glitch.map(({ pending }) => pending)).toEqual([1])
+    expect({ quiet: run.quiet, native: run.native, mode: modeOf(run.state), asks: run.state.asks.map((ask) => ask.phase), starts: [...run.state.starts.values()] }).toEqual({
+      quiet: true,
+      native: 'agent',
+      mode: 'agent',
+      asks: ['asking'],
+      starts: [{ kind: 'idle', failure: { kind: 'unavailable', reason: 'not_ready' } }],
+    })
   })
 
   it('only a user frame is full, so only a user frame takes touches and VoiceOver (B4, B5)', () => {
