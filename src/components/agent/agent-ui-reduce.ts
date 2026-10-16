@@ -339,8 +339,12 @@ function startsSent(reduced: Reduced): Reduced {
     const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
     return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }
   }
-  const sent = waiting.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'worker' }), state)
-  return { state: sent, effects: [...reduced.effects, ...waiting.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
+  const current = waiting.flatMap(([key, stored]) => {
+    const request = openStartRequest(state, stored.chatId, stored.toolUseId)
+    return request === null ? [] : [[key, request] as const]
+  })
+  const sent = current.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', request, wait: 'worker' }), state)
+  return { state: sent, effects: [...reduced.effects, ...current.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
 }
 
 function startTapped(state: AgentUiState, chatId: string, toolUseId: string): Reduced {

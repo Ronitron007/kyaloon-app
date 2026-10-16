@@ -1212,6 +1212,14 @@ describe('M3: the Start and consent transitions', () => {
     expect(d.state.starts.get(START_KEY)).toEqual({ kind: 'idle', failure: { kind: 'unavailable', reason: 'no_open_start' } })
   })
 
+  it('a Start that waits while a later snapshot lowers the cap sends the lower cap, not the cap of the tap (invariant 10)', () => {
+    const d = startDriver(true)
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: smallProductTask(), step: null }] })
+    const sent = d.send({ type: 'mode_replied', seq: 1, reply: AGENT }).flatMap((effect) => (effect.type === 'start' ? [effect.request.settings.max_total_inr] : []))
+    expect(sent).toEqual([1150])
+  })
+
   it('a Start whose resume does not reply mode agent sends no start, and the card shows not_ready (C2)', () => {
     const replies: readonly ModeReply[] = [{ kind: 'no_view' }, { kind: 'failed' }, USER]
     const seen = replies.map((reply) => {
