@@ -222,7 +222,7 @@ export type StartPhase =
   | { readonly kind: 'cancelling' }
   | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' }
 
-export type UserHold = { readonly kind: 'free' }
+export type UserHold = { readonly kind: 'free' } | { readonly kind: 'stopped'; readonly chatId: string }
 
 export type Control = { readonly mode: 'agent' } | { readonly mode: 'unknown' } | { readonly mode: 'user'; readonly hold: UserHold | null }
 
@@ -443,6 +443,23 @@ export const TAKES_USER_HOLD = {
   payment: false,
 } as const satisfies { readonly [F in AskFamily]: boolean }
 
+function askAborted(state: AgentUiState, key: AskKey): Reduced {
+  const ask = state.asks.find((candidate) => candidate.key === key)
+  if (ask === undefined) return unchanged(state)
+  const rest: AgentUiState = { ...state, asks: state.asks.filter((candidate) => candidate.key !== key) }
+  return unchanged(isHeld(ask) ? withHold(rest, { kind: 'stopped', chatId: ask.chatId }) : rest)
+}
+
+function canFreeResume(state: AgentUiState): boolean {
+  return state.modeCall === null && userHold(state) !== null
+}
+
+function freeResume(state: AgentUiState): Reduced {
+  const hold = userHold(state)
+  if (!canFreeResume(state) || hold === null) return unchanged(state)
+  return hold.kind === 'free' ? openMode(state, 'resume', { kind: 'free' }) : unchanged(withHold(state, null))
+}
+
 function takesUserHold(ask: OpenAsk): boolean {
   return ask.phase === 'asking' && TAKES_USER_HOLD[ask.family]
 }
@@ -584,7 +601,7 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
     case 'ask_opened':
       return askOpened(state, event.request, event.at)
     case 'ask_aborted':
-      return state.asks.some((ask) => ask.key === event.key) ? unchanged({ ...state, asks: state.asks.filter((ask) => ask.key !== event.key) }) : unchanged(state)
+      return askAborted(state, event.key)
     case 'choose':
       return choose(state, event.key, event.choice, event.at)
     case 'mode_replied':
@@ -594,7 +611,7 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
     case 'free_take_over':
       return freeTakeOver(state)
     case 'free_resume':
-      return state.modeCall === null && userHold(state) !== null ? openMode(state, 'resume', { kind: 'free' }) : unchanged(state)
+      return freeResume(state)
     case 'view_mounted':
       return state.modeCall === null ? openMode(state, 'read', { kind: 'mount' }) : unchanged(state)
     case 'snapshot':
@@ -726,7 +743,8 @@ function liveChat(state: AgentUiState): string | null {
 }
 
 function holdsUser(state: AgentUiState): boolean {
-  return state.asks.some(isHeld) || (userHold(state) !== null && liveChat(state) !== null)
+  const hold = userHold(state)
+  return state.asks.some(isHeld) || hold?.kind === 'stopped' || (hold?.kind === 'free' && liveChat(state) !== null)
 }
 
 function normalized(reduced: Reduced): Reduced {
@@ -766,8 +784,10 @@ export function presentationOf(state: AgentUiState): Presentation {
   const resuming = state.modeCall?.call === 'resume'
   const owned = resuming ? undefined : state.asks.find(isHeld)
   if (owned !== undefined) return owned.phase === 'paying' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
+  const hold = resuming ? null : userHold(state)
+  if (hold?.kind === 'stopped') return { kind: 'take_over', chatId: hold.chatId, ask: null }
   const live = liveChat(state)
-  if (userHold(state) !== null && !resuming && live !== null) return { kind: 'take_over', chatId: live, ask: null }
+  if (hold?.kind === 'free' && live !== null) return { kind: 'take_over', chatId: live, ask: null }
   if (state.route !== null && watchedStatus(state, state.route)) return { kind: 'watch', chatId: state.route }
   return { kind: 'hidden' }
 }
@@ -813,7 +833,7 @@ export function surfaceOf(state: AgentUiState): Surface {
 
 export type Banner =
   | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[]; readonly pending: boolean; readonly enabled: readonly Choice[] }
-  | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null }
+  | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null; readonly stopped: boolean }
 
 function askBanner(state: AgentUiState, ask: OpenAsk): Banner {
   return { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask) }
@@ -831,7 +851,7 @@ export function bannerOf(state: AgentUiState): Banner | null {
   if (resuming !== null) return askBanner(state, resuming)
   const presentation = presentationOf(state)
   if (presentation.kind === 'hidden' || presentation.kind === 'watch') return null
-  if (presentation.ask === null) return { kind: 'free', canResume: state.modeCall === null, notice: state.freeNotice }
+  if (presentation.ask === null) return { kind: 'free', canResume: canFreeResume(state), notice: state.freeNotice, stopped: userHold(state)?.kind === 'stopped' }
   const ask = state.asks.find((candidate) => candidate.key === presentation.ask)
   return ask === undefined ? null : askBanner(state, ask)
 }

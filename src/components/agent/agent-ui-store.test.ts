@@ -9,6 +9,7 @@ import { STEP_CLICK, stepStatuses } from '../../agent/client/testing/world'
 import {
   ANSWER_TABLE,
   askKey,
+  bannerOf,
   choicesOf,
   paymentFlagsOf,
   presentationOf,
@@ -184,7 +185,7 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
     expect([await settledAs(answer), store.getState().asks]).toEqual(['aborted', []])
   })
 
-  it('a final task_state aborts a taken-over login ask: no result frame, the ask leaves the state, and the native log shows a resume', async () => {
+  it('a final task_state aborts a taken-over login ask: no result frame, the page stays with the user until Close, and Close hands it back (A4)', async () => {
     const rig = track(createRig())
     const { store, process } = await wired(rig)
     const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
@@ -194,9 +195,48 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
     const held = [store.getState().asks.map((ask) => ask.phase), rig.native.mode(process.id)]
     rig.pump(rig.worker.expire(id))
     await rig.heal()
+    const stopped = { presentation: presentationOf(store.getState()), banner: bannerOf(store.getState()), native: rig.native.mode(process.id), ops: modeOps(rig, process.id) }
+    store.dispatch({ type: 'free_resume' })
+    await rig.heal()
     expect(held).toEqual([['taken_over'], 'user'])
     expect(process.client.task(RIG_CHAT)?.status).toBe('expired')
-    expect([rig.results(id), store.getState().asks, rig.native.mode(process.id), modeOps(rig, process.id)]).toEqual([[], [], 'agent', ['takeOver', 'resume']])
+    expect(stopped).toEqual({
+      presentation: { kind: 'take_over', chatId: RIG_CHAT, ask: null },
+      banner: { kind: 'free', canResume: true, notice: null, stopped: true },
+      native: 'user',
+      ops: ['takeOver'],
+    })
+    expect([rig.results(id), store.getState().asks, rig.native.mode(process.id), modeOps(rig, process.id), presentationOf(store.getState()).kind]).toEqual([
+      [],
+      [],
+      'agent',
+      ['takeOver', 'resume'],
+      'hidden',
+    ])
+  })
+
+  it('a client halt while the user pays keeps the merchant page, starts no hand-back, and Close only hides the page (A4)', async () => {
+    const rig = track(createRig())
+    const { store, process, link } = await wired(rig)
+    const id = rig.issue('stop_at_payment', PAYMENT_SEEDS.plain)
+    await rig.heal()
+    choose(store, 'pay')
+    await rig.heal()
+    const paying = [soleAsk(store).phase, rig.native.mode(process.id)]
+    const broken: Record<string, unknown> = {}
+    Object.defineProperty(broken, 'type', {
+      get() {
+        throw new Error('a frame that breaks the parser')
+      },
+    })
+    process.receive(link, broken)
+    await rig.heal()
+    const halted = { phase: process.client.phase(), agent: store.getState().agent, presentation: presentationOf(store.getState()), native: rig.native.mode(process.id) }
+    store.dispatch({ type: 'free_resume' })
+    await rig.heal()
+    expect(paying).toEqual(['paying', 'user'])
+    expect(halted).toEqual({ phase: 'halted', agent: 'halted', presentation: { kind: 'take_over', chatId: RIG_CHAT, ask: null }, native: 'user' })
+    expect({ ops: modeOps(rig, process.id), presentation: presentationOf(store.getState()).kind, results: rig.results(id) }).toEqual({ ops: ['takeOver'], presentation: 'hidden', results: [] })
   })
 
   it('agentUiFor gives one store and one attachUi call for one agent', () => {

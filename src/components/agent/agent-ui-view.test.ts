@@ -190,7 +190,7 @@ describe('the take-over banner', () => {
   })
 
   it('a free take-over banner shows the free line and the browser notice', () => {
-    expect(bannerTextOf({ kind: 'free', canResume: true, notice: 'browser_not_ready' }, null)).toEqual({
+    expect(bannerTextOf({ kind: 'free', canResume: true, notice: 'browser_not_ready', stopped: false }, null)).toEqual({
       title: null,
       lines: ['You are in control. The agent waits.'],
       notice: 'The browser is not ready. Try again.',

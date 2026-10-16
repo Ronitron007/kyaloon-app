@@ -463,6 +463,41 @@ describe('M2: the ask and mode transitions', () => {
     expect(d.state.asks).toEqual([])
   })
 
+  it('an abort of a paying ask keeps the page with the user, the banner says the agent stopped, and Close hands the page back (A4)', () => {
+    const d = watching('user_paying')
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const aborted = d.send({ type: 'ask_aborted', key: PAYMENT_KEY })
+    const kept = { aborted, presentation: presentationOf(d.state), banner: bannerOf(d.state) }
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const ended = presentationOf(d.state)
+    expect({ kept, ended, close: d.send({ type: 'free_resume' }), owner: d.state.modeCall?.owner }).toEqual({
+      kept: { aborted: [], presentation: { kind: 'take_over', chatId: CHAT, ask: null }, banner: { kind: 'free', canResume: true, notice: null, stopped: true } },
+      ended: { kind: 'take_over', chatId: CHAT, ask: null },
+      close: [{ type: 'resume', seq: 2 }],
+      owner: { kind: 'handback' },
+    })
+  })
+
+  it('an abort of a held ask while the client halts starts no hand-back, and Close only hides the page (A4)', () => {
+    const d = driver()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const aborted = d.send({ type: 'ask_aborted', key: HANDOFF_KEY })
+    const halted = d.send({ type: 'snapshot', agent: 'halted', chats: [{ chatId: CHAT, task: null, step: null }] })
+    const kept = presentationOf(d.state)
+    expect({ aborted, halted, kept, close: d.send({ type: 'free_resume' }), after: presentationOf(d.state), mode: modeOf(d.state) }).toEqual({
+      aborted: [],
+      halted: [],
+      kept: { kind: 'take_over', chatId: CHAT, ask: null },
+      close: [],
+      after: { kind: 'hidden' },
+      mode: 'user',
+    })
+  })
+
   it('an abort removes the ask, and a later reply for its mode call sends no answer and only hands back', () => {
     const d = driver()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
@@ -1317,9 +1352,9 @@ describe('M5: the selectors and the layer frame', () => {
     expect(bannerOf(login.state)).toEqual({ kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'] })
     const free = watching()
     free.send({ type: 'mode_changed', mode: 'user' })
-    expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: true, notice: null })
+    expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: true, notice: null, stopped: false })
     free.send({ type: 'view_mounted' })
-    expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: false, notice: null })
+    expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: false, notice: null, stopped: false })
   })
 
   it('banner: while the resume of a held ask runs, the banner keeps that ask with its exits on and its own button pending, and an exit still answers (B2)', () => {
