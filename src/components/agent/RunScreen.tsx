@@ -1,10 +1,11 @@
 import { useCallback, type ReactElement } from 'react'
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native'
-import { router, useFocusEffect } from 'expo-router'
+import { useFocusEffect } from 'expo-router'
 import { Button, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ACTION_STATUS_COPY, NOTICE_COPY, RUN_COPY, START_CARD_COPY, STATUS_COPY } from './agent-ui-copy'
 import { STATUS_RULES, runViewOf, watchHeight, type AskNotice, type RunView } from './agent-ui-model'
+import { backToChat } from './agent-routes'
 import { useAgentUiDispatch, useAgentUiState } from './AgentUiProvider'
 
 export function StepFeed({ chatId }: { readonly chatId: string }): ReactElement | null {
@@ -42,11 +43,6 @@ function RunStatus({ view, notice }: { readonly view: RunView | null; readonly n
       {notice === null ? null : <Text className="text-base text-warning">{NOTICE_COPY[notice]}</Text>}
     </View>
   )
-}
-
-function backToChat(): void {
-  if (router.canGoBack()) router.back()
-  else router.replace('/')
 }
 
 export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement {

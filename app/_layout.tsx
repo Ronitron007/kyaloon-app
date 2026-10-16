@@ -8,7 +8,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { Uniwind, useCSSVariable } from 'uniwind'
 import { createProductionAgent } from '../src/agent/client/production'
-import { AgentBrowserLayer } from '../src/components/agent/AgentBrowserLayer'
+import { ChatBrowserLayer } from '../src/components/agent/AgentBrowserLayer'
 import { ChatAgentUi } from '../src/components/agent/AgentUiProvider'
 import { ChatProvider } from '../src/components/chat/ChatProvider'
 import { cssColor } from '../src/lib/css-color'
@@ -30,7 +30,7 @@ export default function RootLayout() {
                 <StatusBar style="dark" />
                 <ChatAgentUi>
                   <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
-                  <AgentBrowserLayer />
+                  <ChatBrowserLayer />
                 </ChatAgentUi>
               </ChatProvider>
             </AuthProvider>

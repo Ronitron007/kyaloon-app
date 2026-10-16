@@ -136,8 +136,10 @@ interface AskBase {
   readonly notice: AskNotice | null
 }
 
+type ListingAskInput = ConfirmListingInput & { readonly verdict: Exclude<ListingVerdict, 'exact'> }
+
 interface AskShapes {
-  readonly listing: { readonly input: ConfirmListingInput; readonly phase: 'asking' }
+  readonly listing: { readonly input: ListingAskInput; readonly phase: 'asking' }
   readonly resolve: { readonly input: RequestHandoffInput; readonly phase: 'asking' | 'taken_over' }
   readonly commit: { readonly input: RequestHandoffInput; readonly phase: 'asking' | 'taken_over' }
   readonly approve: { readonly input: RequestHandoffInput; readonly phase: 'asking' }
@@ -158,8 +160,10 @@ export function openAskOf(request: ControlRequest, at: number): OpenAsk | null {
     notice: null,
   }
   switch (request.tool) {
-    case 'confirm_listing':
-      return request.input.verdict === 'exact' ? null : { ...base, family: 'listing', input: request.input, phase: 'asking' }
+    case 'confirm_listing': {
+      const verdict = request.input.verdict
+      return verdict === 'exact' ? null : { ...base, family: 'listing', input: { ...request.input, verdict }, phase: 'asking' }
+    }
     case 'stop_at_payment':
       return { ...base, family: 'payment', input: request.input, phase: 'asking' }
     case 'request_handoff':

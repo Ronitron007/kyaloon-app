@@ -4,8 +4,8 @@ import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
-import { choicesOf, initialState, openAskOf, startRequestOf, type AgentUiState, type OpenAsk } from './agent-ui-model'
-import { askCopyOf, bannerTextOf, choiceTone, clockTime, inrDigits, listingRowsOf, reviewOf, rupees, startDeadlineOf, startFactsOf } from './agent-ui-view'
+import { askKey, choicesOf, initialState, openAskOf, reduceAgentUi, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
+import { askCopyOf, bannerTextOf, busyLineOf, choiceTone, clockTime, closedLineOf, inrDigits, listingRowsOf, reviewOf, rupees, startCardFor, startDeadlineOf, startFactsOf, freeActionOf, choiceButtonsOf } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const START = 'toolu_start'
@@ -14,17 +14,36 @@ function runningTask(): TaskState {
   return rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status: 'running' })
 }
 
-function seedStartTask(): TaskState {
+interface StartTaskShape {
+  readonly identity?: Partial<TaskState['spec']['identity']>
+  readonly caps?: Partial<TaskState['spec']['caps']>
+  readonly settings?: TaskState['settings']
+  readonly grantTarget?: string
+}
+
+function seedStartTask(shape: StartTaskShape = {}): TaskState {
   const spec = rigSpec()
   const [target] = spec.targets
   if (target === undefined) throw new Error('the rig spec has no target')
+  const second = { ...target, targetId: 't2', merchantName: 'Second store', expectedPriceInr: 600, priceSource: 'live' }
+  const grant = shape.grantTarget === undefined ? {} : { start_grant: { request_id: rigUuid(7), target_id: shape.grantTarget, expires_at: 1 } }
   const parsed = parseContract('TaskState', {
-    ...rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status: 'created', settings: null, active_run_id: null }),
+    ...rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status: 'created', settings: shape.settings ?? null, active_run_id: null }),
     pending: { tool_use_id: START, name: 'start_purchase_task', phase: 'start', expires_at: new Date(2026, 9, 16, 15, 5).getTime() },
-    spec: { ...spec, targets: [{ ...target, expectedPriceInr: 500, priceSource: 'seed' }], caps: { ...spec.caps, quantity: 1, max_unit_price_inr: 650, max_total_inr: 1150 } },
+    spec: {
+      ...spec,
+      identity: { ...spec.identity, ...shape.identity },
+      targets: [{ ...target, expectedPriceInr: 500, priceSource: 'seed' }, second],
+      caps: { ...spec.caps, quantity: 1, max_unit_price_inr: 650, max_total_inr: 1150, ...shape.caps },
+    },
+    ...grant,
   })
   if (!parsed.ok) throw new Error(`the seed task fails TaskState: ${JSON.stringify(parsed.errors)}`)
   return parsed.value
+}
+
+function productOf(brand: string, name: string): string | undefined {
+  return listingRowsOf(LISTING_SEEDS.unsure, seedStartTask({ identity: { brand, name } })).chose[0]
 }
 
 type Seeded = DistributiveOmit<ControlRequest, 'chatId' | 'toolUseId' | 'recovered'>
@@ -81,11 +100,20 @@ describe('money and time', () => {
   })
 })
 
+describe('the product line', () => {
+  it('does not repeat the brand when the name starts with it, in any case', () => {
+    expect([productOf('Lab', 'Lab item'), productOf('lab', 'LAB item'), productOf('Lab', 'Lab')]).toEqual(['Lab item', 'LAB item', 'Lab'])
+  })
+
+  it('keeps the brand when the name only starts with the same letters, or does not start with the brand', () => {
+    expect([productOf('Lab', 'Laboratory item'), productOf('MuscleBlaze', 'Biozyme Whey')]).toEqual(['Lab Laboratory item', 'MuscleBlaze Biozyme Whey'])
+  })
+})
+
 describe('the Start card facts', () => {
   it('show the clamped total limit, the store host and an estimate label on a seed price', () => {
-    const task = seedStartTask()
-    expect(startFactsOf(task, startRequestOf(CHAT, task))).toEqual([
-      { label: 'Product', value: 'Lab Lab item', strong: false },
+    expect(startFactsOf(seedStartTask())).toEqual([
+      { label: 'Product', value: 'Lab item', strong: false },
       { label: 'Pack', value: '907 g · 24 g powder', strong: false },
       { label: 'Store', value: 'blinkit.com', strong: false },
       { label: 'Price', value: '₹500 (estimate)', strong: false },
@@ -95,8 +123,48 @@ describe('the Start card facts', () => {
     ])
   })
 
+  it('with no settings, the total limit is the default limit clamped to the cap, the same limit that the Start request sends', () => {
+    const task = seedStartTask({ caps: { max_total_inr: 20000 } })
+    const total = startFactsOf(task).find((fact) => fact.label === 'Total limit')
+    expect({ shown: total?.value, sent: startRequestOf(CHAT, task)?.settings.max_total_inr }).toEqual({ shown: '₹5,000', sent: 5000 })
+  })
+
+  it('after the grant, the store, the price and the total limit come from the granted target and the stored settings', () => {
+    const facts = startFactsOf(seedStartTask({ grantTarget: 't2', settings: { max_total_inr: 900, auto_pick_address: false, auto_apply_coupon: false } }))
+    expect(facts.filter((fact) => ['Store', 'Price', 'Total limit'].includes(fact.label)).map((fact) => fact.value)).toEqual(['Second store', '₹600', '₹900'])
+  })
+
   it('the deadline names the local close time of the open Start', () => {
     expect(startDeadlineOf(seedStartTask())).toBe('This request closes at 3:05 pm.')
+  })
+})
+
+describe('the Start card state and lines', () => {
+  const halted: AgentUiState = { ...initialState(true), agent: 'halted' }
+
+  it('a card in history shows the decoded result when no agent store exists or the agent halted', () => {
+    const cards = [startCardFor(null, CHAT, START, 'started'), startCardFor(halted, CHAT, START, 'cancelled'), startCardFor(null, CHAT, START, 'contract_mismatch')]
+    expect(cards.map((card) => (card.kind === 'open' ? null : closedLineOf(card)))).toEqual([
+      'The agent works in the store.',
+      'You cancelled this order.',
+      'This order request is closed.',
+    ])
+  })
+
+  it('with no decoded result, a card says that the agent is not available or stopped', () => {
+    const cards = [startCardFor(null, CHAT, START, null), startCardFor(halted, CHAT, START, null)]
+    expect(cards.map((card) => (card.kind === 'open' ? null : closedLineOf(card)))).toEqual([
+      'The buying agent is not available on this connection.',
+      'The agent stopped. Restart the app to continue.',
+    ])
+  })
+
+  it('a Start that the cancel did not stop says that the cancel came too late', () => {
+    expect(closedLineOf({ kind: 'closed', outcome: 'started', canWatch: true, cancelLate: true })).toBe('The cancel came too late. The agent works in the store.')
+  })
+
+  it('each busy phase has its own line', () => {
+    expect([busyLineOf('starting'), busyLineOf('cancelling'), busyLineOf('consent')]).toEqual(['Starting', 'Cancelling', 'Read the notice to continue.'])
   })
 })
 
@@ -139,6 +207,11 @@ describe('the ask card copy', () => {
     expect({ title: copy.title, body: copy.body, facts: copy.facts }).toEqual({ title: 'The total is above your limit', body: null, facts: [] })
   })
 
+  it('a resolve card and a commit card show no limit facts, also for a commit approval', () => {
+    const facts = [HANDOFF_SEEDS.login, APPROVAL_SEEDS.commit_method_selected].map((input) => askCopyOf(askOf({ tool: 'request_handoff', input }), runningTask()).facts)
+    expect(facts).toEqual([[], []])
+  })
+
   it('a recovered ask and a browser notice add their fixed lines', () => {
     const ask = askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }, true)
     const copy = askCopyOf({ ...ask, notice: 'browser_not_ready' }, runningTask())
@@ -146,7 +219,7 @@ describe('the ask card copy', () => {
   })
 
   it('a listing card shows the chosen product from the task and the page facts from the agent', () => {
-    expect(listingRowsOf(LISTING_SEEDS.different_pack, runningTask())).toEqual({ chose: ['Lab Lab item', '907 g · 24 g powder'], onPage: ['Whey Protein 2 kg', '2 kg'] })
+    expect(listingRowsOf(LISTING_SEEDS.different_pack, runningTask())).toEqual({ chose: ['Lab item', '907 g · 24 g powder'], onPage: ['Whey Protein 2 kg', '2 kg'] })
   })
 })
 
@@ -162,6 +235,11 @@ describe('the review card', () => {
       ],
       flags: ['The total is above your limit of ₹3,000.', 'The quantity is not 1.', 'The total does not match the lines, fees and discount. Check the total on the page.'],
     })
+  })
+
+  it('with no settings, the total flag fills the default limit clamped to the cap', () => {
+    const view = reviewOf({ ...PAYMENT_SEEDS.plain, lines: [{ title: 'Whey Protein 1 kg', quantity: 1, unit_price_inr: 2499, line_total_inr: 6000 }], total_inr: 6000 }, seedStartTask({ caps: { max_total_inr: 20000 } }))
+    expect(view.flags).toContain('The total is above your limit of ₹5,000.')
   })
 
   it('shows a discount as a minus amount and a coupon by its code', () => {
@@ -195,6 +273,60 @@ describe('the take-over banner', () => {
       lines: ['You are in control. The agent waits.'],
       notice: 'The browser is not ready. Try again.',
     })
+  })
+})
+
+describe('the free banner', () => {
+  it('a free take-over waits for the user and offers Resume agent', () => {
+    const banner: Extract<Banner, { readonly kind: 'free' }> = { kind: 'free', canResume: true, notice: null, stopped: false }
+    expect({ lines: bannerTextOf(banner, null).lines, action: freeActionOf(banner) }).toEqual({ lines: ['You are in control. The agent waits.'], action: 'Resume agent' })
+  })
+
+  it('a stopped hold says that the agent stopped and offers Close, not Resume agent', () => {
+    const banner: Extract<Banner, { readonly kind: 'free' }> = { kind: 'free', canResume: true, notice: null, stopped: true }
+    expect({ lines: bannerTextOf(banner, null).lines, action: freeActionOf(banner) }).toEqual({
+      lines: ['The agent stopped. The page stays open. Tap Close when you finish.'],
+      action: 'Close',
+    })
+  })
+})
+
+function stateAfter(events: readonly (UiAction | SystemEvent)[]): AgentUiState {
+  return events.reduce((state, event) => reduceAgentUi(state, { ...event, at: 0 }).state, initialState(true))
+}
+
+describe('the choice button rows', () => {
+  const opened: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: false, input: PAYMENT_SEEDS.plain } }
+  const tapPay: UiAction = { type: 'choose', key: askKey(CHAT, 'toolu_pay'), choice: 'pay' }
+
+  function rowOf(state: AgentUiState, live: boolean) {
+    const surface = surfaceOf(state)
+    if (surface.kind !== 'ask') throw new Error(`expected an ask surface, got ${surface.kind}`)
+    return choiceButtonsOf(surface.choices, surface.enabled, live).map((button) => [button.label, button.disabled])
+  }
+
+  it('during the I will pay call, every button keeps its slot and only I will pay is off, so Do not buy never moves under the finger', () => {
+    expect({ before: rowOf(stateAfter([opened]), true), during: rowOf(stateAfter([opened, tapPay]), true) }).toEqual({
+      before: [
+        ['I will pay', false],
+        ['Do not buy', false],
+      ],
+      during: [
+        ['I will pay', true],
+        ['Do not buy', false],
+      ],
+    })
+  })
+
+  it('a closing card turns every button off, so a late tap answers nothing', () => {
+    expect(rowOf(stateAfter([opened]), false)).toEqual([
+      ['I will pay', true],
+      ['Do not buy', true],
+    ])
+  })
+
+  it('each button keeps the tone of its choice in the full list', () => {
+    expect(choiceButtonsOf(['pay', 'do_not_buy'], ['do_not_buy'], true).map((button) => button.tone)).toEqual(['primary', 'danger-soft'])
   })
 })
 

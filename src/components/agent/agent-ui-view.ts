@@ -1,12 +1,14 @@
 import { toPaise, type ConfirmListingInput, type Identity, type RequestHandoffInput, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
-import type { StartRequest } from '../../agent/client'
 import {
   APPROVAL_COPY,
   BANNER_COPY,
+  CHOICE_LABEL,
+  CLOSE_PAGE,
   HANDOFF_COPY,
   NOTICE_COPY,
   PAYMENT_FLAG_COPY,
   RECOVERED_COPY,
+  RESUME_AGENT,
   REVIEW_COPY,
   SHEET_COPY,
   START_CARD_COPY,
@@ -17,7 +19,21 @@ import {
   fill,
   type CardCopy,
 } from './agent-ui-copy'
-import { paymentFlagsOf, type AskFamily, type Banner, type Choice, type OpenAsk } from './agent-ui-model'
+import {
+  UNAVAILABLE_CARD,
+  agentTargetOf,
+  paymentFlagsOf,
+  startCardOf,
+  totalLimitOf,
+  type AgentUiState,
+  type AskFamily,
+  type AskOf,
+  type Banner,
+  type Choice,
+  type DecodedStart,
+  type OpenAsk,
+  type StartCardView,
+} from './agent-ui-model'
 
 export interface FactRow {
   readonly label: string
@@ -83,8 +99,14 @@ function row(label: string, value: string, strong = false): FactRow {
   return { label, value, strong }
 }
 
+function startsWithBrand(identity: Identity): boolean {
+  const head = identity.name.slice(0, identity.brand.length)
+  const next = identity.name.charAt(identity.brand.length)
+  return head.toLowerCase() === identity.brand.toLowerCase() && (next === '' || /\s/.test(next))
+}
+
 function productLine(identity: Identity): string {
-  return `${identity.brand} ${identity.name}`
+  return startsWithBrand(identity) ? identity.name : `${identity.brand} ${identity.name}`
 }
 
 function packLine(identity: Identity): string {
@@ -92,19 +114,17 @@ function packLine(identity: Identity): string {
   return [...pack, `${identity.strengthPerServing} ${identity.strengthUnit} ${identity.form}`].join(' · ')
 }
 
-export function startFactsOf(task: TaskState, request: StartRequest | null): readonly FactRow[] {
-  const targetId = request?.targetId ?? task.start_grant?.target_id
-  const target = task.spec.targets.find((candidate) => candidate.targetId === targetId) ?? task.spec.targets[0]
-  const totalLimit = request?.settings.max_total_inr ?? task.settings?.max_total_inr ?? task.spec.caps.max_total_inr
-  const price = target === undefined ? [] : [row(START_CARD_COPY.price, target.priceSource === 'seed' ? `${rupees(target.expectedPriceInr)} ${START_CARD_COPY.estimate}` : rupees(target.expectedPriceInr))]
+export function startFactsOf(task: TaskState): readonly FactRow[] {
+  const target = agentTargetOf(task)
+  const price = target === null ? [] : [row(START_CARD_COPY.price, target.priceSource === 'seed' ? `${rupees(target.expectedPriceInr)} ${START_CARD_COPY.estimate}` : rupees(target.expectedPriceInr))]
   return [
     row(START_CARD_COPY.product, productLine(task.spec.identity)),
     row(START_CARD_COPY.pack, packLine(task.spec.identity)),
-    ...(target === undefined ? [] : [row(START_CARD_COPY.store, target.merchantName ?? target.domain)]),
+    ...(target === null ? [] : [row(START_CARD_COPY.store, target.merchantName ?? target.domain)]),
     ...price,
     row(START_CARD_COPY.quantity, String(task.spec.caps.quantity)),
     row(START_CARD_COPY.unitLimit, rupees(task.spec.caps.max_unit_price_inr)),
-    row(START_CARD_COPY.totalLimit, rupees(totalLimit), true),
+    row(START_CARD_COPY.totalLimit, rupees(totalLimitOf(task)), true),
   ]
 }
 
@@ -112,11 +132,61 @@ export function startDeadlineOf(task: TaskState): string | null {
   return task.pending === null ? null : fill(START_CARD_COPY.deadline, { time: clockTime(task.pending.expires_at) })
 }
 
+export type ClosedStartCard = Exclude<StartCardView, { readonly kind: 'open' }>
+
+export type StartBusy = NonNullable<Extract<StartCardView, { readonly kind: 'open' }>['busy']>
+
+type ClosedOutcome = Extract<StartCardView, { readonly kind: 'closed' }>['outcome']
+
+const DECODED_OUTCOME: { readonly [D in DecodedStart]: ClosedOutcome } = {
+  started: 'started',
+  cancelled: 'cancelled',
+  contract_mismatch: 'gone',
+}
+
+export function startCardFor(state: AgentUiState | null, chatId: string, toolUseId: string, decoded: DecodedStart | null): StartCardView {
+  const card = state === null ? UNAVAILABLE_CARD : startCardOf(state, chatId, toolUseId, decoded)
+  if (card.kind !== 'unavailable' || decoded === null) return card
+  return { kind: 'closed', outcome: DECODED_OUTCOME[decoded], canWatch: false, cancelLate: false }
+}
+
+const OUTCOME_LINE: { readonly [O in ClosedOutcome]: string } = {
+  started: START_CARD_COPY.started,
+  cancelled: START_CARD_COPY.cancelled,
+  gone: START_CARD_COPY.gone,
+}
+
+const UNAVAILABLE_LINE: { readonly [R in Extract<StartCardView, { readonly kind: 'unavailable' }>['reason']]: string } = {
+  no_agent: START_CARD_COPY.noAgent,
+  halted: START_CARD_COPY.halted,
+}
+
+export function closedLineOf(card: ClosedStartCard): string {
+  switch (card.kind) {
+    case 'unavailable':
+      return UNAVAILABLE_LINE[card.reason]
+    case 'waiting':
+      return START_CARD_COPY.waiting
+    case 'closed':
+      return card.cancelLate ? START_CARD_COPY.cancelLate : OUTCOME_LINE[card.outcome]
+  }
+}
+
+const BUSY_LINE: { readonly [B in StartBusy]: string } = {
+  starting: START_CARD_COPY.starting,
+  cancelling: START_CARD_COPY.cancelling,
+  consent: START_CARD_COPY.consent,
+}
+
+export function busyLineOf(busy: StartBusy): string {
+  return BUSY_LINE[busy]
+}
+
 function limitValues(task: TaskState | null): Readonly<Record<string, string>> {
   if (task === null) return {}
   return {
     max_unit_price_inr: inrDigits(task.spec.caps.max_unit_price_inr),
-    max_total_inr: inrDigits(task.settings?.max_total_inr ?? task.spec.caps.max_total_inr),
+    max_total_inr: inrDigits(totalLimitOf(task)),
     quantity: String(task.spec.caps.quantity),
   }
 }
@@ -130,10 +200,17 @@ function handoffCopy(input: RequestHandoffInput): CardCopy {
   return input.kind === 'approval' && input.approval !== undefined ? APPROVAL_COPY[input.approval] : HANDOFF_COPY[input.kind]
 }
 
-function handoffFacts(input: RequestHandoffInput): readonly string[] {
-  if (input.kind === 'outside_host') return [SHEET_COPY.website]
-  if (input.kind !== 'approval' || input.approval === 'commit_method_selected') return []
-  return [SHEET_COPY.unitLimit, SHEET_COPY.totalLimit]
+const LIMIT_FACTS = [SHEET_COPY.unitLimit, SHEET_COPY.totalLimit]
+
+function handoffFacts(ask: AskOf<'resolve'> | AskOf<'commit'> | AskOf<'approve'>): readonly string[] {
+  switch (ask.family) {
+    case 'resolve':
+    case 'commit':
+      return []
+    case 'approve':
+      if (ask.input.kind === 'outside_host') return [SHEET_COPY.website]
+      return ask.input.kind === 'approval' ? LIMIT_FACTS : []
+  }
 }
 
 function notesOf(ask: OpenAsk): readonly string[] {
@@ -144,7 +221,7 @@ export function askCopyOf(ask: OpenAsk, task: TaskState | null): AskCopy {
   const notes = notesOf(ask)
   switch (ask.family) {
     case 'listing': {
-      const copy = ask.input.verdict === 'exact' ? VERDICT_COPY.unsure : VERDICT_COPY[ask.input.verdict]
+      const copy = VERDICT_COPY[ask.input.verdict]
       return { title: copy.title, body: copy.body, facts: [], agentSays: ask.input.evidence, notes }
     }
     case 'payment':
@@ -154,7 +231,7 @@ export function askCopyOf(ask: OpenAsk, task: TaskState | null): AskCopy {
     case 'approve': {
       const copy = handoffCopy(ask.input)
       const values = ask.input.host === undefined ? limitValues(task) : { ...limitValues(task), host: ask.input.host }
-      const facts = handoffFacts(ask.input).flatMap((line) => complete(line, values) ?? [])
+      const facts = handoffFacts(ask).flatMap((line) => complete(line, values) ?? [])
       return { title: copy.title, body: complete(copy.body, values), facts, agentSays: ask.input.reason, notes }
     }
   }
@@ -198,13 +275,17 @@ const BANNER_LINES: { readonly [F in AskFamily]: readonly string[] } = {
 }
 
 export function bannerTextOf(banner: Banner, task: TaskState | null): BannerText {
-  if (banner.kind === 'free') return { title: null, lines: [BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice] }
+  if (banner.kind === 'free') return { title: null, lines: [banner.stopped ? BANNER_COPY.stopped : BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice] }
   const { ask } = banner
   return {
     title: ask.family === 'payment' ? null : askCopyOf(ask, task).title,
     lines: BANNER_LINES[ask.family],
     notice: ask.notice === null ? null : NOTICE_COPY[ask.notice],
   }
+}
+
+export function freeActionOf(banner: Extract<Banner, { readonly kind: 'free' }>): string {
+  return banner.stopped ? CLOSE_PAGE : RESUME_AGENT
 }
 
 const CHOICE_ROLE: { readonly [C in Choice]: 'forward' | 'other' | 'ending' } = {
@@ -227,4 +308,15 @@ export function choiceTone(choices: readonly Choice[], choice: Choice): ChoiceTo
   const role = CHOICE_ROLE[choice]
   if (role === 'ending') return 'danger-soft'
   return role === 'forward' && choices[0] === choice ? 'primary' : 'secondary'
+}
+
+export interface ChoiceButton {
+  readonly choice: Choice
+  readonly label: string
+  readonly tone: ChoiceTone
+  readonly disabled: boolean
+}
+
+export function choiceButtonsOf(choices: readonly Choice[], enabled: readonly Choice[], live: boolean): readonly ChoiceButton[] {
+  return choices.map((choice) => ({ choice, label: CHOICE_LABEL[choice], tone: choiceTone(choices, choice), disabled: !live || !enabled.includes(choice) }))
 }
