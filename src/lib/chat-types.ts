@@ -1,3 +1,4 @@
+import type { StartPurchaseTaskResult } from '../agent/agent-contracts'
 import type { AgentStep, AgentStepsContent } from './chat/agent-steps'
 
 export interface ChatMetadata {
@@ -166,6 +167,12 @@ export interface ProductRenderContent {
   streaming?: boolean
 }
 
+export interface StartPurchaseTaskContent {
+  tool_type: 'start_purchase_task'
+  tool_use_id: string
+  result?: StartPurchaseTaskResult['status']
+}
+
 export type ToolUseContent =
   | ProductRenderContent
   | SupplementSuggestionsContent
@@ -178,6 +185,7 @@ export type ToolUseContent =
   | MultipleChoiceAnswersContent
   | SafetyVerdictContent
   | ConversationStartersContent
+  | StartPurchaseTaskContent
 
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'tool_use' | 'agent_steps'
