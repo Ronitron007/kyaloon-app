@@ -1,5 +1,13 @@
-import { parseContract, submissionDigestInput, type BrowserStep } from '../../agent-contracts'
+import {
+  parseContract,
+  submissionDigestInput,
+  type BrowserStep,
+  type ConfirmListingInput,
+  type RequestHandoffInput,
+  type StopAtPaymentInput,
+} from '../../agent-contracts'
 import { buildLabContext, labTaskId } from '../../browser/lab'
+import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from './control-seeds'
 import { createFakeWorker, type WorkerOut } from './fake-worker'
 
 const LAB_PAGE_URL = 'https://example.com/'
@@ -9,9 +17,64 @@ const LAB_STEP: BrowserStep = {
   actions: [{ type: 'get_page_info' }, { type: 'scroll', direction: 'down' }],
 }
 
-export const LAB_COMMANDS = ['task', 'step', 'step-drop-ack', 'status'] as const
+export const LAB_COMMANDS = ['task', 'step', 'step-drop-ack', 'status', 'listing', 'handoff', 'approval', 'pay'] as const
 
-type LabCommand = (typeof LAB_COMMANDS)[number]
+export type LabCommand = (typeof LAB_COMMANDS)[number]
+
+export interface LabLine {
+  readonly name: LabCommand
+  readonly args: readonly string[]
+}
+
+type ControlCall =
+  | { readonly tool: 'confirm_listing'; readonly input: ConfirmListingInput }
+  | { readonly tool: 'request_handoff'; readonly input: RequestHandoffInput }
+  | { readonly tool: 'stop_at_payment'; readonly input: StopAtPaymentInput }
+
+type LabCall = { readonly kind: 'task' | 'step' | 'step-drop-ack' | 'status' } | ({ readonly kind: 'control' } & ControlCall)
+
+interface LabUsage {
+  readonly line: LabLine
+  readonly call: LabCall
+}
+
+function usages<I>(name: LabCommand, seeds: Readonly<Record<string, I>>, call: (input: I) => ControlCall): LabUsage[] {
+  return Object.entries(seeds).map(([key, input]) => ({ line: { name, args: [key] }, call: { kind: 'control', ...call(input) } }))
+}
+
+const LAB_USAGES: readonly LabUsage[] = [
+  { line: { name: 'task', args: [] }, call: { kind: 'task' } },
+  { line: { name: 'step', args: [] }, call: { kind: 'step' } },
+  { line: { name: 'step-drop-ack', args: [] }, call: { kind: 'step-drop-ack' } },
+  { line: { name: 'status', args: [] }, call: { kind: 'status' } },
+  ...usages('listing', LISTING_SEEDS, (input) => ({ tool: 'confirm_listing', input })),
+  ...usages('handoff', HANDOFF_SEEDS, (input) => ({ tool: 'request_handoff', input })),
+  ...usages('approval', APPROVAL_SEEDS, (input) => ({ tool: 'request_handoff', input })),
+  { line: { name: 'pay', args: [] }, call: { kind: 'control', tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain } },
+  { line: { name: 'pay', args: ['flagged'] }, call: { kind: 'control', tool: 'stop_at_payment', input: PAYMENT_SEEDS.flagged } },
+]
+
+function usageText(line: LabLine): string {
+  return [line.name, ...line.args].join(' ')
+}
+
+export function parseLabLine(line: string): LabLine | null {
+  const [name, ...args] = line.trim().split(/\s+/)
+  if (name === undefined || !isLabCommand(name)) return null
+  return { name, args }
+}
+
+function findUsage(line: LabLine): LabUsage | undefined {
+  const text = usageText(line)
+  return LAB_USAGES.find((usage) => usageText(usage.line) === text)
+}
+
+function allowedFor(line: LabLine | null): string {
+  if (line === null) return LAB_COMMANDS.join(', ')
+  return LAB_USAGES.filter((usage) => usage.line.name === line.name)
+    .map((usage) => usageText(usage.line))
+    .join(', ')
+}
 
 export interface LabWorkerOptions {
   readonly chatId: string
@@ -104,8 +167,15 @@ export function createLabWorker(options: LabWorkerOptions): LabWorker {
     return []
   }
 
-  const run = (command: LabCommand): readonly WorkerOut[] => {
-    switch (command) {
+  const issueControl = (command: string, call: ControlCall): readonly WorkerOut[] => {
+    const { toolUseId, out } = worker.issue(call.tool, call.input)
+    issued.push(toolUseId)
+    write({ command, tool: call.tool, tool_use_id: toolUseId })
+    return out
+  }
+
+  const run = (command: string, call: LabCall): readonly WorkerOut[] => {
+    switch (call.kind) {
       case 'task':
         return createTask()
       case 'step':
@@ -114,6 +184,8 @@ export function createLabWorker(options: LabWorkerOptions): LabWorker {
         return issueStep(true)
       case 'status':
         return status()
+      case 'control':
+        return issueControl(command, call)
     }
   }
 
@@ -145,15 +217,17 @@ export function createLabWorker(options: LabWorkerOptions): LabWorker {
     closeCode: (connectionId) => worker.closeCode(connectionId),
 
     command: (line) => {
-      const name = line.trim()
-      if (!isLabCommand(name)) {
-        write({ command: name, error: `use one of: ${LAB_COMMANDS.join(', ')}` })
+      const parsed = parseLabLine(line)
+      const usage = parsed === null ? undefined : findUsage(parsed)
+      if (usage === undefined) {
+        write({ command: line.trim(), error: `use one of: ${allowedFor(parsed)}` })
         return []
       }
+      const command = usageText(usage.line)
       try {
-        return sent(run(name))
+        return sent(run(command, usage.call))
       } catch (error) {
-        write({ command: name, error: errorText(error) })
+        write({ command, error: errorText(error) })
         return []
       }
     },
