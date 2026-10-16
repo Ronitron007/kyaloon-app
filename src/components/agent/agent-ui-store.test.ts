@@ -11,6 +11,7 @@ import {
   askKey,
   choicesOf,
   paymentFlagsOf,
+  presentationOf,
   startCardOf,
   startKey,
   surfaceOf,
@@ -669,5 +670,27 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     expect(failed).toEqual(['unknown', 'user', ['resume']])
     expect([payloads(rig, start, 'status'), pages(rig, start)]).toEqual([['started'], [[PAGE_URL, undefined]]])
     expect(nativeOps(rig, process.id)).toEqual(['resume', 'resume', 'configureTask', 'loadUrl'])
+  })
+})
+
+describe.each(['before_reply', 'after_reply'] as const)('the mode calls with the echo event %s', (order) => {
+  it('I cannot do this during the Take over call sends declined, and the page goes back to the agent (A2)', async () => {
+    const rig = track(createRig())
+    rig.native.echoOrder(order)
+    const { store, process } = await wired(rig)
+    const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
+    await rig.heal()
+    choose(store, 'take_over')
+    choose(store, 'cannot')
+    await rig.heal()
+    const state = store.getState()
+    expect({
+      outcome: payloads(rig, id, 'outcome'),
+      task: process.client.task(RIG_CHAT)?.status,
+      native: rig.native.mode(process.id),
+      mode: state.mode,
+      free: state.freeTakeOver,
+      presentation: presentationOf(state).kind,
+    }).toEqual({ outcome: ['declined'], task: 'running', native: 'agent', mode: 'agent', free: false, presentation: 'hidden' })
   })
 })

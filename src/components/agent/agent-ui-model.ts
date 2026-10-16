@@ -453,13 +453,20 @@ function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, at
   }
 }
 
+const CALL_TARGET = { read: null, take_over: 'user', resume: 'agent' } as const satisfies { readonly [C in ModeCall['call']]: NativeMode | null }
+
+function newerAction(call: ModeCall): NativeMode | null {
+  return call.event === undefined || call.event === CALL_TARGET[call.call] ? null : call.event
+}
+
 function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: number): Reduced {
   const call = state.modeCall
   if (call === null || call.seq !== seq) return unchanged(state)
-  const judged: ModeReply = call.event === undefined ? reply : { kind: 'mode', mode: call.event }
+  const newer = newerAction(call)
+  const judged: ModeReply = newer === null ? reply : { kind: 'mode', mode: newer }
   const replied: AgentUiState = { ...state, modeCall: null, mode: judged.kind === 'mode' ? judged.mode : state.mode }
-  const owned = ownerReplied(modeIs(judged, 'agent') ? releasedAll(replied) : replied, call, judged, at)
-  if (call.event !== 'user' || hasHolder(owned.state)) return owned
+  const owned = ownerReplied(replied.mode === 'agent' ? releasedAll(replied) : replied, call, judged, at)
+  if (newer !== 'user' || hasHolder(owned.state)) return owned
   return { state: takenOver(owned.state), effects: owned.effects }
 }
 

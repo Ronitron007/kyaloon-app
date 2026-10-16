@@ -440,17 +440,37 @@ describe('M2: the ask and mode transitions', () => {
     expect({ mode: d.state.mode, call: d.state.modeCall, ask: onlyAsk(d) }).toMatchObject({ mode: 'user', call: null, ask: { phase: 'taken_over', notice: 'browser_not_ready' } })
   })
 
-  it('an agent event during the resume of a login ask answers resolved, also when the reply fails', () => {
-    const d = watching()
-    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
-    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
-    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
-    d.send({ type: 'mode_changed', mode: 'agent' })
-    expect(d.send({ type: 'mode_replied', seq: 2, reply: { kind: 'failed' } }, AT + 3000)).toEqual([
-      { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'resolved', user_ms: 3000 } },
-    ])
-    expect({ mode: d.state.mode, asks: d.state.asks }).toEqual({ mode: 'agent', asks: [] })
+  it('the agent echo of a login resume with a failed reply sends no resolved answer, because only the reply of the call proves the mode (A9)', () => {
+    for (const failure of [{ kind: 'failed' }, { kind: 'no_view' }] as const) {
+      const d = watching()
+      d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+      d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+      d.send({ type: 'mode_replied', seq: 1, reply: USER })
+      d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+      d.send({ type: 'mode_changed', mode: 'agent' })
+      expect({ failure: failure.kind, effects: d.send({ type: 'mode_replied', seq: 2, reply: failure }, AT + 3000) }).toEqual({ failure: failure.kind, effects: [] })
+      expect(onlyAsk(d).notice).toBe('browser_not_ready')
+    }
+  })
+
+  it('I cannot do this during a Take over call hands the page back in each echo order, because the user echo of the call is not a touch (A2)', () => {
+    for (const order of ['before_reply', 'after_reply'] as const) {
+      const d = watching('needs_user')
+      d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+      expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })).toEqual([{ type: 'take_over', seq: 1 }])
+      expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'cannot' }, AT + 700)).toEqual([
+        { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'declined', user_ms: 700 } },
+      ])
+      if (order === 'before_reply') d.send({ type: 'mode_changed', mode: 'user' })
+      const replied = d.send({ type: 'mode_replied', seq: 1, reply: USER })
+      if (order === 'after_reply') d.send({ type: 'mode_changed', mode: 'user' })
+      expect({ order, replied, owner: d.state.modeCall?.owner, presentation: presentationOf(d.state).kind }).toEqual({
+        order,
+        replied: [{ type: 'resume', seq: 2 }],
+        owner: { kind: 'handback' },
+        presentation: 'watch',
+      })
+    }
   })
 
   it('an agent event during a hand-back whose reply fails ends in mode agent, as E6 does', () => {
@@ -652,15 +672,14 @@ describe('M2: properties over random event sequences', () => {
     }
   })
 
-  test.prop([arbScript], params(300))('every resolved answer ends a resume owned by that ask, and the newest mode of that call is agent: the event during the call, else the reply', (commands) => {
+  test.prop([arbScript], params(300))('every resolved answer ends a resume owned by that ask with its own reply of mode agent, and no touch came after the resume', (commands) => {
     for (const { event, before, effects } of traceOf(commands)) {
       for (const effect of effects) {
         if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff' || effect.answer.outcome !== 'resolved') continue
         expect(event.type).toBe('mode_replied')
         if (event.type !== 'mode_replied') continue
         expect(before.modeCall).toMatchObject({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
-        const replied = event.reply.kind === 'mode' ? event.reply.mode : null
-        expect(before.modeCall?.event ?? replied).toBe('agent')
+        expect({ reply: event.reply, lastEvent: before.modeCall?.event ?? 'agent' }).toEqual({ reply: AGENT, lastEvent: 'agent' })
       }
     }
   })
