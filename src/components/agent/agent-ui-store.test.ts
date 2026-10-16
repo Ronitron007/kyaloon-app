@@ -1,16 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { getEventListeners } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_TASK_SETTINGS, parseContract, type TaskSpec } from '../../agent/agent-contracts'
 import type { AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
 import type { AgentClient, AgentUiPort, ControlRequest, ControlTool } from '../../agent/client'
 import { RIG_CHAT, RIG_TASK, createRig, rigPayload, rigSpec, type Rig, type RigLink, type RigProcess } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
+import type { EchoOrder } from '../../agent/client/testing/fake-native'
 import type { LogEntry } from '../../agent/client/testing/log'
 import { STEP_CLICK, stepStatuses } from '../../agent/client/testing/world'
 import {
   ANSWER_TABLE,
   askKey,
+  bannerOf,
   choicesOf,
   paymentFlagsOf,
+  presentationOf,
   startCardOf,
   startKey,
   surfaceOf,
@@ -19,15 +23,36 @@ import {
   type Choice,
   type OpenAsk,
   type Rule,
+  type StartCardView,
 } from './agent-ui-model'
 import { AskAborted, agentUiFor, createAgentUiStore, type AgentUiDeps, type AgentUiStore } from './agent-ui-store'
 import type { ConsentStore } from './consent-notice'
 
+function modeOf(state: AgentUiState): AgentUiState['control']['mode'] {
+  return state.control.mode
+}
+
+function isFree(state: AgentUiState): boolean {
+  return state.control.mode === 'user' && state.control.hold?.kind === 'free'
+}
+
 const rigs: Rig[] = []
+const ECHO_ORDERS: readonly EchoOrder[] = ['before_reply', 'after_reply']
+let echo: EchoOrder = 'before_reply'
 
 function track(rig: Rig): Rig {
   rigs.push(rig)
+  rig.native.echoOrder(echo)
   return rig
+}
+
+function inEachEchoOrder(order: EchoOrder): void {
+  beforeEach(() => {
+    echo = order
+  })
+  afterEach(() => {
+    echo = 'before_reply'
+  })
 }
 
 afterEach(() => {
@@ -143,6 +168,18 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
     expect(await process.connect()).not.toBeNull()
   })
 
+  it('the store disposes itself when the agent stops: a later page touch starts no hand-back, and the store state stays as it was (B9)', async () => {
+    const rig = track(createRig())
+    const { store, process } = await created(rig)
+    store.viewMounted()
+    await rig.heal()
+    const before = store.getState()
+    await process.client.stop({ forget: false })
+    rig.native.touchPage(process.id)
+    await rig.heal()
+    expect({ ops: modeOps(rig, process.id), same: store.getState() === before, native: rig.native.mode(process.id) }).toEqual({ ops: [], same: true, native: 'user' })
+  })
+
   it('an exact listing gets auto_accepted, and the store holds no ask', async () => {
     const rig = track(createRig())
     const { store } = await wired(rig)
@@ -175,7 +212,7 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
     expect([await settledAs(answer), store.getState().asks]).toEqual(['aborted', []])
   })
 
-  it('a final task_state aborts a taken-over login ask: no result frame, the ask leaves the state, and the native log shows a resume', async () => {
+  it('a final task_state aborts a taken-over login ask: no result frame, the page stays with the user until Close, and Close hands it back (A4)', async () => {
     const rig = track(createRig())
     const { store, process } = await wired(rig)
     const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
@@ -185,9 +222,48 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
     const held = [store.getState().asks.map((ask) => ask.phase), rig.native.mode(process.id)]
     rig.pump(rig.worker.expire(id))
     await rig.heal()
+    const stopped = { presentation: presentationOf(store.getState()), banner: bannerOf(store.getState()), native: rig.native.mode(process.id), ops: modeOps(rig, process.id) }
+    store.dispatch({ type: 'free_resume' })
+    await rig.heal()
     expect(held).toEqual([['taken_over'], 'user'])
     expect(process.client.task(RIG_CHAT)?.status).toBe('expired')
-    expect([rig.results(id), store.getState().asks, rig.native.mode(process.id), modeOps(rig, process.id)]).toEqual([[], [], 'agent', ['takeOver', 'resume']])
+    expect(stopped).toEqual({
+      presentation: { kind: 'take_over', chatId: RIG_CHAT, ask: null },
+      banner: { kind: 'free', canResume: true, notice: null, stopped: true },
+      native: 'user',
+      ops: ['takeOver'],
+    })
+    expect([rig.results(id), store.getState().asks, rig.native.mode(process.id), modeOps(rig, process.id), presentationOf(store.getState()).kind]).toEqual([
+      [],
+      [],
+      'agent',
+      ['takeOver', 'resume'],
+      'hidden',
+    ])
+  })
+
+  it('a client halt while the user pays keeps the merchant page, starts no hand-back, and Close only hides the page (A4)', async () => {
+    const rig = track(createRig())
+    const { store, process, link } = await wired(rig)
+    const id = rig.issue('stop_at_payment', PAYMENT_SEEDS.plain)
+    await rig.heal()
+    choose(store, 'pay')
+    await rig.heal()
+    const paying = [soleAsk(store).phase, rig.native.mode(process.id)]
+    const broken: Record<string, unknown> = {}
+    Object.defineProperty(broken, 'type', {
+      get() {
+        throw new Error('a frame that breaks the parser')
+      },
+    })
+    process.receive(link, broken)
+    await rig.heal()
+    const halted = { phase: process.client.phase(), agent: store.getState().agent, presentation: presentationOf(store.getState()), native: rig.native.mode(process.id) }
+    store.dispatch({ type: 'free_resume' })
+    await rig.heal()
+    expect(paying).toEqual(['paying', 'user'])
+    expect(halted).toEqual({ phase: 'halted', agent: 'halted', presentation: { kind: 'take_over', chatId: RIG_CHAT, ask: null }, native: 'user' })
+    expect({ ops: modeOps(rig, process.id), presentation: presentationOf(store.getState()).kind, results: rig.results(id) }).toEqual({ ops: ['takeOver'], presentation: 'hidden', results: [] })
   })
 
   it('agentUiFor gives one store and one attachUi call for one agent', () => {
@@ -236,14 +312,14 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
   it('viewMounted reads the mode, and touchPage gives mode user in the state', async () => {
     const rig = track(createRig())
     const { store, process } = await wired(rig)
-    const cold = store.getState().mode
+    const cold = modeOf(store.getState())
     store.viewMounted()
     await rig.settle()
-    const read = store.getState().mode
+    const read = modeOf(store.getState())
     rig.native.touchPage(process.id)
     await rig.settle()
     const state = store.getState()
-    expect([cold, read, state.mode, state.freeTakeOver, rig.native.mode(process.id)]).toEqual(['unknown', 'agent', 'user', true, 'user'])
+    expect([cold, read, modeOf(state), isFree(state), rig.native.mode(process.id)]).toEqual(['unknown', 'agent', 'user', true, 'user'])
   })
 
   it('a native mode call that throws at once still settles the mode call, so Take over comes back', async () => {
@@ -267,6 +343,76 @@ describe('the store shell (N22-D16, N22-D17, N22-D36, N22-D37, N22-D48)', () => 
       null,
       ['asking', 'browser_not_ready', ['take_over', 'cannot', 'end']],
     ])
+  })
+
+  it('a second waiter of another tool on the same key gets a rejection and a log, not a promise that never settles (A11, C10)', async () => {
+    const rig = track(createRig())
+    const process = rig.process({ ui: false })
+    const { agent, ports } = capturing(process.client)
+    const { store, events } = uiFor(rig, process, { agent })
+    const port = onlyPort(ports)
+    const login = port.answer(loginAsk(RIG_CHAT, 'tu_twice'), new AbortController().signal)
+    const payment = port.answer({ tool: 'stop_at_payment', chatId: RIG_CHAT, toolUseId: 'tu_twice', recovered: false, input: PAYMENT_SEEDS.plain }, new AbortController().signal)
+    store.dispatch({ type: 'choose', key: askKey(RIG_CHAT, 'tu_twice'), choice: 'cannot' })
+    expect({ login: await settledAs(login), payment: await settledAs(payment), events }).toEqual({ login: 'resolved', payment: 'rejected', events: ['agent_ui.answer_wrong_tool'] })
+  })
+
+  it('a listener that throws loses no effect and rejects no ask: the answer still goes out, and the error is logged (A11)', async () => {
+    const rig = track(createRig())
+    const { store, events } = await wired(rig)
+    store.subscribe(() => {
+      throw new Error('a view broke')
+    })
+    const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
+    await rig.heal()
+    const open = store.getState().asks.length
+    choose(store, 'cannot')
+    await rig.heal()
+    expect({ open, outcome: payloads(rig, id, 'outcome'), listenerLogs: events.filter((event) => event === 'agent_ui.listener_failed').length > 0 }).toEqual({
+      open: 1,
+      outcome: ['declined'],
+      listenerLogs: true,
+    })
+  })
+
+  it('an answered ask removes its abort listener from the signal (A11)', async () => {
+    const rig = track(createRig())
+    const process = rig.process({ ui: false })
+    const { agent, ports } = capturing(process.client)
+    const { store } = uiFor(rig, process, { agent })
+    const controller = new AbortController()
+    const answer = onlyPort(ports).answer(loginAsk(RIG_CHAT, 'tu_once'), controller.signal)
+    const attached = getEventListeners(controller.signal, 'abort').length
+    store.dispatch({ type: 'choose', key: askKey(RIG_CHAT, 'tu_once'), choice: 'end' })
+    expect({ attached, settled: await settledAs(answer), left: getEventListeners(controller.signal, 'abort').length }).toEqual({ attached: 1, settled: 'resolved', left: 0 })
+  })
+
+  it('a start() or cancelStart() that rejects settles the card: unavailable not_ready, or cancel_failed (C10)', async () => {
+    const rig = track(createRig())
+    const failing = (process: RigProcess): Partial<AgentUiDeps> => ({
+      agent: {
+        ...process.client,
+        start: async () => {
+          throw new Error('the SQL read failed')
+        },
+        cancelStart: async () => {
+          throw new Error('the SQL read failed')
+        },
+      },
+    })
+    const { store, start, events } = await created(rig, failing)
+    store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
+    await rig.heal()
+    const afterStart = startCardOf(store.getState(), RIG_CHAT, start, null)
+    store.dispatch({ type: 'cancel_tapped', chatId: RIG_CHAT, toolUseId: start })
+    await rig.heal()
+    const afterCancel = startCardOf(store.getState(), RIG_CHAT, start, null)
+    const failureOf = (card: StartCardView) => (card.kind === 'open' ? { busy: card.busy, failure: card.failure } : card.kind)
+    expect({ afterStart: failureOf(afterStart), afterCancel: failureOf(afterCancel), failed: events.filter((event) => event === 'agent_ui.effect_failed').length }).toEqual({
+      afterStart: { busy: null, failure: { kind: 'unavailable', reason: 'not_ready' } },
+      afterCancel: { busy: null, failure: { kind: 'cancel_failed' } },
+      failed: 2,
+    })
   })
 
   it('a consent load error counts as no grant and logs the error', async () => {
@@ -356,6 +502,12 @@ function directChoice(state: AgentUiState, ask: OpenAsk): Choice | null {
   )
 }
 
+function ruleOutcome(ask: OpenAsk, choice: Choice): string | null {
+  const rules: { readonly [C in Choice]?: Rule<AskFamily> } = ANSWER_TABLE[ask.family]
+  const rule = rules[choice]
+  return rule?.kind === 'answer' ? rule.outcome : null
+}
+
 const EVERY_SEED: ReadonlyArray<readonly [string, ControlTool, unknown]> = [
   ...Object.entries(HANDOFF_SEEDS).map(([name, input]) => [`handoff ${name}`, 'request_handoff', input] as const),
   ...Object.entries(APPROVAL_SEEDS).map(([name, input]) => [`approval ${name}`, 'request_handoff', input] as const),
@@ -363,7 +515,9 @@ const EVERY_SEED: ReadonlyArray<readonly [string, ControlTool, unknown]> = [
   ...Object.entries(PAYMENT_SEEDS).map(([name, input]) => [`payment ${name}`, 'stop_at_payment', input] as const),
 ]
 
-describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-D8, N22-D19 to N22-D22, N22-D29, N22-D41)', () => {
+describe.each(ECHO_ORDERS)('every control flow through the store and the rig, with the echo event %s (N22-D5, N22-D7, N22-D8, N22-D19 to N22-D22, N22-D29, N22-D41)', (order) => {
+  inEachEchoOrder(order)
+
   it('login: take over, resume, and the resolved result carries a page that is not withheld', async () => {
     const rig = track(createRig())
     const { store, process } = await wired(rig)
@@ -536,7 +690,7 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     expect([payloads(rig, start, 'status'), pages(rig, start)]).toEqual([['started'], [[PAGE_URL, undefined]]])
   })
 
-  it('a failed grant write logs agent_ui.consent_save_failed, and the Start still runs', async () => {
+  it('a failed grant write logs agent_ui.consent_save_failed, sends no task_start, keeps the grant absent and shows the failure (A1)', async () => {
     const rig = track(createRig())
     const consent: ConsentStore = {
       load: async () => false,
@@ -548,7 +702,23 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
     store.dispatch({ type: 'consent_agreed' })
     await rig.heal()
-    expect([events, payloads(rig, start, 'status'), store.getState().consent.grant]).toEqual([['agent_ui.consent_save_failed'], ['started'], 'granted'])
+    const card = startCardOf(store.getState(), RIG_CHAT, start, null)
+    expect({
+      events,
+      sends: rig.sends('task_start'),
+      grant: store.getState().consent.grant,
+      card: card.kind === 'open' ? { failure: card.failure, canStart: card.canStart } : card.kind,
+    }).toEqual({ events: ['agent_ui.consent_save_failed'], sends: [], grant: 'absent', card: { failure: { kind: 'consent_save_failed' }, canStart: true } })
+  })
+
+  it('a Start whose resume replies no_view sends no task_start, and the card shows not_ready (C2)', async () => {
+    const rig = track(createRig())
+    const { store, start } = await created(rig)
+    rig.native.failModeNext('no_view')
+    store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
+    await rig.heal()
+    const card = startCardOf(store.getState(), RIG_CHAT, start, null)
+    expect({ sends: rig.sends('task_start'), card: card.kind === 'open' ? card.failure : card.kind }).toEqual({ sends: [], card: { kind: 'unavailable', reason: 'not_ready' } })
   })
 
   it('a recovered payment after a kill shows I paid first, and I paid answers user_says_ordered', async () => {
@@ -578,12 +748,12 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
     store.dispatch({ type: 'free_take_over' })
     await rig.heal()
-    const taken = [store.getState().freeTakeOver, rig.native.mode(process.id)]
+    const taken = [isFree(store.getState()), rig.native.mode(process.id)]
     const refused = rig.issue('browser_step', STEP_CLICK.input)
     await rig.heal()
     store.dispatch({ type: 'free_resume' })
     await rig.heal()
-    const resumed = [store.getState().freeTakeOver, rig.native.mode(process.id)]
+    const resumed = [isFree(store.getState()), rig.native.mode(process.id)]
     const ran = rig.issue('browser_step', STEP_CLICK.input)
     await rig.heal()
     expect([taken, resumed]).toEqual([
@@ -594,27 +764,30 @@ describe('every control flow through the store and the rig (N22-D5, N22-D7, N22-
     expect([rig.worker.dispositions(refused), rig.worker.dispositions(ran)]).toEqual([['accepted'], ['accepted']])
   })
 
-  it.each(EVERY_SEED)('no request waits: %s gets one result that the fake Worker accepts on the shortest choice path', async (_name, tool, input) => {
+  it.each(EVERY_SEED)('no request waits: %s gets one result with the outcome of the chosen rule, and the fake Worker accepts it (A8)', async (_name, tool, input) => {
     const rig = track(createRig())
     const { store } = await wired(rig)
     const id = rig.issue(tool, input)
     await rig.heal()
-    const choices = store.getState().asks.map((ask) => directChoice(store.getState(), ask))
-    for (const choice of choices) if (choice !== null) choose(store, choice)
+    const asks = store.getState().asks
+    const chosen = asks.map((ask) => ({ ask, choice: directChoice(store.getState(), ask) }))
+    for (const { choice } of chosen) if (choice !== null) choose(store, choice)
     await rig.heal()
-    expect([choices.length, choices.includes(null), rig.results(id).length, rig.worker.dispositions(id), store.getState().asks]).toEqual([
-      tool === 'confirm_listing' && field(input, 'verdict') === 'exact' ? 0 : 1,
-      false,
-      1,
-      ['accepted'],
-      [],
-    ])
+    const expected = chosen.map(({ ask, choice }) => (choice === null ? null : ruleOutcome(ask, choice)))
+    const sent = payloads(rig, id, tool === 'confirm_listing' ? 'decision' : 'outcome')
+    expect({ sent, waits: store.getState().asks, dispositions: rig.worker.dispositions(id) }).toEqual({
+      sent: expected.length === 0 ? ['auto_accepted'] : expected,
+      waits: [],
+      dispositions: ['accepted'],
+    })
   })
 })
 
 const STUCK_LIMIT = 20
 
-describe('the mode mirror when native events and replies race (rows M2, M15, S5 and S7)', () => {
+describe.each(ECHO_ORDERS)('the mode mirror when native events and replies race, with the echo event %s (rows M2, M15, S5 and S7)', (order) => {
+  inEachEchoOrder(order)
+
   it('a touch during the mount read leaves the store in agent while the native is user', async () => {
     const rig = track(createRig())
     const process = rig.process({ ui: false })
@@ -636,7 +809,7 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     rig.native.touchPage(process.id)
     await rig.heal()
     const s = store.getState()
-    expect([s.mode, s.freeTakeOver, s.modeCall, rig.native.mode(process.id)]).toEqual(['user', true, null, 'user'])
+    expect([modeOf(s), isFree(s), s.modeCall, rig.native.mode(process.id)]).toEqual(['user', true, null, 'user'])
   })
 
   it('a hand-back resume that always replies user calls resume once, and the mode becomes unknown', async () => {
@@ -654,7 +827,7 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     rig.native.touchPage(process.id)
     await rig.heal()
     const state = store.getState()
-    expect([resumes, state.mode, state.modeCall, rig.native.mode(process.id)]).toEqual([1, 'unknown', null, 'user'])
+    expect([resumes, modeOf(state), state.modeCall, rig.native.mode(process.id)]).toEqual([1, 'unknown', null, 'user'])
   })
 
   it('Start after a failed hand-back in mode unknown: the resume ends before task_start and loadUrl, and the started page is not withheld', async () => {
@@ -663,11 +836,62 @@ describe('the mode mirror when native events and replies race (rows M2, M15, S5 
     rig.native.failModeNext('no_view')
     rig.native.touchPage(process.id)
     await rig.heal()
-    const failed = [store.getState().mode, rig.native.mode(process.id), modeOps(rig, process.id)]
+    const failed = [modeOf(store.getState()), rig.native.mode(process.id), modeOps(rig, process.id)]
     store.dispatch({ type: 'start_tapped', chatId: RIG_CHAT, toolUseId: start })
     await rig.heal()
     expect(failed).toEqual(['unknown', 'user', ['resume']])
     expect([payloads(rig, start, 'status'), pages(rig, start)]).toEqual([['started'], [[PAGE_URL, undefined]]])
     expect(nativeOps(rig, process.id)).toEqual(['resume', 'resume', 'configureTask', 'loadUrl'])
+  })
+})
+
+describe.each(['before_reply', 'after_reply'] as const)('the mode calls with the echo event %s', (order) => {
+  it('a second tap on the first slot while I will pay waits sends no answer, and the purchase goes on to paying (B1)', async () => {
+    const rig = track(createRig())
+    rig.native.echoOrder(order)
+    const held: Array<() => void> = []
+    const slow = (process: RigProcess): Partial<AgentUiDeps> => {
+      const base = rig.native.modeFor(process.id)
+      return { native: { ...base, takeOver: () => new Promise<void>((open) => held.push(open)).then(() => base.takeOver()) } }
+    }
+    const { store, process } = await wired(rig, slow)
+    const id = rig.issue('stop_at_payment', PAYMENT_SEEDS.plain)
+    await rig.heal()
+    choose(store, 'pay')
+    await rig.heal()
+    const surface = surfaceOf(store.getState())
+    const slot = surface.kind === 'ask' ? surface.choices[0] : undefined
+    if (slot !== undefined) choose(store, slot)
+    await rig.heal()
+    const waiting = rig.results(id)
+    openAll(held)
+    await rig.heal()
+    expect({ slot, waiting, phase: soleAsk(store).phase, native: rig.native.mode(process.id), results: rig.results(id) }).toEqual({
+      slot: 'pay',
+      waiting: [],
+      phase: 'paying',
+      native: 'user',
+      results: [],
+    })
+  })
+
+  it('I cannot do this during the Take over call sends declined, and the page goes back to the agent (A2)', async () => {
+    const rig = track(createRig())
+    rig.native.echoOrder(order)
+    const { store, process } = await wired(rig)
+    const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
+    await rig.heal()
+    choose(store, 'take_over')
+    choose(store, 'cannot')
+    await rig.heal()
+    const state = store.getState()
+    expect({
+      outcome: payloads(rig, id, 'outcome'),
+      task: process.client.task(RIG_CHAT)?.status,
+      native: rig.native.mode(process.id),
+      mode: modeOf(state),
+      free: isFree(state),
+      presentation: presentationOf(state).kind,
+    }).toEqual({ outcome: ['declined'], task: 'running', native: 'agent', mode: 'agent', free: false, presentation: 'hidden' })
   })
 })

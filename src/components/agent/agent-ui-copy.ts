@@ -83,14 +83,16 @@ export const CHOICE_LABEL: { readonly [C in Choice]: string } = {
   not_paid: 'I did not pay',
 }
 
-export const BANNER_COPY: { readonly resolve: string; readonly commit: string; readonly payment: string; readonly free: string } = {
+export const BANNER_COPY: { readonly resolve: string; readonly commit: string; readonly payment: string; readonly free: string; readonly stopped: string } = {
   resolve: 'You are in control. The agent cannot see the page. Tap Resume when you finish.',
   commit: 'You are in control. Change the payment method or tap Continue on the page. Then tap Resume.',
   payment: 'You are in control. Pay on the page.',
   free: 'You are in control. The agent waits.',
+  stopped: 'The agent stopped. The page stays open. Tap Close when you finish.',
 }
 
 export const RESUME_AGENT = 'Resume agent'
+export const CLOSE_PAGE = 'Close'
 export const UPI_FALLBACK = 'If no UPI app opens, choose the QR code or UPI ID option on the page.'
 export const TAP_PAY = 'Tap Pay on the page. Kyaloon never pays for you.'
 
@@ -158,6 +160,7 @@ export type StartCardKey =
   | 'consent'
   | 'waiting'
   | 'started'
+  | 'cancelLate'
   | 'watch'
   | 'cancelled'
   | 'gone'
@@ -182,6 +185,7 @@ export const START_CARD_COPY: Readonly<Record<StartCardKey, string>> = {
   consent: 'Read the notice to continue.',
   waiting: 'The app waits for the order details.',
   started: 'The agent works in the store.',
+  cancelLate: 'The cancel came too late. The agent works in the store.',
   watch: 'Watch',
   cancelled: 'You cancelled this order.',
   gone: 'This order request is closed.',
@@ -254,6 +258,8 @@ export function startFailureCopy(failure: StartFailure): string {
       return 'The cancel did not go through. Try again.'
     case 'consent_unavailable':
       return 'The agent is not ready yet.'
+    case 'consent_save_failed':
+      return 'The app could not save your agreement. Try again.'
   }
 }
 

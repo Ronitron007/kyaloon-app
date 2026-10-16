@@ -19,6 +19,8 @@ export type FakeFailure = NativeErrorCode | 'invalid_reply' | 'native_unresponsi
 
 export type ModeFailure = 'no_view' | 'unresponsive'
 
+export type EchoOrder = 'before_reply' | 'after_reply'
+
 export interface FakeNative {
   forProcess(process: number): AgentBrowserNative
   kill(process: number): void
@@ -33,6 +35,7 @@ export interface FakeNative {
   touchPage(process: number): void
   failModeNext(code: ModeFailure): void
   mode(process: number): NativeMode
+  echoOrder(order: EchoOrder): void
 }
 
 const GOLDEN_DIR = '../../../../modules/agent-browser/golden/'
@@ -164,13 +167,24 @@ export function createFakeNative(log: SharedLog): FakeNative {
   const modes = new Map<number, NativeMode>()
   const listeners = new Map<number, Set<(event: { mode: string }) => void>>()
   let modeFailing: ModeFailure | null = null
+  let echo: EchoOrder = 'before_reply'
+  let echoes = 0
 
   const modeOf = (process: number): NativeMode => modes.get(process) ?? 'agent'
 
-  const setMode = (process: number, mode: NativeMode) => {
+  const emit = (process: number, mode: NativeMode) => {
+    for (const listener of [...(listeners.get(process) ?? [])]) listener({ mode })
+  }
+
+  const setMode = (process: number, mode: NativeMode, order: EchoOrder) => {
     if (modeOf(process) === mode) return
     modes.set(process, mode)
-    for (const listener of [...(listeners.get(process) ?? [])]) listener({ mode })
+    if (order === 'before_reply') return emit(process, mode)
+    echoes += 1
+    setImmediate(() => {
+      echoes -= 1
+      emit(process, mode)
+    })
   }
 
   const modeCall = (process: number, op: NativeOp | null, mode: NativeMode | null): Promise<string> => {
@@ -180,7 +194,7 @@ export function createFakeNative(log: SharedLog): FakeNative {
     modeFailing = null
     if (code === 'unresponsive') return new Promise<string>(() => {})
     if (code === 'no_view') return Promise.resolve(JSON.stringify({ ok: false, error: 'no_view' }))
-    if (mode !== null) setMode(process, mode)
+    if (mode !== null) setMode(process, mode, echo)
     return Promise.resolve(envelope(modeOf(process)))
   }
 
@@ -265,12 +279,15 @@ export function createFakeNative(log: SharedLog): FakeNative {
       },
     }),
     touchPage: (process) => {
-      if (modeOf(process) === 'agent') setMode(process, 'user')
+      if (modeOf(process) === 'agent') setMode(process, 'user', 'before_reply')
     },
     failModeNext: (code) => {
       modeFailing = code
     },
     mode: modeOf,
+    echoOrder: (order) => {
+      echo = order
+    },
     kill: (process) => {
       dead.add(process)
       listeners.delete(process)
@@ -294,6 +311,6 @@ export function createFakeNative(log: SharedLog): FakeNative {
     },
     steps: (toolUseId) => stepCounts.get(toolUseId) ?? 0,
     loads: (requestId) => loadCounts.get(requestId) ?? 0,
-    held: () => held.length,
+    held: () => held.length + echoes,
   }
 }

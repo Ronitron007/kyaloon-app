@@ -176,13 +176,13 @@ describe('the review card', () => {
 describe('the take-over banner', () => {
   it('a paying banner shows Tap Pay and the UPI fallback text on every payment take-over', () => {
     const ask = heldAsk(askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }))
-    const text = bannerTextOf({ kind: 'ask', ask, choices: ['paid', 'not_paid', 'give_back'] }, runningTask())
+    const text = bannerTextOf({ kind: 'ask', ask, choices: ['paid', 'not_paid', 'give_back'], pending: false, enabled: ['paid', 'not_paid', 'give_back'] }, runningTask())
     expect(text.lines).toEqual(['You are in control. Pay on the page.', 'Tap Pay on the page. Kyaloon never pays for you.', UPI_FALLBACK])
   })
 
   it('a login banner names the card and tells the user to tap Resume', () => {
     const ask = heldAsk(askOf({ tool: 'request_handoff', input: HANDOFF_SEEDS.login }))
-    expect(bannerTextOf({ kind: 'ask', ask, choices: ['resume', 'cannot', 'end'] }, runningTask())).toEqual({
+    expect(bannerTextOf({ kind: 'ask', ask, choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'] }, runningTask())).toEqual({
       title: 'Log in to the store',
       lines: ['You are in control. The agent cannot see the page. Tap Resume when you finish.'],
       notice: null,
@@ -190,7 +190,7 @@ describe('the take-over banner', () => {
   })
 
   it('a free take-over banner shows the free line and the browser notice', () => {
-    expect(bannerTextOf({ kind: 'free', canResume: true, notice: 'browser_not_ready' }, null)).toEqual({
+    expect(bannerTextOf({ kind: 'free', canResume: true, notice: 'browser_not_ready', stopped: false }, null)).toEqual({
       title: null,
       lines: ['You are in control. The agent waits.'],
       notice: 'The browser is not ready. Try again.',

@@ -122,14 +122,14 @@ describe('the phone grant store (N22-D50)', () => {
     expect([consentKey('../x'), consentKey(''), consentKey('a b')]).toEqual([null, null, null])
   })
 
-  it('consentStoreOf saves and loads per user, and refuses an unsafe user ID', async () => {
+  it('consentStoreOf saves and loads per user, and a save for an unsafe user ID throws, so no Start runs on a grant that was never stored (A1)', async () => {
     const keys = memoryKeys()
     const store = consentStoreOf(keys)
     expect(await store.load('user-1')).toBe(false)
     await store.save('user-1', 1_760_000_000_000)
     expect([await store.load('user-1'), await store.load('user-2')]).toEqual([true, false])
     expect(JSON.parse(keys.items.get('agent_consent.buying_agent.user-1') ?? 'null')).toEqual(GRANT)
-    await store.save('../user-2', 1)
+    await expect(store.save('../user-2', 1)).rejects.toThrow('no consent key')
     expect(await store.load('../user-2')).toBe(false)
     expect([...keys.items.keys()]).toEqual(['agent_consent.buying_agent.user-1'])
   })

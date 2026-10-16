@@ -54,10 +54,10 @@ The rows N22-D1 to N22-D15 restate the fixed decisions D1 to D15 of the brief. T
 | N22-D13 | Tests run in vitest node on `.ts` files. No render harness and no new test package. UI logic lives in plain `.ts` modules. New UI files join `MIGRATED` in `src/ui-guard.test.ts`. | No React testing library is installed (context 6, constraint 21). | Brief D13 |
 | N22-D14 | A Debug-only lab path shows every sheet and card on the simulator with the real components. The lab Worker gains commands for `confirm_listing`, `request_handoff` and `stop_at_payment`. | The node test cannot show a sheet. | Brief D14 |
 | N22-D15 | No code comments. No edit of `src/agent/contracts/`. Strict TypeScript with no casts that lie. HeroUI Native only, theme classes, no hex colors. No edit of `ios/`. The release 5 mirror is a separate change. | Repo rules. | Brief D15 |
-| N22-D16 | The port rejects its promise when the client aborts the ask. The client then returns `ABORTED` and sends nothing. The store never rejects for any other reason. | `askControl` awaits the port (`agentClient.ts:493`). A promise that never settles keeps the `asks` entry and blocks the serial queue of that call key (`agentClient.ts:293-307`). A rejection without an abort sends `cancelled` (`agentClient.ts:495`). | G1, judge C1-2 |
+| N22-D16 | The port rejects its promise when the client aborts the ask. The client then returns `ABORTED` and sends nothing. The store never rejects for any other reason. | `askControl` awaits the port (`agentClient.ts:493`). A promise that never settles keeps the `asks` entry and blocks the serial queue of that call key (`agentClient.ts:293-307`). A rejection without an abort sends `cancelled` (`agentClient.ts:495`). | G1, judge C1-2; changed by N22-R31 |
 | N22-D17 | Mode `unknown` counts as `agent` for the free Take over guard. The store reads the mode when the view mounts, not at boot. | Before a view attaches, `getMode()` returns `no_view` (`AgentBrowserModule.swift:49-53`). Swift sends `onModeChange` only on a change (`Ports.swift:22-29`). | G2, judge C1-1 |
 | N22-D18 | D7 is a type. `AnswerRule<'resolved'>` must carry `before: 'resume_required'`. The reducer reads every choice of every family from one typed `ANSWER_TABLE`. | A `resolved` rule without a resume does not compile. | G3 |
-| N22-D19 | When the mode is `user` at a Start, the model puts `resume` before `start`. | In user mode, `loadUrl` loads nothing and replies `user_control` with a withheld page (`StepRunner.swift:119-121`). | G4 |
+| N22-D19 | When the mode is `user` at a Start, the model puts `resume` before `start`. | In user mode, `loadUrl` loads nothing and replies `user_control` with a withheld page (`StepRunner.swift:119-121`). | G4; changed by N22-R29 |
 | N22-D20 | The payment take-over offers "Give control back". It resumes and returns to the review card with no answer. | A wrong "I will pay" tap must not end the task. | G5 |
 | N22-D21 | A Release build cannot open the notice or start while an owner value stays null (`noticeReady`). A Debug build shows a visible marker in place of the value. The tests stay green. | The notice must not ship with a placeholder (08 excerpt, section 4.1). | G6 |
 | N22-D22 | A recovered `stop_at_payment` shows "I paid" and "I did not pay" first, then "I will pay". | An app kill during the UPI switch is the common case. | G7 |
@@ -67,7 +67,7 @@ The rows N22-D1 to N22-D15 restate the fixed decisions D1 to D15 of the brief. T
 | N22-D26 | One pure transition function `reduceAgentUi` holds every rule. A view sends a `UiAction`. The model decides. The store runs the effects. | One owner for each rule. The rules test in node. | Base |
 | N22-D27 | `HANDOFF_FAMILY`, `APPROVAL_FAMILY`, `STATUS_RULES` and every copy table use mapped types over the contract enums. | A new contract kind or status fails the build until a table names it. | Base |
 | N22-D28 | One field `modeCall` owns "a native mode call is in flight". At most one call runs. Each call carries a sequence number. A reply with another sequence number changes nothing. | The native work queue is concurrent (`AgentBrowserModule.swift:4`). Two calls can interleave (judge C3-1). The sequence number keeps a late reply from settling the next call. | Base, this document |
-| N22-D29 | When the last holder of user mode ends, the model puts `resume` before every other effect of that event (the hand-back). A failed hand-back sets the mode to `unknown`, so the rule does not loop. | "I paid", "I cannot do this", "End task", an abort and a final task all return the view to the agent before the next step. | Base |
+| N22-D29 | When the last holder of user mode ends, the model puts `resume` before every other effect of that event (the hand-back). A failed hand-back sets the mode to `unknown`, so the rule does not loop. | "I paid", "I cannot do this", "End task", an abort and a final task all return the view to the agent before the next step. | Base; changed by N22-R27, N22-R28 |
 | N22-D30 | "End task", "I cannot do this", Decline and the payment answers have no `modeCall` guard. | A slow native call must never block an exit (judge C2-3, C3-2). | Base |
 | N22-D31 | Each native mode call races `QUICK_CALL_BACKSTOP_MS` (15 s). A timeout or a rejection counts as `failed`. | Every native call in the codebase has a backstop (`agentBrowser.ts:56-77`). | Base |
 | N22-D32 | The view changes its size only in the user frame. Hidden and Watch give the view the same size. Only the clip changes. | A step never meets a relayout while the agent can act. | Base |
@@ -77,9 +77,9 @@ The rows N22-D1 to N22-D15 restate the fixed decisions D1 to D15 of the brief. T
 | N22-D36 | `agentUiFor` keeps one store per agent object in a `WeakMap`. A provider remount gets the same store and the same port. | The client asks once (`agentClient.ts:485-503`). A new port never sees an old ask. | Base |
 | N22-D37 | Effects of one batch run in order, and the runner awaits each one. Batches run side by side. | `[save_consent, start]` stores the grant before the first page load. A 30 s Start never blocks an answer. | Base |
 | N22-D38 | `user_ms` is `round(at - askedAt)`, clamped to 0 to 86,400,000. | A value outside the range fails every rung of the ladder (`results.ts:164-172`). The client then halts. | Base |
-| N22-D39 | `familyOf` maps kind `approval` with no `approval` field to the `commit` family. | The contract parse makes this case impossible (C:3121-3131). If it happens, the family with no Approve button wins. | Base |
+| N22-D39 | `familyOf` maps kind `approval` with no `approval` field to the `commit` family. | The contract parse makes this case impossible (C:3121-3131). If it happens, the family with no Approve button wins. | Base; changed by N22-R38 |
 | N22-D40 | The step feed comes from `lastStep(chatId)`. A new task ID resets it. It keeps the newest 50 lines. A relaunch empties it. | The client keeps only the newest step (context 2). | Base |
-| N22-D41 | The review card flags come from the phone: total above the settings limit, unit price above the cap, quantity not the task quantity, total not equal to the lines. All amounts use paise. The cart-total gap flag is out. | No `AgentControls` method exposes page signals (context 7.3, gap 1). | Base |
+| N22-D41 | The review card flags come from the phone: total above the settings limit, unit price above the cap, quantity not the task quantity, total not equal to the lines. All amounts use paise. The cart-total gap flag is out. | No `AgentControls` method exposes page signals (context 7.3, gap 1). | Base; changed by N22-R39 |
 | N22-D42 | The Start card reads `task(chatId)`. It joins the card to the task by `pending.tool_use_id`. | The tool input is `{}` (C:3097). The card can arrive before its snapshot. | Base, constraint 12 |
 | N22-D43 | `ChatProvider.tsx` does not change. `AgentBrowserHost` moves from `production.ts` into `AgentBrowserLayer.tsx`. `app/_layout.tsx` still imports `createProductionAgent`. | The boundary test keeps its known edge (`boundary.test.ts:76`). | Base |
 | N22-D44 | `AgentLab` gets a "Node 22 UI" switch. With the switch on, it attaches a node 22 store in place of `labUiPort`. `labUiPort`, `LAB_ANSWERS` and `autoStart` stay. | `lab-driver.test.ts` uses them. The node 21 lab run must still work. | Base, synthesis reject |
@@ -92,7 +92,7 @@ The rows N22-D1 to N22-D15 restate the fixed decisions D1 to D15 of the brief. T
 | N22-D51 | `composerLockOf` returns `start_open`, `shopping` or null. Each lock has its own placeholder. | A user with an open Start must answer the card, not wait. | This document |
 | N22-D52 | The free Take over button needs an empty ask surface. | An open sheet covers the run screen. A free take-over under a sheet leaves two owners of the page. | This document |
 | N22-D53 | One seed file `src/agent/client/testing/control-seeds.ts` holds a valid input for every handoff kind, approval kind, verdict and payment case. The lab Worker and the tests import it. | One source. The file has no node-only import, so the lab bundle can load it. | This document |
-| N22-D54 | `fake-native.ts` gets a persistent mode per process. `touch(n)` keeps its one-shot meaning. A new `touchPage(process)` sets the persistent mode. In user mode, a step refuses every action, `observe` returns the withheld page, and `loadUrl` fails like Swift. | Node 21 tests use `touch(n)` as a one-shot. Node 22 tests need the real user-mode rules (context 7.2, gap 7). | This document, code check |
+| N22-D54 | `fake-native.ts` gets a persistent mode per process. `touch(n)` keeps its one-shot meaning. A new `touchPage(process)` sets the persistent mode. In user mode, a step refuses every action, `observe` returns the withheld page, and `loadUrl` fails like Swift. | Node 21 tests use `touch(n)` as a one-shot. Node 22 tests need the real user-mode rules (context 7.2, gap 7). | This document, code check; changed by N22-R40 |
 | N22-D55 | `chats_known` carries the active chat ID too. | G10 needs the chat on screen. | This document |
 
 ## Usage (caller's view)
@@ -1178,11 +1178,11 @@ Shorthand:
 | # | State | Event | Guard | Next | Effects |
 |---|---|---|---|---|---|
 | A1 | no ask with the key | `ask_opened` | `confirm_listing`, verdict `exact` | no change | `answer` with decision `auto_accepted` |
-| A2 | no ask with the key | `ask_opened` | mode `user`, `freeTakeOver`, family `resolve` or `commit` | append the ask in phase `taken_over`, `freeTakeOver = false` | |
-| A3 | no ask with the key | `ask_opened` | mode `user`, `freeTakeOver`, family `payment` | append the ask in phase `paying`, `freeTakeOver = false` | |
+| A2 | no ask with the key | `ask_opened` | control `user` with a hold that no ask owns (`free` or `stopped`), and `TAKES_USER_HOLD[family]` (`resolve`, `commit`) | append the ask in phase `taken_over`, the hold moves to the ask (N22-R25) | |
+| A3 | removed (N22-R25) | | | A payment ask opens in `asking` by row A4 also during a free take-over. | |
 | A4 | no ask with the key | `ask_opened` | otherwise | append the ask in phase `asking`, `askedAt = at`, `recovered` from the request | |
 | A5 | ask with the key | `ask_opened` | | no change | |
-| A6 | ask with the key | `ask_aborted` | | remove the ask | |
+| A6 | ask with the key | `ask_aborted` | | remove the ask. If the ask held user mode, its hold becomes `{ kind: 'stopped', chatId }` (N22-R27) | |
 | A7 | ask `a` | `choose c` | `c` not in `choicesOf(state, a)` | no change | |
 | A8 | ask `a` | `choose c` | rule is mode C | open C for `ask(a.key, c)` | C |
 | A9 | ask `a` | `choose c` | rule is an answer with `before: 'resume_required'` | open `resume` for `ask(a.key, c)` | `resume` |
@@ -1193,34 +1193,34 @@ Shorthand:
 | # | Guard | Next | Effects |
 |---|---|---|---|
 | M1 | `modeCall` is null or `modeCall.seq !== seq` | no change | |
-| M2 | always, before the rows below | `modeCall = null`, and `mode = reply.mode` for a `mode` reply | |
+| M2 | always, before the rows below | `modeCall = null`. The newer action is `modeCall.event` when it goes against the target of the call (`take_over` targets `user`, `resume` targets `agent`, a read has no target). The judged reply is the newer action, else the reply. The control learns the newer action, else the reply mode, else the echo event. A move out of `user` drops every hold (N22-R23, N22-R28) | |
 | M3 | owner `mount`, reply not `mode` | `mode = 'unknown'` | |
 | M4 | owner `ask(k, c)`, no ask with key `k` | only M2 | |
-| M5 | owner `ask(k, take_over or pay)`, reply mode `user` | `resolve` or `commit` to `taken_over`, `payment` to `paying`, `notice = null` | |
+| M5 | owner `ask(k, take_over or pay)`, judged mode `user` | `resolve` or `commit` to `taken_over`, `payment` to `paying`, `notice = null`. A hold that no ask owns ends | |
 | M6 | owner `ask(k, take_over or pay)`, other reply | `notice = 'browser_not_ready'` | |
-| M7 | owner `ask(k, c)`, rule of `c` is an answer, reply mode `agent` | answer `rule.outcome` | `answer` |
+| M7 | owner `ask(k, c)`, rule of `c` is an answer, judged mode `agent` (the reply of the call itself, never an echo, N22-R24) | answer `rule.outcome` | `answer` |
 | M8 | owner `ask(k, c)`, rule of `c` is an answer, other reply | phase stays `taken_over`, `notice = 'browser_not_ready'` | |
 | M9 | owner `ask(k, give_back)`, reply mode `agent` | `payment` back to `asking`, `notice = null` | |
 | M10 | owner `ask(k, give_back)`, other reply | phase stays `paying`, `notice = 'browser_not_ready'` | |
-| M11 | owner `free`, call `take_over`, reply mode `user` | `freeTakeOver = true`, `freeNotice = null` | |
+| M11 | owner `free`, call `take_over`, judged mode `user` | control `user` with hold `free`, `freeNotice = null` | |
 | M12 | owner `free`, call `take_over`, other reply | `freeNotice = 'browser_not_ready'` | |
-| M13 | owner `free`, call `resume`, reply mode `agent` | `freeTakeOver = false`, `freeNotice = null` | |
+| M13 | owner `free`, call `resume`, judged mode `agent` | control `agent` (the hold ends with it), `freeNotice = null` | |
 | M14 | owner `free`, call `resume`, other reply | `freeNotice = 'browser_not_ready'` | |
-| M15 | owner `handback`, reply not `mode` | `mode = 'unknown'` | |
-| M16 | owner `start` | only M2 | |
+| M15 | owner `handback`, the control did not learn `agent` and no touch came after the resume | control `unknown` (N22-R28) | |
+| M16 | owner `start(key)`, judged reply not mode `agent` | phase of `key` from `starting` (wait `mode`) to `idle` with failure `unavailable not_ready` (N22-R29) | |
 
 **Mode event and free rows.**
 
 | # | State | Event | Guard | Next | Effects |
 |---|---|---|---|---|---|
 | E1 | any | `mode_changed m` | `m === mode` | no change | |
-| E2 | `modeCall !== null` | `mode_changed m` | | `mode = m` only | |
-| E3 | `modeCall === null` | `mode_changed user` | an ask in `asking` with family `resolve` or `commit` | `mode = user`, the first such ask to `taken_over` | |
-| E4 | `modeCall === null` | `mode_changed user` | else an ask in `asking` with family `payment` | `mode = user`, that ask to `paying` | |
-| E5 | `modeCall === null` | `mode_changed user` | no such ask | `mode = user`, `freeTakeOver = true` | |
-| E6 | `modeCall === null` | `mode_changed agent` | | `mode = agent`, every `taken_over` or `paying` ask back to `asking`, `freeTakeOver = false` | |
-| F1 | `modeCall === null`, `mode !== 'user'`, `!freeTakeOver` | `free_take_over` | presentation `watch`, surface `none` | open `take_over` for `free` | `take_over` |
-| F2 | `modeCall === null`, `freeTakeOver` | `free_resume` | | open `resume` for `free` | `resume` |
+| E2 | `modeCall !== null` | `mode_changed m` | `m` differs from the last event of the call, else from the control mode | `modeCall.event = m` only. The control changes at the reply (N22-R23) | |
+| E3 | `modeCall === null` | `mode_changed user` | an ask in `asking` with `TAKES_USER_HOLD[family]` | control `user`, the first such ask to `taken_over` | |
+| E4 | removed (N22-R25) | | | A touch never moves a payment ask to `paying`. Row E5 applies. | |
+| E5 | `modeCall === null` | `mode_changed user` | no such ask | control `user` with hold `free` | |
+| E6 | `modeCall === null` | `mode_changed agent` | | control `agent`, every `taken_over` or `paying` ask back to `asking` | |
+| F1 | `canFreeTakeOver`: `modeCall === null`, control mode not `user` | `free_take_over` | presentation `watch`, surface `none` | open `take_over` for `free` | `take_over` |
+| F2 | `canFreeResume`: `modeCall === null`, a hold that no ask owns | `free_resume` | | hold `free`: open `resume` for `free`. Hold `stopped`: drop the hold, so normalization hands back only while the agent runs (N22-R27) | `resume` or none |
 | V1 | `modeCall === null` | `view_mounted` | | open `read` for `mount` | `read_mode` |
 | V2 | `modeCall !== null` | `view_mounted` | | no change | |
 
@@ -1234,12 +1234,12 @@ In F1, mode `unknown` passes the guard (N22-D17).
 | S2 | `start_tapped` | grant `loading`, or phase not idle | no change | |
 | S3 | `start_tapped` | `!noticeReady` | phase `idle` with failure `consent_unavailable` | |
 | S4 | `start_tapped` | grant `absent` | `consent.openFor = key` | |
-| S5 | `start_tapped` | grant `granted` | phase `starting` | start effects |
+| S5 | `start_tapped` | grant `granted` | phase `starting`, wait `mode` | none. The Start pass sends it (N22-R29) |
 | S6 | `consent_agreed` | `openFor === null` | no change | |
-| S7 | `consent_agreed` | request not null, phase idle | grant `granted`, `openFor = null`, phase `starting` | `save_consent`, then start effects |
-| S8 | `consent_agreed` | otherwise | grant `granted`, `openFor = null` | `save_consent` |
+| S7 | `consent_agreed` | request not null, phase idle | `openFor = null`, phase `starting`, wait `consent` | `save_consent` (N22-R32) |
+| S8 | `consent_agreed` | otherwise | `openFor = null` | `save_consent` |
 | S9 | `consent_declined` | | `openFor = null` | |
-| S10 | `start_settled started` | phase `starting` | phase `done started` | `open_run` |
+| S10 | `start_settled started` | phase `starting`, `cancelling` or `idle` | phase `done started` from `starting`, else `done cancel_late` | `open_run` with the chat of the event (N22-R30) |
 | S11 | `start_settled cancelled` | phase `starting` or `cancelling` | phase `done cancelled` | |
 | S12 | `start_settled refused or unavailable` | phase `starting` | phase `idle` with that failure | |
 | S13 | `start_settled` | otherwise | no change | |
@@ -1248,6 +1248,8 @@ In F1, mode `unknown` passes the guard (N22-D17).
 | S16 | `cancel_settled already_answered` | phase `cancelling` | phase `idle`, no failure | |
 | S17 | `cancel_settled unavailable` | phase `cancelling` | phase `idle`, failure `cancel_failed` | |
 | S18 | `consent_loaded g` | grant `loading` | grant `granted` or `absent` | |
+| S19 | `consent_saved ok` | | grant `granted`, every Start in wait `consent` to wait `mode` (N22-R32) | |
+| S20 | `consent_saved not ok` | | grant stays, every Start in wait `consent` to `idle` with failure `consent_save_failed` (N22-R32) | |
 
 **Other rows.**
 
@@ -1274,7 +1276,7 @@ This rule returns the view to the agent when the last reason for user mode ends.
 
 ### Selectors
 
-`choicesOf(state, ask)`. A choice marked * shows only while `modeCall === null`.
+`choicesOf(state, ask)`. A choice marked * needs `modeCall === null` to act. It always keeps its slot. The surface and the banner leave it out of `enabled` and set `pending` while a mode call runs (N22-R26).
 
 | Family and phase | Choices |
 |---|---|
@@ -1373,7 +1375,7 @@ settings = { ...DEFAULT_TASK_SETTINGS, max_total_inr: min in paise of DEFAULT_TA
 |---|---|---|---|---|---|---|
 | `hidden`, `transparent` | 0 | false | false | `{0, top, W, H - top}` | `{0, 0, W, H - top}` | false |
 | `hidden`, `offscreen` | 1 | false | false | `{W, top, W, H - top}` | `{0, 0, W, H - top}` | false |
-| `watch` | 1 | true | true | `{0, top, W, watchHeight}` | `{0, 0, W, H - top}` | false |
+| `watch` | 1 | false (N22-R34) | false (N22-R34) | `{0, top, W, watchHeight}` | `{0, 0, W, H - top}` | false |
 | `take_over`, `paying` | 1 | true | true | `{0, 0, W, H}` | `{0, top + banner, W, H - top - banner - bottom}` | true |
 
 `watchHeight(screen, insets)` is `round((H - top) * WATCH_FRACTION)`. `RunScreen` uses it for its spacer, so the two layouts cannot drift.
@@ -1475,12 +1477,12 @@ useEffect(cleanup: if agent?.phase() === 'stopped' then store?.dispose(), [store
 1. The effects of one batch run in the order that the reducer emits them. The runner awaits each one.
 2. Batches run side by side. A 30 s `start` never blocks an `answer`.
 3. Normalization puts a hand-back `resume` first in its batch. So an answer that ends user mode leaves only after the mode reply.
-4. A `start` batch is `[save_consent?, resume?, start]`. The grant write ends before `start()` does the first page load (08-R3). The resume ends before `loadUrl` (N22-D19).
+4. The model, not the runner, holds the Start order (N22-R29, N22-R32). `save_consent` is a batch of its own, and the store sends `consent_saved { ok }` when the write ends. A `start` effect leaves only after a stored grant and when the control mode is `agent` with no mode call in flight, so in its own batch after a resume reply of mode `agent`.
 5. The model allows one mode call at a time. Each mode effect gets exactly one `mode_replied`, because `modeReplyOf` resolves once and never rejects.
-6. An `answer` effect settles the waiters at once and removes them. A second `answer` for the same key finds no waiter and does nothing.
-7. A failed `save_consent` logs `agent_ui.consent_save_failed` and the batch goes on. The in-memory grant holds for the session.
+6. An `answer` effect settles the waiters at once and removes them, with their abort listeners. A second `answer` for the same key finds no waiter and does nothing. A waiter of another tool rejects and logs `agent_ui.answer_wrong_tool` (N22-R31).
+7. A failed `save_consent` logs `agent_ui.consent_save_failed` and sends `consent_saved { ok: false }`. The grant stays `absent`, and no `start` follows (N22-R32). `consentStoreOf().save` throws when the user ID has no consent key.
 8. A thrown effect logs `agent_ui.effect_failed` and the batch goes on.
-9. After every apply, the store notifies the listeners. If `chatsToRead` grew, it reads the snapshot.
+9. Each apply runs the effects first, then notifies the listeners when the state changed. A listener error is caught and logged as `agent_ui.listener_failed`. If `chatsToRead` grew, the store reads the snapshot. A rejected `start()` settles as `unavailable not_ready`, and a rejected `cancelStart()` as `unavailable`. When the agent phase is `stopped`, the store disposes itself and drops the event (N22-R31, N22-R33).
 
 ## Copy
 
@@ -1661,19 +1663,19 @@ Each item names the type or the test that enforces it.
 
 1. Every control request gets exactly one answer, or no answer after an abort. Enforced by: the model removes the ask before it emits `answer` (rows A10 and M7), and the `answer` effect deletes the waiters. Tests: the property "one answer per key" and the store test "no request waits".
 2. Every answer passes `validateControlResult` (C:3244). Enforced by: the `FamilyOutcomes` and `ANSWER_TABLE` types. Test: the M1 contract loop runs every kind, approval, verdict and choice through the contract.
-3. `resolved` goes out only after a `resume()` reply of mode `agent` for that ask (N22-D7). Enforced by: `AnswerRule<'resolved'>` with `before: 'resume_required'`, and rows A9, M7 and M8. Tests: the D7 property and the store test of `no_view` on resume.
+3. `resolved` goes out only after the `resume()` call of that ask replies mode `agent` itself, with no touch after it. An echo event never stands in for the reply (N22-D7, N22-R24). Enforced by: `AnswerRule<'resolved'>` with `before: 'resume_required'`, and rows A9, M2, M7 and M8. Tests: the resolved property, the A9 model test and the store test of `no_view` on resume.
 4. No `approved` for `commit_method_selected` (N22-D5). Enforced by: `FamilyOutcomes['commit']` has no `approved`. Tests: the D5 property and the store test of the commit card.
 5. No `confirmation_seen` and no `cancelled` from the payment card (N22-D8). Enforced by: `FamilyOutcomes['payment']`. Test: an `expectTypeOf` check.
 6. An abort rejects the port promise and sends nothing (N22-D16). Enforced by: the abort listener of the store, and the client maps the rejection to `ABORTED`. Test: the store test "abort rejects".
 7. A dismissal never answers and never rejects. Enforced by: the sheet has no dismiss path (`isCloseOnPress={false}`, `enablePanDownToClose={false}`, and `onOpenChange` ignores a close). The store rejects only on an abort.
-8. No `start()` before a stored grant of the current notice (08-R3). Enforced by: rows S5 and S7 are the only sources of `start`, and the batch order is `[save_consent, …, start]`. Tests: the M3 consent tests and the S2 Start tests.
+8. No `start()` before a stored grant of the current notice (08-R3). Enforced by: the Start pass is the only source of `start`, and it sends only Starts in wait `mode`, which only rows S5 (grant `granted`) and S19 (`consent_saved ok`) make (N22-R32). Tests: the start property over random sequences, the A1 model tests and the store test of a failed write.
 9. A Release build with a null owner value never starts (N22-D21). Enforced by: row S3 and `noticeReady`. Test: the store test with `debug: false`.
 10. `max_total_inr` never goes above `spec.caps.max_total_inr` (N22-D10). Enforced by: `startRequestOf` in paise. Test: the model test of the clamp.
 11. No UI code sends page data while the user holds control (D51). Enforced by: the UI never reads a page, `resolved` waits for mode `agent`, and the hand-back puts `resume` first. Test: the store test that the `resolved` page is not withheld.
 12. One native mode call at a time (N22-D28). Enforced by: `modeCall` and `modeSeq`. Test: a property over random event sequences.
 13. The view never unmounts while a user stays signed in, and never moves in the view tree. Enforced by: the layer structure, and `frameOf` changes only styles. Test: the frame property "the view size changes only while the mode is `user`".
 14. Only a native control answers (D35). Enforced by: the views render only `choicesOf`, row A7 checks it again, and the `reason` is secondary text.
-15. A touch on the page in Watch enters user mode. Enforced by: the `box-none` wrapper and rows E3 to E5. Tests: the model test of the touch and the store test with `touchPage`.
+15. In Watch the page takes no touch and is hidden from accessibility. A take-over starts only from a user action that calls native `takeOver()` (N22-R34). A touch in a user frame still reaches the recognizer, and rows E3 and E5 still mirror it. Enforced by: `frameOf`. Tests: the frame test of touches and accessibility, and the store test with `touchPage`.
 16. `user_ms` stays in 0 to 86,400,000 (N22-D38). Enforced by: the clamp in `answerOf`. Test: a property with a clock that goes back.
 17. `host_approved` shows only for `outside_host` with `approved`, and it equals `input.host`. Enforced by: `answerOf`. Test: the M1 contract loop.
 18. Page touches are off while a resume is in flight (N22-D23). Enforced by: `frameOf` reads `layer.resuming`. Test: the model test of the frame.
@@ -1755,5 +1757,25 @@ Each row is a deviation that an owner made and the parent accepted after a check
 | N22-R20 | V | The layer puts `TakeoverBanner` in an absolute slot at the top inset, with `bg-background` in the take-over frame. The run screen shows Take over as disabled when `canTakeOver` is false. The run screen shows `freeNotice` (N22-R12). | Presentation choices inside the spec frame. | Parent, `d9444c2` |
 | N22-R21 | V | The release-bundle check uses `grep -a -c -F` on the Hermes bundle. The plan's `grep -rl` prints nothing even for strings that are in the bundle. | A check that cannot fail proves nothing. The owner proved the new check with positive controls. | Parent, `d9444c2` |
 | N22-R22 | parent | The layer styles use `ViewProps['style']`, not the exported `ViewStyle`. `src/expo-types.d.ts` always loads the Expo types. | `expo start` writes `expo-env.d.ts`, which widens `ViewStyle` with react-native-web values. CI had no such file, so it missed five type errors that every Metro user saw. The new file makes CI and Metro check the same types. | Parent, `9099b72` |
+| N22-R23 | F2 | A mode event during a mode call goes only into `modeCall.event`. At the reply, only an event that goes against the target of the call is a newer action: `user` during a `resume`, `agent` during a `take_over`, any event during a read. The echo of the call is not a touch. This replaces N22-R13 and N22-R14 for `take_over` and `resume`. | Swift now reads the mode in the same main-thread block as the set (owner F1), so the reply is the result of the call. "I cannot do this", "End task" or "Do not buy" during a Take over call left a free take-over (review item 3, A2). | Pending review, `d217f0c` |
+| N22-R24 | F2 | `resolved` needs the reply of mode `agent` of the resume call itself. An agent echo with a failed or `no_view` reply sends no answer, and the ask shows `browser_not_ready`. This replaces N22-R17. | With an atomic reply, an event no longer stands in for a failed reply (review item 4, A9). | Pending review, `d217f0c` |
+| N22-R25 | F2 | `TAKES_USER_HOLD` names the families whose ask takes a hold that no ask owns: `resolve` and `commit`. A payment ask opens in `asking` also during a free take-over, and the review sheet shows over the take-over frame. Rows A3 and E4 are gone. The paying frame comes from the phase `paying`. | The review card and its flags are the only check of the total before Pay (review item 7, A3). | Pending review, `2a902cf` |
+| N22-R26 | F2 | `choicesOf` always gives the full list, with the starred choice in its slot. `canChoose(state, ask, choice)` is the one tap rule. The ask surface and the ask banner carry `pending` and `enabled`. | A removed starred choice moved the next button under the finger, so a second tap sent "Do not buy" or "End task" (review item 2, B1). | Pending review, `d471e35` |
+| N22-R27 | F2 | An abort of an ask that holds user mode keeps the frame with a stopped hold `{ kind: 'stopped', chatId }`. The free banner has `stopped: true`. `free_resume` on a stopped hold drops the hold, and normalization hands back only while the agent runs. `BANNER_COPY.stopped` and `CLOSE_PAGE` give the copy. This changes N22-D29 for an abort. | A client halt or a final task during payment took the merchant page away (review item 6, A4). | Pending review, `691f7e2` |
+| N22-R28 | F2 | One field `control` replaces `mode` and `freeTakeOver`: `{ mode: 'agent' } \| { mode: 'unknown' } \| { mode: 'user'; hold: UserHold \| null }`. `withControl` is its only writer and sends every held ask back to `asking` when the mode leaves `user`. A failed hand-back goes to `unknown` unless a touch came after it, or an echo taught `agent`. One holder rule `holdsUser` serves the reducer and normalization. | A failed hand-back kept `freeTakeOver` with mode `unknown`, so Take over stayed off for the session (review item 5, A5). | Pending review, `72b654f` |
+| N22-R29 | F2 | A Start goes into phase `starting` with wait `consent`, `mode` or `worker`. After each event, the Start pass ends every waiting Start whose open Start is gone (`unavailable no_open_start`). Then it sends every waiting Start when the control mode is `agent` and no mode call runs, else it opens one resume owned by `{ kind: 'start', key }`. A Start resume with a judged reply other than mode `agent` sets `unavailable not_ready`. This replaces N22-R16. | The Start ignored the result of its own resume, and skipped the resume during an in-flight call (review item 9, C2 and A10). | Pending review, `234e9af`, `85efa09` |
+| N22-R30 | F2 | `start_settled started` ends phase `starting` as `done started`, and phase `cancelling` or `idle` as `done cancel_late`. Both emit `open_run`. `start_settled` carries `chatId`, so `chatOfStart` is gone. The closed Start card has `cancelLate`, and `START_CARD_COPY.cancelLate` gives the line. | A Cancel that lost the race to the grant showed "This order request is closed." while the agent shopped (review item 8, A6). | Pending review, `72adcfa` |
+| N22-R31 | F2 | The store rejects a waiter of another tool and logs `agent_ui.answer_wrong_tool`. It removes the abort listener when it settles, runs the effects before the listeners, catches each listener error, and calls the listeners only when the state changed. A rejected `start()` or `cancelStart()` settles as `unavailable`. This changes N22-D16. | A wrong-tool waiter never settled, and a listener error dropped effects or rejected a port promise with no abort (review item 13, A11 and C10). | Pending review, `65c7d45` |
+| N22-R32 | F2 | The consent write is an event: `save_consent`, then `consent_saved { ok }`. The grant becomes `granted` only on `ok`, and only then the waiting Start moves to wait `mode`. A failed write keeps the grant `absent` and sets the failure `consent_save_failed`. `consentStoreOf().save` throws when the user ID has no consent key. This removes the contradiction between effect rule 7 and safety invariant 8. | A failed keychain write still started the task (review item 1, A1 and C1). | Pending review, `17ac970` |
+| N22-R33 | F2 | The store disposes itself when the agent phase is `stopped`, at the next event it gets. | Disposal depended on `bind()` stopping the old agent first (review item 18, B9). | Pending review, `53d19f3` |
+| N22-R34 | F2, note for the view owner | The Watch frame has `touches: false` and `accessible: false`. The free take-over starts from a user action (`free_take_over`, native `takeOver()`). | The back swipe and the first touch landed on the page, and VoiceOver could act with no pause (review item 14, B4 and B5). The view owner adds the "Take over" control over the clip. | Pending review, `928e8ab` |
+| N22-R35 | F2, note for the view owner | While the resume of a held ask runs, `bannerOf` returns that ask with `pending: true` and only its exits enabled. The frame still drops at once (N22-R8). | No control showed for up to 15 s, also when the model took the exits (review item 10, B2). The view owner renders the banner outside the layer. | Pending review, `ea18b69` |
+| N22-R36 | F2 | One predicate per action serves the guard and the button: `canFreeTakeOver`, `canStart`, `canCancel`, `canFreeResume` and `canChoose`. A property ties each button to its action. | The enable rules lived twice (review item 21, C3, C6 and C7). | Pending review, `689426f` |
+| N22-R37 | F2 | `perform` ends with a never check. `PaymentFlag` comes from the const list `PAYMENT_FLAGS`. The model test lists come from the contract enums and a weight table over every `AgentPhase`. | A new effect, flag, status or phase did not fail the build or the tests (review item 22, C5). | Pending review, `ff44b68` |
+| N22-R38 | F2 | `HANDOFF_FAMILY` has no `approval` key, and `familyOf` is gone. The `exact` branch of `askCopyOf` stays for the view owner, because a narrowed listing type would make that comparison a type error. This changes N22-D39. | Dead rows for states that the contract forbids (review item 23, C11). | Pending review, `afa5821` |
+| N22-R39 | F2, note for the view owner | `totalLimitOf(task)` is the settings limit, else the default limit clamped to the cap. `agentTargetOf(task)` is the target of the grant, else the first agent target. `startRequestOf` and `paymentFlagsOf` use them, so the limit flag also shows with null settings. This changes N22-D41. | The view derived the limit and the target with other rules (review item 24, C12). The view owner moves `startFactsOf` and `limitValues` to them. | Pending review, `f183323` |
+| N22-R40 | F2 | The fake native has `echoOrder('before_reply' \| 'after_reply')`. With `after_reply`, the echo of `takeOver()` and `resume()` comes on the next `setImmediate`, and `held()` counts it. The reply is the mode that the call set, in both orders. The store mode suites run in both orders. The model property generators use two chats, the Start and consent events, every status and every phase. The simulated native in the frame properties is atomic. This changes N22-D54. | The fake always sent the echo first, and the generators had no Start or consent (review item 25, A8 and C15). | Pending review, `6b719d4`, `85efa09` |
+| N22-R41 | F2 | The model is four modules: `agent-ui-state.ts` (types, tables, ask rules, shared reads), `agent-ui-select.ts`, `agent-ui-reduce.ts` and `agent-ui-frame.ts`. `agent-ui-model.ts` re-exports the same public names. A script checked that the 152 declarations moved with no change. | The model file held five concerns in more than 1000 lines (review item 26, A7 and C14). | Pending review, `181830d` |
+| N22-R42 | F2 | `agent-ui-view.test.ts` gets the new required `Banner` fields in its three banner literals (`pending`, `enabled`, `stopped`). No assertion changes. | The type check must pass at every commit, and the view owner works after F2. | Pending review, `d471e35`, `691f7e2` |
 
-Open after the fix, for the review round: after a failed hand-back the mode is `unknown` while the native view can stay in user mode, and nothing retries the hand-back until a user action or a mode event. A Start during an in-flight mode call skips the resume. Row M8 shows "browser not ready" when the user's own touch beat a resume.
+Open after this round: a failed hand-back still leaves the mode `unknown` while the native view can stay in user mode, and nothing retries the hand-back until a user action, a mode event or a view mount (N22-R15). Row M8 still shows "browser not ready" when the user's own touch beat a resume. The model trusts the atomic Swift reply (owner F1). With the old Swift module, a touch during a Take over call that replies `agent` would read as the echo.

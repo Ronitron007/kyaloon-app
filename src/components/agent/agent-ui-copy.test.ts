@@ -9,6 +9,7 @@ const FAILURE_LINES: { readonly [K in Exclude<StartFailure['kind'], 'unavailable
   refused: { failure: { kind: 'refused', code: 'invalid_frame' }, line: 'The store could not start this purchase. Try again.' },
   cancel_failed: { failure: { kind: 'cancel_failed' }, line: 'The cancel did not go through. Try again.' },
   consent_unavailable: { failure: { kind: 'consent_unavailable' }, line: 'The agent is not ready yet.' },
+  consent_save_failed: { failure: { kind: 'consent_save_failed' }, line: 'The app could not save your agreement. Try again.' },
 }
 
 const UNAVAILABLE_LINES: { readonly [R in UnavailableReason]: string } = {

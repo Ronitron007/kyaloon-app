@@ -1,0 +1,231 @@
+import {
+  toPaise,
+  type StopAtPaymentInput,
+  type TaskState,
+} from '../../agent/agent-contracts'
+import type { AgentPhase, StartRequest } from '../../agent/client'
+import { RUN_COPY } from './agent-ui-copy'
+import {
+  EMPTY_SLICE,
+  STATUS_RULES,
+  canChoose,
+  choicesOf,
+  isHeld,
+  isIdle,
+  liveChat,
+  openStartRequest,
+  startKey,
+  startRequestOf,
+  totalLimitOf,
+  userHold,
+  watchedStatus,
+  type AgentUiState,
+  type AskKey,
+  type AskNotice,
+  type Choice,
+  type ComposerLock,
+  type DecodedStart,
+  type FeedLine,
+  type OpenAsk,
+  type StartFailure,
+  type StartKey,
+  type StartPhase,
+} from './agent-ui-state'
+
+function enabledOf(state: AgentUiState, ask: OpenAsk): readonly Choice[] {
+  return choicesOf(state, ask).filter((choice) => canChoose(state, ask, choice))
+}
+
+export function canFreeResume(state: AgentUiState): boolean {
+  return state.modeCall === null && userHold(state) !== null
+}
+
+export function canFreeTakeOver(state: AgentUiState, chatId: string): boolean {
+  const presentation = presentationOf(state)
+  const watched = presentation.kind === 'watch' && presentation.chatId === chatId
+  return watched && state.modeCall === null && state.control.mode !== 'user' && surfaceOf(state).kind === 'none'
+}
+
+export function canStart(state: AgentUiState, chatId: string, toolUseId: string): boolean {
+  const ready = state.agent === 'running' && state.consent.grant !== 'loading'
+  return ready && openStartRequest(state, chatId, toolUseId) !== null && isIdle(state.starts.get(startKey(chatId, toolUseId)))
+}
+
+export function canCancel(state: AgentUiState, key: StartKey): boolean {
+  const phase = state.starts.get(key)
+  return state.agent === 'running' && (isIdle(phase) || phase?.kind === 'starting')
+}
+
+export type Presentation =
+  | { readonly kind: 'hidden' }
+  | { readonly kind: 'watch'; readonly chatId: string }
+  | { readonly kind: 'take_over'; readonly chatId: string; readonly ask: AskKey | null }
+  | { readonly kind: 'paying'; readonly chatId: string; readonly ask: AskKey }
+
+export function presentationOf(state: AgentUiState): Presentation {
+  const resuming = state.modeCall?.call === 'resume'
+  const owned = resuming ? undefined : state.asks.find(isHeld)
+  if (owned !== undefined) return owned.phase === 'paying' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
+  const hold = resuming ? null : userHold(state)
+  if (hold?.kind === 'stopped') return { kind: 'take_over', chatId: hold.chatId, ask: null }
+  const live = liveChat(state)
+  if (hold?.kind === 'free' && live !== null) return { kind: 'take_over', chatId: live, ask: null }
+  if (state.route !== null && watchedStatus(state, state.route)) return { kind: 'watch', chatId: state.route }
+  return { kind: 'hidden' }
+}
+
+export type Surface =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'consent' }
+  | {
+      readonly kind: 'ask'
+      readonly ask: OpenAsk
+      readonly task: TaskState | null
+      readonly choices: readonly Choice[]
+      readonly pending: boolean
+      readonly enabled: readonly Choice[]
+      readonly elsewhere: boolean
+    }
+
+export function surfaceOf(state: AgentUiState): Surface {
+  if (state.consent.openFor !== null) return { kind: 'consent' }
+  const presentation = presentationOf(state)
+  if (presentation.kind === 'paying' || (presentation.kind === 'take_over' && presentation.ask !== null)) return { kind: 'none' }
+  const ask = state.asks.find((candidate) => candidate.phase === 'asking')
+  if (ask === undefined) return { kind: 'none' }
+  return {
+    kind: 'ask',
+    ask,
+    task: state.chats.get(ask.chatId)?.task ?? null,
+    choices: choicesOf(state, ask),
+    pending: state.modeCall !== null,
+    enabled: enabledOf(state, ask),
+    elsewhere: ask.chatId !== (state.route ?? state.activeChat),
+  }
+}
+
+export type Banner =
+  | { readonly kind: 'ask'; readonly ask: OpenAsk; readonly choices: readonly Choice[]; readonly pending: boolean; readonly enabled: readonly Choice[] }
+  | { readonly kind: 'free'; readonly canResume: boolean; readonly notice: AskNotice | null; readonly stopped: boolean }
+
+function askBanner(state: AgentUiState, ask: OpenAsk): Banner {
+  return { kind: 'ask', ask, choices: choicesOf(state, ask), pending: state.modeCall !== null, enabled: enabledOf(state, ask) }
+}
+
+function resumingAsk(state: AgentUiState): OpenAsk | null {
+  const call = state.modeCall
+  if (call === null || call.call !== 'resume' || call.owner.kind !== 'ask') return null
+  const key = call.owner.key
+  return state.asks.find((ask) => ask.key === key && isHeld(ask)) ?? null
+}
+
+export function bannerOf(state: AgentUiState): Banner | null {
+  const resuming = resumingAsk(state)
+  if (resuming !== null) return askBanner(state, resuming)
+  const presentation = presentationOf(state)
+  if (presentation.kind === 'hidden' || presentation.kind === 'watch') return null
+  if (presentation.ask === null) return { kind: 'free', canResume: canFreeResume(state), notice: state.freeNotice, stopped: userHold(state)?.kind === 'stopped' }
+  const ask = state.asks.find((candidate) => candidate.key === presentation.ask)
+  return ask === undefined ? null : askBanner(state, ask)
+}
+
+export type StartCardView =
+  | { readonly kind: 'unavailable'; readonly reason: 'no_agent' | 'halted' }
+  | { readonly kind: 'waiting' }
+  | {
+      readonly kind: 'open'
+      readonly task: TaskState
+      readonly request: StartRequest | null
+      readonly busy: 'starting' | 'cancelling' | 'consent' | null
+      readonly failure: StartFailure | null
+      readonly canStart: boolean
+      readonly canCancel: boolean
+    }
+  | { readonly kind: 'closed'; readonly outcome: 'started' | 'cancelled' | 'gone'; readonly canWatch: boolean; readonly cancelLate: boolean }
+
+export const UNAVAILABLE_CARD: StartCardView = { kind: 'unavailable', reason: 'no_agent' }
+
+function holdsOpenStart(task: TaskState | null, toolUseId: string): task is TaskState {
+  return task !== null && task.status === 'created' && task.pending?.phase === 'start' && task.pending.tool_use_id === toolUseId
+}
+
+function busyOf(state: AgentUiState, key: StartKey, phase: StartPhase | undefined, task: TaskState): 'starting' | 'cancelling' | 'consent' | null {
+  if (phase?.kind === 'cancelling') return 'cancelling'
+  if (phase?.kind === 'starting' || task.start_grant !== undefined) return 'starting'
+  return state.consent.openFor === key ? 'consent' : null
+}
+
+export function startCardOf(state: AgentUiState, chatId: string, toolUseId: string, decoded: DecodedStart | null): StartCardView {
+  if (state.agent !== 'running') return { kind: 'unavailable', reason: 'halted' }
+  const key = startKey(chatId, toolUseId)
+  const phase = state.starts.get(key)
+  const task = state.chats.get(chatId)?.task ?? null
+  const canWatch = task !== null && STATUS_RULES[task.status].watch
+  if (phase?.kind === 'done') return { kind: 'closed', outcome: phase.outcome === 'cancel_late' ? 'started' : phase.outcome, canWatch, cancelLate: phase.outcome === 'cancel_late' }
+  if (holdsOpenStart(task, toolUseId)) {
+    const request = startRequestOf(chatId, task)
+    return {
+      kind: 'open',
+      task,
+      request,
+      busy: busyOf(state, key, phase, task),
+      failure: phase?.kind === 'idle' ? phase.failure : null,
+      canStart: canStart(state, chatId, toolUseId),
+      canCancel: canCancel(state, key),
+    }
+  }
+  if (decoded !== null) return { kind: 'closed', outcome: decoded === 'contract_mismatch' ? 'gone' : decoded, canWatch, cancelLate: false }
+  if (task === null) return { kind: 'waiting' }
+  return { kind: 'closed', outcome: 'gone', canWatch, cancelLate: false }
+}
+
+export interface RunView {
+  readonly agent: AgentPhase
+  readonly task: TaskState | null
+  readonly feed: readonly FeedLine[]
+  readonly nowLine: string | null
+  readonly canTakeOver: boolean
+}
+
+function nowLineOf(state: AgentUiState, chatId: string, task: TaskState | null): string | null {
+  const ask = state.asks.find((candidate) => candidate.chatId === chatId)
+  if (ask !== undefined) return ask.family === 'payment' ? ask.input.summary_line : ask.input.status_line
+  return task?.status === 'running' ? RUN_COPY.working : null
+}
+
+export function runViewOf(state: AgentUiState, chatId: string): RunView {
+  const slice = state.chats.get(chatId) ?? EMPTY_SLICE
+  return { agent: state.agent, task: slice.task, feed: slice.feed, nowLine: nowLineOf(state, chatId, slice.task), canTakeOver: canFreeTakeOver(state, chatId) }
+}
+
+export function composerLockOf(state: AgentUiState, chatId: string): ComposerLock | null {
+  const task = state.chats.get(chatId)?.task ?? null
+  return task === null ? null : STATUS_RULES[task.status].lock
+}
+
+export function chatsToRead(state: AgentUiState): readonly string[] {
+  const route = state.route === null ? [] : [state.route]
+  return [...new Set([...state.knownChats, ...state.asks.map((ask) => ask.chatId), ...route])]
+}
+
+export const PAYMENT_FLAGS = ['total_over_limit', 'unit_over_cap', 'quantity_differs', 'total_differs_from_lines'] as const
+
+export type PaymentFlag = (typeof PAYMENT_FLAGS)[number]
+
+const LINE_GAP_PAISE = 100
+
+function paiseSum(amounts: readonly number[]): number {
+  return amounts.reduce((sum, amount) => sum + toPaise(amount), 0)
+}
+
+export function paymentFlagsOf(input: StopAtPaymentInput, task: TaskState | null): readonly PaymentFlag[] {
+  const total = toPaise(input.total_inr)
+  const lines = paiseSum(input.lines.map((line) => line.line_total_inr)) + toPaise(input.fees_inr ?? 0) - toPaise(input.discount_inr ?? 0)
+  const raised: { readonly [F in PaymentFlag]: boolean } = {
+    total_over_limit: task !== null && total > toPaise(totalLimitOf(task)),
+    unit_over_cap: task !== null && input.lines.some((line) => toPaise(line.unit_price_inr) > toPaise(task.spec.caps.max_unit_price_inr)),
+    quantity_differs: task !== null && input.lines.reduce((sum, line) => sum + line.quantity, 0) !== task.spec.caps.quantity,
+    total_differs_from_lines: Math.abs(lines - total) > LINE_GAP_PAISE,
+  }
+  return PAYMENT_FLAGS.filter((flag) => raised[flag])
+}
