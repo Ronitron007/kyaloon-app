@@ -39,6 +39,15 @@
 - `npm run lab:worker`: start the scripted Worker of the Debug-only agent lab on `ws://localhost:8787`. Sign out, open the lab with `xcrun simctl openurl booted kyaloon://agent-lab`, then type `task`, `step`, `step-drop-ack` or `status` in the Worker terminal.
 - `npm run lint:comments:ts` and `npm run lint:comments:swift`: find code comments in the staged files. Add `--all` to check all tracked files. Add `--fix` to remove the comments.
 
+## Simulator
+
+- Use one simulator for every run: `kyaloon-verify` (iOS 26.2, UDID `51688648-F37E-4CF0-983D-B4271BBB4765`). Do not create a new simulator for a task, a spike, or a test.
+- Never run `xcrun simctl create`. Never attach to another simulator unless the owner names it.
+- Boot it only if it is shut down: `xcrun simctl boot kyaloon-verify`. Reuse a booted one.
+- Build and install with `npx expo run:ios --device "kyaloon-verify"`. Start Metro with `npx expo start --dev-client`, then open the app on the same simulator. Without Metro, the dev client stays on its launcher screen.
+- If `kyaloon-verify` is missing, stop and ask the owner. Do not make a replacement.
+- Reason: a new simulator means a new boot, a new install, and a new sign-in each time. The simulator iOS version also matters. The iOS 18.4 and 18.5 runtimes lack `libswiftWebKit.dylib` (WebKit bug 293831), so 26.2 avoids that failure.
+
 ## Native code and config (CNG)
 
 - Expo generates `ios/`. Git ignores it. Never edit a file in `ios/`.
