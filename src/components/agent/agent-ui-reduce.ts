@@ -168,7 +168,7 @@ function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, to
     case 'start':
       return unchanged(modeIs(judged, 'agent') ? state : startNotReady(state, owner.key))
     case 'free':
-      if (call.call === 'take_over') return unchanged(modeIs(judged, 'user') ? { ...withHold(state, { kind: 'free', chatId: owner.chatId }), freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
+      if (call.call === 'take_over') return unchanged(modeIs(judged, 'user') ? { ...takenOver(state, owner.chatId), freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
       if (call.call === 'resume') return unchanged(modeIs(judged, 'agent') ? { ...state, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
       return unchanged(state)
     case 'ask':
@@ -197,13 +197,12 @@ function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: num
   const replied: AgentUiState = { ...state, modeCall: null }
   const owned = ownerReplied(learned === null ? replied : withMode(replied, learned), call, judged, newer === 'user', at)
   if (newer !== 'user' || holdsUser(owned.state)) return owned
-  return { state: takenOver(owned.state), effects: owned.effects }
+  return { state: takenOver(owned.state, liveChat(owned.state)), effects: owned.effects }
 }
 
-function takenOver(state: AgentUiState): AgentUiState {
+function takenOver(state: AgentUiState, chatId: string | null): AgentUiState {
   const target = state.asks.find(takesUserHold)
   if (target !== undefined) return holdAsk(state, target)
-  const chatId = liveChat(state)
   return withHold(state, chatId === null ? null : { kind: 'free', chatId })
 }
 
@@ -212,7 +211,7 @@ function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
   if (mode === (call?.event ?? state.control.mode)) return unchanged(state)
   if (call !== null) return unchanged({ ...state, modeCall: { ...call, event: mode } })
   if (mode === 'agent') return unchanged(withControl(state, { mode: 'agent' }))
-  return unchanged(takenOver(state))
+  return unchanged(takenOver(state, liveChat(state)))
 }
 
 function freeTakeOver(state: AgentUiState): Reduced {

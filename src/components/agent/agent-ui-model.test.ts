@@ -682,6 +682,20 @@ describe('M2: the ask and mode transitions', () => {
     expect({ phase: onlyAsk(login).phase, free: isFree(login.state) }).toEqual({ phase: 'taken_over', free: false })
   })
 
+  it('a login ask that opens during the free Take over call takes the hold at the reply, as it does after the reply (A2-4)', () => {
+    const during = watching()
+    during.send({ type: 'free_take_over' })
+    during.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    during.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const after = watching()
+    after.send({ type: 'free_take_over' })
+    after.send({ type: 'mode_replied', seq: 1, reply: USER })
+    after.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    const held = (d: Driver) => ({ phase: onlyAsk(d).phase, control: d.state.control, surface: surfaceOf(d.state).kind, presentation: presentationOf(d.state) })
+    const expected = { phase: 'taken_over', control: { mode: 'user', hold: null }, surface: 'none', presentation: { kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY } }
+    expect({ during: held(during), after: held(after) }).toEqual({ during: expected, after: expected })
+  })
+
   it('a payment ask during a free take-over opens in asking, so the review sheet and its flags show over the take-over frame, and I will pay then holds the page (A3)', () => {
     const pay = watching()
     pay.send({ type: 'mode_changed', mode: 'user' })
