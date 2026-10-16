@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
 import type { Surface, UiAction } from './agent-ui-model'
 import { CLOSED_SHEET, sheetBoundsOf, sheetCardOf, sheetOf, sheetWakeIn, type AskCardView, type CardBlock, type FactRow, type ListingRows as ListingRowsView, type ReviewView, type SheetState } from './agent-ui-view'
-import { pressHandlers, sheetMotion } from './agent-ui-trace'
+import { pressHandlers, sheetMotion, sheetTouch, traceSheetState } from './agent-ui-trace'
 import { BUYING_AGENT_NOTICE, OWNER_VALUE_MARKER, type NoticeBlock } from './consent-notice'
 
 type Dispatch = (action: UiAction) => void
@@ -165,6 +165,9 @@ function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElemen
     return () => clearTimeout(timer)
   }, [wake])
   const card = sheetCardOf(sheet, now)
+  const live = card?.live ?? false
+  const key = card?.key ?? null
+  useEffect(() => traceSheetState(sheet.open, live, key), [sheet.open, live, key])
   const bounds = sheetBoundsOf(screen, insets)
   return (
     <BottomSheet isOpen={sheet.open} onOpenChange={ignoreClose}>
@@ -175,7 +178,7 @@ function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElemen
           enableOverDrag={false}
           enableContentPanningGesture={false}
           maxDynamicContentSize={bounds.sheet}
-          contentContainerProps={{ style: { maxHeight: bounds.content } }}
+          contentContainerProps={{ style: { maxHeight: bounds.content }, ...sheetTouch(key, live) }}
           {...SHEET_MOTION}
         >
           {card === null ? null : <AskCard key={card.key} card={card} onOpenChat={onOpenChat} dispatch={dispatch} />}

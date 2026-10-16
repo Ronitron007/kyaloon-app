@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { askKey } from './agent-ui-model'
-import { pressHandlers, sheetMotion } from './agent-ui-trace'
+import { pressHandlers, sheetMotion, sheetTouch, traceSheetState } from './agent-ui-trace'
 
 const KEY = askKey('chat-a', 'toolu_pay')
 
@@ -43,5 +43,38 @@ describe('the Debug touch trace of the ask buttons and the ask sheet (round-2 it
   it('without __DEV__, a button gets only its press and the sheet gets no handler, so nothing logs', () => {
     const press = (): void => undefined
     expect({ handlers: pressHandlers('banner', KEY, 'resume', press), motion: sheetMotion() }).toEqual({ handlers: { onPress: press }, motion: {} })
+  })
+})
+
+describe('the Debug trace of a touch on the sheet and of the sheet state (A3-4, B3-6)', () => {
+  it('in a Debug build, a touch on the sheet logs the card key, live and the time, also for an inert card', () => {
+    Reflect.set(globalThis, '__DEV__', true)
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    vi.spyOn(Date, 'now').mockReturnValue(1_760_000_000_789)
+    sheetTouch(KEY, false).onTouchStart?.()
+    sheetTouch(null, true).onTouchStart?.()
+    expect(info.mock.calls).toEqual([
+      ['agent_ui.sheet_touch', { key: KEY, live: false, at: 1_760_000_000_789 }],
+      ['agent_ui.sheet_touch', { key: null, live: true, at: 1_760_000_000_789 }],
+    ])
+  })
+
+  it('in a Debug build, each sheet state logs open, live and the card key with the time', () => {
+    Reflect.set(globalThis, '__DEV__', true)
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    vi.spyOn(Date, 'now').mockReturnValue(1_760_000_000_321)
+    traceSheetState(true, false, KEY)
+    traceSheetState(false, false, null)
+    expect(info.mock.calls).toEqual([
+      ['agent_ui.sheet_state', { open: true, live: false, key: KEY, at: 1_760_000_000_321 }],
+      ['agent_ui.sheet_state', { open: false, live: false, key: null, at: 1_760_000_000_321 }],
+    ])
+  })
+
+  it('without __DEV__, the sheet gets no touch handler and a state change logs nothing', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const touch = sheetTouch(KEY, true)
+    traceSheetState(true, true, KEY)
+    expect({ touch, logs: info.mock.calls }).toEqual({ touch: {}, logs: [] })
   })
 })

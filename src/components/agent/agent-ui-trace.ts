@@ -28,3 +28,17 @@ export function sheetMotion(): SheetMotion {
     onChange: (index) => console.info('agent_ui.sheet_change', { index, at: Date.now() }),
   }
 }
+
+export interface SheetTouch {
+  readonly onTouchStart?: () => void
+}
+
+export function sheetTouch(key: AskKey | null, live: boolean): SheetTouch {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return {}
+  return { onTouchStart: () => console.info('agent_ui.sheet_touch', { key, live, at: Date.now() }) }
+}
+
+export function traceSheetState(open: boolean, live: boolean, key: AskKey | null): void {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return
+  console.info('agent_ui.sheet_state', { open, live, key, at: Date.now() })
+}
