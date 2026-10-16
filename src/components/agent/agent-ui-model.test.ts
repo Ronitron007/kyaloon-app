@@ -37,7 +37,7 @@ import {
   runViewOf,
   watchHeight,
   initialState,
-  openAskOf,
+  askOrAnswerOf,
   reduceAgentUi,
   startCardOf,
   startKey,
@@ -71,6 +71,10 @@ function isFree(state: AgentUiState): boolean {
   return state.control.mode === 'user' && state.control.hold?.kind === 'free'
 }
 
+function holdOf(state: AgentUiState): { readonly kind: 'free' | 'stopped'; readonly chatId: string } | null {
+  return state.control.mode === 'user' ? state.control.hold : null
+}
+
 const FC_SEED = process.env.FC_SEED === undefined || process.env.FC_SEED === '' ? null : Number(process.env.FC_SEED)
 
 function params(numRuns: number): { readonly numRuns: number; readonly seed?: number } {
@@ -94,12 +98,12 @@ function payment(input: StopAtPaymentInput, toolUseId = 'toolu_payment', recover
 }
 
 function familyOfRequest(request: ControlRequest): AskFamily | 'auto' {
-  const ask = openAskOf(request, AT)
+  const ask = askOrAnswerOf(request, AT)
   return 'tool' in ask ? 'auto' : ask.family
 }
 
 function opened(request: ControlRequest): OpenAsk {
-  const ask = openAskOf(request, AT)
+  const ask = askOrAnswerOf(request, AT)
   if ('tool' in ask) throw new Error(`no ask opens for ${request.tool}`)
   return ask
 }
@@ -176,7 +180,7 @@ describe('M1: the answer table and the family rules', () => {
     })
   })
 
-  it('openAskOf maps every kind and approval through the family tables', () => {
+  it('askOrAnswerOf maps every kind and approval through the family tables', () => {
     const kinds = Object.fromEntries(Object.entries(HANDOFF_SEEDS).map(([kind, input]) => [kind, familyOfRequest(handoff(input))]))
     expect(kinds).toEqual({
       login: 'resolve',
@@ -567,8 +571,26 @@ describe('M2: the ask and mode transitions', () => {
     expect({ pay: { effects: paid, ...viewOf(pay) }, free: { effects: freed, ...viewOf(free) } }).toEqual({ pay: { effects: [], ...stopped }, free: { effects: [], ...stopped } })
   })
 
-  it('an abort removes the ask, and a later reply for its mode call sends no answer and only hands back', () => {
-    const d = driver()
+  it('a user reply for an aborted I will pay keeps the page with Close when the task ended while the agent runs, in each order of the reply and the abort (A3-1)', () => {
+    const late = watching()
+    late.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    late.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    late.send({ type: 'ask_aborted', key: PAYMENT_KEY })
+    late.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const lateEffects = late.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const early = watching()
+    early.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    early.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    early.send({ type: 'mode_replied', seq: 1, reply: USER })
+    early.send({ type: 'ask_aborted', key: PAYMENT_KEY })
+    const earlyEffects = early.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const viewOf = (d: Driver, effects: readonly AgentUiEffect[]) => ({ effects, control: d.state.control, presentation: presentationOf(d.state), banner: bannerOf(d.state) })
+    const stopped = { effects: [], control: { mode: 'user', hold: { kind: 'stopped', chatId: CHAT } }, presentation: { kind: 'take_over', chatId: CHAT, ask: null }, banner: STOPPED_BANNER }
+    expect({ late: viewOf(late, lateEffects), early: viewOf(early, earlyEffects) }).toEqual({ late: stopped, early: stopped })
+  })
+
+  it('an abort removes the ask, and a later reply for its mode call sends no answer and only hands back while the chat is watched', () => {
+    const d = watching('needs_user')
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
     expect(d.send({ type: 'ask_aborted', key: HANDOFF_KEY })).toEqual([])
@@ -734,6 +756,101 @@ describe('M2: the ask and mode transitions', () => {
       phase: 'paying',
       free: false,
       presentation: { kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY },
+    })
+  })
+
+  it('a login ask that opens during the I will pay call of a free hold stays in asking, so the reply holds only the payment ask (A3-2, T6)', () => {
+    const d = watching()
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    const opened = d.state.asks.map((ask) => [ask.family, ask.phase])
+    const replied = d.send({ type: 'mode_replied', seq: 2, reply: USER })
+    expect({ opened, replied, asks: d.state.asks.map((ask) => [ask.family, ask.phase]), control: d.state.control, presentation: presentationOf(d.state) }).toEqual({
+      opened: [
+        ['payment', 'asking'],
+        ['resolve', 'asking'],
+      ],
+      replied: [],
+      asks: [
+        ['payment', 'paying'],
+        ['resolve', 'asking'],
+      ],
+      control: { mode: 'user', hold: null },
+      presentation: { kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY },
+    })
+  })
+
+  it('while one ask holds the page, a choice of another ask that needs a mode call does nothing, and its answers still act (A3-2)', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    const before = d.state
+    const pay = d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    expect({ pay, same: d.state === before, enabled: choicesOf(paymentAsk('asking')).filter((choice) => canChoose(d.state, paymentAsk('asking'), choice)) }).toEqual({ pay: [], same: true, enabled: ['do_not_buy'] })
+    expect({ effects: d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'do_not_buy' }), asks: d.state.asks.map((ask) => [ask.family, ask.phase]), control: d.state.control }).toEqual({
+      effects: [{ type: 'answer', key: PAYMENT_KEY, answer: { tool: 'stop_at_payment', outcome: 'abandoned' } }],
+      asks: [['resolve', 'taken_over']],
+      control: { mode: 'user', hold: null },
+    })
+  })
+
+  it('a take-over reply for an ask while another ask holds the page puts the ask back in asking, so one ask holds the page (A3-2)', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    const raced = driver({ ...d.state, modeSeq: 2, modeCall: { seq: 2, call: 'take_over', owner: { kind: 'ask', key: PAYMENT_KEY, chatId: CHAT, choice: 'pay' } } })
+    expect({ replied: raced.send({ type: 'mode_replied', seq: 2, reply: USER }), asks: raced.state.asks.map((ask) => [ask.family, ask.phase, ask.notice]), control: raced.state.control }).toEqual({
+      replied: [],
+      asks: [
+        ['resolve', 'taken_over', null],
+        ['payment', 'asking', null],
+      ],
+      control: { mode: 'user', hold: null },
+    })
+  })
+
+  it('an answer to an ask of chat B keeps a stopped hold of chat A, so the page stays with the user until Close (A3-2, T5)', () => {
+    const d = driver()
+    d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+    d.send({ type: 'route_focused', chatId: CHAT })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('needs_user'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'ask_aborted', key: HANDOFF_KEY })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const approveKey = askKey(CHAT_B, 'toolu_b')
+    d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.address, 'toolu_b'), CHAT_B) })
+    const approved = d.send({ type: 'choose', key: approveKey, choice: 'approve' }, AT + 800)
+    expect({ approved, control: d.state.control, call: d.state.modeCall, presentation: presentationOf(d.state), banner: bannerOf(d.state) }).toEqual({
+      approved: [{ type: 'answer', key: approveKey, answer: { tool: 'request_handoff', outcome: 'approved', user_ms: 800 } }],
+      control: { mode: 'user', hold: { kind: 'stopped', chatId: CHAT } },
+      call: null,
+      presentation: { kind: 'take_over', chatId: CHAT, ask: null },
+      banner: STOPPED_BANNER,
+    })
+  })
+
+  it('an answer during a free hold ends the free hold, so Use this listing hands the page back with resume before the answer (C3-16)', () => {
+    const d = watching()
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+    const accepted = d.send({ type: 'choose', key: askKey(CHAT, 'toolu_listing'), choice: 'accept' })
+    expect({ accepted, control: d.state.control, owner: d.state.modeCall?.owner }).toEqual({
+      accepted: [
+        { type: 'resume', seq: 2 },
+        { type: 'answer', key: askKey(CHAT, 'toolu_listing'), answer: { tool: 'confirm_listing', decision: 'user_accepted' } },
+      ],
+      control: { mode: 'user', hold: null },
+      owner: { kind: 'handback' },
     })
   })
 
@@ -993,6 +1110,21 @@ describe('M2: properties over random event sequences', () => {
     }
   })
 
+  test.prop([arbScript], params(300))('one holder at most: no state holds two asks, or a held ask and a user hold at once (A3-2, P1)', (commands) => {
+    for (const { event, after } of traceOf(commands)) {
+      const held = after.asks.filter((ask) => ask.phase !== 'asking').length
+      expect({ event: event.type, held: Math.min(held, 2), both: held > 0 && holdOf(after) !== null }).toEqual({ event: event.type, held: Math.min(held, 1), both: false })
+    }
+  })
+
+  test.prop([arbScript], params(300))('a stopped hold ends only on Close: until free_resume the user keeps the page, unless the native mode leaves user (N22-R53, C3-16)', (commands) => {
+    for (const { event, before, after } of traceOf(commands)) {
+      if (holdOf(before)?.kind !== 'stopped' || event.type === 'free_resume') continue
+      const kept = holdOf(after)?.kind === 'stopped' || after.asks.some((ask) => ask.phase !== 'asking') || modeOf(after) !== 'user'
+      expect({ event: event.type, kept }).toEqual({ event: event.type, kept: true })
+    }
+  })
+
   test.prop([arbScript], params(300))('every user_ms is an integer from 0 to MAX_USER_MS', (commands) => {
     for (const { effects } of traceOf(commands)) {
       for (const effect of effects) {
@@ -1055,7 +1187,7 @@ describe('M2: properties over random event sequences', () => {
         expect({ choice, on: shown.enabled.includes(choice) }).toEqual({ choice, on: acts({ type: 'choose', key: shown.ask.key, choice }) })
       }
     }
-  })
+  }, 30_000)
 })
 
 const START = 'toolu_start'
@@ -1089,6 +1221,62 @@ function smallProductTask(): TaskState {
 
 const B_START_KEY = startKey(CHAT_B, START)
 const B_REQUEST = { ...DEFAULT_REQUEST, chatId: CHAT_B }
+
+type CapPath = 'resume' | 'consent' | 'free_hold' | 'held_ask'
+
+type CapStep = (state: AgentUiState) => UiAction | SystemEvent
+
+function repliedAs(state: AgentUiState, reply: ModeReply): SystemEvent {
+  return { type: 'mode_replied', seq: state.modeCall?.seq ?? -1, reply }
+}
+
+const arbCapScript = fc
+  .record({ path: fc.constantFrom<CapPath>('resume', 'consent', 'free_hold', 'held_ask'), high: fc.integer({ min: 200, max: 10_000_000 }), at: fc.nat(3) })
+  .chain((script) => fc.record({ lowered: fc.integer({ min: 100, max: Math.min(script.high, toPaise(5000)) - 1 }) }).map(({ lowered }) => ({ ...script, lowered })))
+
+function cappedStart(maxTotalPaise: number): TaskState {
+  const spec = startTask().spec
+  return startTask({ spec: { ...spec, caps: { ...spec.caps, max_total_inr: maxTotalPaise / 100 } } })
+}
+
+function capDriver(path: CapPath, high: number): Driver {
+  const d = driver()
+  d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+  d.send({ type: 'route_focused', chatId: CHAT })
+  d.send({ type: 'consent_loaded', granted: path !== 'consent' })
+  d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('needs_user'), step: null }, { chatId: CHAT_B, task: cappedStart(high), step: null }] })
+  if (path === 'free_hold') {
+    d.send({ type: 'free_take_over' })
+    d.send(repliedAs(d.state, USER))
+  }
+  if (path === 'held_ask') {
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send(repliedAs(d.state, USER))
+  }
+  d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
+  if (path === 'consent') d.send({ type: 'consent_agreed' })
+  return d
+}
+
+const CAP_TAILS: { readonly [P in CapPath]: readonly CapStep[] } = {
+  resume: [],
+  consent: [() => ({ type: 'consent_saved', ok: true })],
+  free_hold: [() => ({ type: 'free_resume' })],
+  held_ask: [() => ({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })],
+}
+
+function holdWithStart(hold: 'free' | 'stopped'): Driver {
+  const d = driver()
+  d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+  d.send({ type: 'route_focused', chatId: CHAT })
+  d.send({ type: 'consent_loaded', granted: true })
+  d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: startTask(), step: null }] })
+  d.send({ type: 'free_take_over' })
+  d.send({ type: 'mode_replied', seq: 1, reply: USER })
+  if (hold === 'stopped') d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+  return d
+}
 
 function heldLoginWithStart(): Driver {
   const d = driver()
@@ -1185,7 +1373,7 @@ describe('M3: the Start and consent transitions', () => {
       failed: [],
       presentation: { kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY },
       banner: 'ask',
-      start: { kind: 'starting', request: B_REQUEST, wait: 'mode' },
+      start: { kind: 'starting', wait: 'mode', chatId: CHAT_B, toolUseId: START },
     })
     expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 3 }])
     expect(d.send({ type: 'mode_replied', seq: 3, reply: AGENT }).map((effect) => effect.type)).toEqual(['answer', 'start'])
@@ -1204,6 +1392,40 @@ describe('M3: the Start and consent transitions', () => {
     })
   })
 
+  it('a Start tapped during a free hold opens no resume of its own while the hold exists, and goes out after Resume agent hands the page back (C3-6)', () => {
+    const d = holdWithStart('free')
+    const tapped = d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
+    const during = [d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT_B }), d.send({ type: 'route_focused', chatId: CHAT_B })]
+    const waiting = { hold: holdOf(d.state), call: d.state.modeCall, phase: d.state.starts.get(B_START_KEY)?.kind }
+    const close = d.send({ type: 'free_resume' })
+    const owner = d.state.modeCall?.owner
+    expect({ tapped, during, waiting, close, owner, sent: d.send({ type: 'mode_replied', seq: 2, reply: AGENT }) }).toEqual({
+      tapped: [],
+      during: [[], []],
+      waiting: { hold: { kind: 'free', chatId: CHAT }, call: null, phase: 'starting' },
+      close: [{ type: 'resume', seq: 2 }],
+      owner: { kind: 'free', chatId: CHAT },
+      sent: [{ type: 'start', key: B_START_KEY, request: B_REQUEST }],
+    })
+  })
+
+  it('a Start tapped during a stopped hold opens no resume of its own while the hold exists, and goes out after Close hands the page back (C3-6)', () => {
+    const d = holdWithStart('stopped')
+    const tapped = d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
+    const during = [d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT_B }), d.send({ type: 'route_focused', chatId: CHAT_B })]
+    const waiting = { hold: holdOf(d.state), call: d.state.modeCall, phase: d.state.starts.get(B_START_KEY)?.kind }
+    const close = d.send({ type: 'free_resume' })
+    const owner = d.state.modeCall?.owner
+    expect({ tapped, during, waiting, close, owner, sent: d.send({ type: 'mode_replied', seq: 2, reply: AGENT }) }).toEqual({
+      tapped: [],
+      during: [[], []],
+      waiting: { hold: { kind: 'stopped', chatId: CHAT }, call: null, phase: 'starting' },
+      close: [{ type: 'resume', seq: 2 }],
+      owner: { kind: 'handback' },
+      sent: [{ type: 'start', key: B_START_KEY, request: B_REQUEST }],
+    })
+  })
+
   it('a Start whose open Start goes away while it waits for the mode sends no start, and its phase records no_open_start', () => {
     const d = startDriver(true)
     expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
@@ -1218,6 +1440,16 @@ describe('M3: the Start and consent transitions', () => {
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: smallProductTask(), step: null }] })
     const sent = d.send({ type: 'mode_replied', seq: 1, reply: AGENT }).flatMap((effect) => (effect.type === 'start' ? [effect.request.settings.max_total_inr] : []))
     expect(sent).toEqual([1150])
+  })
+
+  test.prop([arbCapScript], params(300))('a waiting Start sends the cap of the latest snapshot of its open Start, wherever a lowering snapshot lands before the reply (invariant 10, C3-5)', (script) => {
+    const d = capDriver(script.path, script.high)
+    const lowered: CapStep = () => ({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT_B, task: cappedStart(script.lowered), step: null }] })
+    const tail = CAP_TAILS[script.path]
+    const at = script.at % (tail.length + 1)
+    const steps: readonly CapStep[] = [...tail.slice(0, at), lowered, ...tail.slice(at), (state) => repliedAs(state, AGENT)]
+    const sent = steps.flatMap((next) => d.send(next(d.state)).flatMap((effect) => (effect.type === 'start' ? [[effect.key, toPaise(effect.request.settings.max_total_inr)]] : [])))
+    expect({ path: script.path, sent }).toEqual({ path: script.path, sent: [[B_START_KEY, script.lowered]] })
   })
 
   it('a Start whose resume does not reply mode agent sends no start, and the card shows not_ready (C2)', () => {

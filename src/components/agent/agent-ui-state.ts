@@ -35,7 +35,7 @@ export type ListingVerdict = ConfirmListingInput['verdict']
 
 export type DecodedStart = StartPurchaseTaskResult['status']
 
-export const HANDOFF_FAMILY = {
+const HANDOFF_FAMILY = {
   login: 'resolve',
   otp: 'resolve',
   captcha: 'resolve',
@@ -47,7 +47,7 @@ export const HANDOFF_FAMILY = {
   outside_host: 'approve',
 } as const satisfies { readonly [K in Exclude<HandoffKind, 'approval'>]: 'resolve' | 'approve' }
 
-export const APPROVAL_FAMILY = {
+const APPROVAL_FAMILY = {
   unit_price_over_cap: 'approve',
   total_over_cap: 'approve',
   unexpected_cart_line: 'approve',
@@ -159,7 +159,7 @@ export type AskOf<F extends AskFamily> = AskBase & { readonly family: F } & AskS
 
 export type OpenAsk = { readonly [F in AskFamily]: AskOf<F> }[AskFamily]
 
-export function openAskOf(request: ControlRequest, at: number): OpenAsk | ControlAnswer {
+export function askOrAnswerOf(request: ControlRequest, at: number): OpenAsk | ControlAnswer {
   const base: AskBase = {
     key: askKey(request.chatId, request.toolUseId),
     chatId: request.chatId,
@@ -225,7 +225,8 @@ export type StartFailure =
 
 export type StartPhase =
   | { readonly kind: 'idle'; readonly failure: StartFailure | null }
-  | { readonly kind: 'starting'; readonly request: StartRequest; readonly wait: 'consent' | 'mode' | 'worker' }
+  | { readonly kind: 'starting'; readonly wait: 'consent' | 'mode'; readonly chatId: string; readonly toolUseId: string }
+  | { readonly kind: 'starting'; readonly wait: 'worker'; readonly request: StartRequest }
   | { readonly kind: 'cancelling' }
   | { readonly kind: 'done'; readonly outcome: 'started' | 'cancelled' | 'cancel_late' }
 
@@ -403,6 +404,10 @@ export function liveChat(state: AgentUiState): string | null {
 
 export function holdsUser(state: AgentUiState): boolean {
   return state.asks.some(isHeld) || userHold(state) !== null
+}
+
+export function anotherHeld(state: AgentUiState, key: AskKey): boolean {
+  return state.asks.some((ask) => ask.key !== key && isHeld(ask))
 }
 
 export type ComposerLock = 'start_open' | 'shopping'
