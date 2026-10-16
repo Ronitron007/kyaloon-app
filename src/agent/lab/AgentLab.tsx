@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { ScrollView, Text, View } from 'react-native'
+import { ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import { Button } from 'heroui-native'
 import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AgentBrowserModule, AgentBrowserView } from '../../../modules/agent-browser'
-import { TakeoverBanner, layerStyle, viewStyle } from '../../components/agent/AgentBrowserLayer'
-import { AgentUiProvider, useAgentUiState } from '../../components/agent/AgentUiProvider'
+import { AgentBrowserLayer } from '../../components/agent/AgentBrowserLayer'
+import { AgentUiProvider, useAgentUiDispatch, useAgentUiState } from '../../components/agent/AgentUiProvider'
 import { StepFeed } from '../../components/agent/RunScreen'
 import { StartCard } from '../../components/agent/StartCard'
-import { frameOf, type LayerInput } from '../../components/agent/agent-ui-model'
+import { watchHeight } from '../../components/agent/agent-ui-model'
 import { createAgentUiStore, type AgentUiStore } from '../../components/agent/agent-ui-store'
 import { consentStoreOf } from '../../components/agent/consent-notice'
 import { useChatContext } from '../../components/chat/ChatProvider'
@@ -36,18 +37,6 @@ const CHECK_DATABASE = 'kyaloon-agent-lab-check.db'
 const MAX_LOG_LINES = 200
 const MAX_LINE_CHARS = 400
 const LEDGER_POLL_MS = 1000
-
-type LabFrame = 'full' | 'watch' | 'hidden'
-
-const NEXT_FRAME: { readonly [F in LabFrame]: LabFrame } = { full: 'watch', watch: 'hidden', hidden: 'full' }
-
-const LAB_LAYERS: { readonly [F in LabFrame]: LayerInput } = {
-  full: { presentation: { kind: 'take_over', chatId: LAB_CHAT_ID, ask: null }, resuming: false },
-  watch: { presentation: { kind: 'watch', chatId: LAB_CHAT_ID }, resuming: false },
-  hidden: { presentation: { kind: 'hidden' }, resuming: false },
-}
-
-const NO_INSETS = { top: 0, bottom: 0 }
 
 const CHECK_STATEMENTS = {
   drop: 'DROP TABLE IF EXISTS lab_check',
@@ -103,15 +92,20 @@ function labStore(client: AgentClient, write: (line: string) => void): AgentUiSt
 
 function LabNode22Panel(): ReactElement {
   const state = useAgentUiState()
+  const dispatch = useAgentUiDispatch()
   const pending = state?.chats.get(LAB_CHAT_ID)?.task?.pending ?? null
   const openId = pending !== null && pending.phase === 'start' ? pending.tool_use_id : null
+  const routed = state?.route === LAB_CHAT_ID
   const [startId, setStartId] = useState<string | null>(null)
   useEffect(() => {
     if (openId !== null) setStartId(openId)
   }, [openId])
+  const toggleRoute = () => dispatch(routed ? { type: 'route_blurred', chatId: LAB_CHAT_ID } : { type: 'route_focused', chatId: LAB_CHAT_ID })
   return (
     <View style={{ gap: 8 }}>
-      <TakeoverBanner />
+      <Button onPress={toggleRoute}>
+        <Button.Label>{routed ? 'Route: run screen' : 'Route: chat'}</Button.Label>
+      </Button>
       {startId === null ? null : <StartCard chatId={LAB_CHAT_ID} toolUseId={startId} decoded={null} />}
       <StepFeed chatId={LAB_CHAT_ID} />
     </View>
@@ -128,8 +122,8 @@ export default function AgentLab() {
   const [generation, setGeneration] = useState(0)
   const [node22, setNode22] = useState(ui === 'node22')
   const [store, setStore] = useState<AgentUiStore | null>(null)
-  const [labFrame, setLabFrame] = useState<LabFrame>('full')
-  const [region, setRegion] = useState<{ readonly width: number; readonly height: number } | null>(null)
+  const screen = useWindowDimensions()
+  const insets = useSafeAreaInsets()
   const clientRef = useRef<AgentClient | null>(null)
   const answered = useRef(new Set<string>())
 
@@ -260,30 +254,14 @@ export default function AgentLab() {
     void (client === null ? Promise.resolve() : client.stop({ forget: false })).then(() => setNode22(next))
   }
 
-  const cycleFrame = () => {
-    const next = NEXT_FRAME[labFrame]
-    write(`view frame ${next}`)
-    setLabFrame(next)
-  }
-
   const viewStore = labViewStore(productionAgent, dataStoreId)
-  const viewShown = viewStore !== null && region !== null
-  const frame = region === null ? null : frameOf(LAB_LAYERS[node22 ? labFrame : 'full'], region, NO_INSETS, 0)
-
-  useEffect(() => {
-    if (viewShown) store?.viewMounted()
-  }, [store, viewShown])
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, paddingTop: insets.top }}>
       <AgentUiProvider store={store}>
-        <Text style={{ padding: 12, fontSize: 17, fontWeight: '600' }}>{AGENT_LAB_TITLE}</Text>
-        <View style={{ flex: 1 }} onLayout={(event) => setRegion(event.nativeEvent.layout)}>
-          {viewStore === null || frame === null ? null : (
-            <View pointerEvents={frame.touches ? 'box-none' : 'none'} style={layerStyle(frame)}>
-              <AgentBrowserView dataStoreId={viewStore} style={viewStyle(frame)} />
-            </View>
-          )}
+        <View style={{ height: watchHeight(screen, insets) }}>
+          <Text style={{ padding: 12, fontSize: 17, fontWeight: '600' }}>{AGENT_LAB_TITLE}</Text>
+          {node22 || viewStore === null ? null : <AgentBrowserView dataStoreId={viewStore} style={{ flex: 1 }} />}
         </View>
         <View style={{ flex: 1, padding: 12, gap: 8 }}>
           {blocked ? <Text style={{ color: 'red' }}>{LAB_BLOCKED_TEXT}</Text> : null}
@@ -297,11 +275,6 @@ export default function AgentLab() {
             <Button onPress={toggleNode22} isDisabled={blocked}>
               <Button.Label>{node22 ? 'Node 22 UI: on' : 'Node 22 UI: off'}</Button.Label>
             </Button>
-            {node22 ? (
-              <Button onPress={cycleFrame}>
-                <Button.Label>{`View frame: ${labFrame}`}</Button.Label>
-              </Button>
-            ) : null}
           </View>
           {store === null ? null : (
             <ScrollView style={{ flex: 1 }}>
@@ -326,6 +299,7 @@ export default function AgentLab() {
             ))}
           </ScrollView>
         </View>
+        {node22 ? <AgentBrowserLayer userId={blocked ? null : LAB_USER_ID} /> : null}
       </AgentUiProvider>
     </View>
   )

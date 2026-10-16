@@ -2,10 +2,12 @@ import { toPaise, type ConfirmListingInput, type Identity, type RequestHandoffIn
 import {
   APPROVAL_COPY,
   BANNER_COPY,
+  CLOSE_PAGE,
   HANDOFF_COPY,
   NOTICE_COPY,
   PAYMENT_FLAG_COPY,
   RECOVERED_COPY,
+  RESUME_AGENT,
   REVIEW_COPY,
   SHEET_COPY,
   START_CARD_COPY,
@@ -272,13 +274,17 @@ const BANNER_LINES: { readonly [F in AskFamily]: readonly string[] } = {
 }
 
 export function bannerTextOf(banner: Banner, task: TaskState | null): BannerText {
-  if (banner.kind === 'free') return { title: null, lines: [BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice] }
+  if (banner.kind === 'free') return { title: null, lines: [banner.stopped ? BANNER_COPY.stopped : BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice] }
   const { ask } = banner
   return {
     title: ask.family === 'payment' ? null : askCopyOf(ask, task).title,
     lines: BANNER_LINES[ask.family],
     notice: ask.notice === null ? null : NOTICE_COPY[ask.notice],
   }
+}
+
+export function freeActionOf(banner: Extract<Banner, { readonly kind: 'free' }>): string {
+  return banner.stopped ? CLOSE_PAGE : RESUME_AGENT
 }
 
 const CHOICE_ROLE: { readonly [C in Choice]: 'forward' | 'other' | 'ending' } = {

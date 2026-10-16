@@ -4,8 +4,8 @@ import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
-import { choicesOf, initialState, openAskOf, startRequestOf, type AgentUiState, type OpenAsk } from './agent-ui-model'
-import { askCopyOf, bannerTextOf, busyLineOf, choiceTone, clockTime, closedLineOf, inrDigits, listingRowsOf, reviewOf, rupees, startCardFor, startDeadlineOf, startFactsOf } from './agent-ui-view'
+import { choicesOf, initialState, openAskOf, startRequestOf, type AgentUiState, type Banner, type OpenAsk } from './agent-ui-model'
+import { askCopyOf, bannerTextOf, busyLineOf, choiceTone, clockTime, closedLineOf, inrDigits, listingRowsOf, reviewOf, rupees, startCardFor, startDeadlineOf, startFactsOf, freeActionOf } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const START = 'toolu_start'
@@ -272,6 +272,21 @@ describe('the take-over banner', () => {
       title: null,
       lines: ['You are in control. The agent waits.'],
       notice: 'The browser is not ready. Try again.',
+    })
+  })
+})
+
+describe('the free banner', () => {
+  it('a free take-over waits for the user and offers Resume agent', () => {
+    const banner: Extract<Banner, { readonly kind: 'free' }> = { kind: 'free', canResume: true, notice: null, stopped: false }
+    expect({ lines: bannerTextOf(banner, null).lines, action: freeActionOf(banner) }).toEqual({ lines: ['You are in control. The agent waits.'], action: 'Resume agent' })
+  })
+
+  it('a stopped hold says that the agent stopped and offers Close, not Resume agent', () => {
+    const banner: Extract<Banner, { readonly kind: 'free' }> = { kind: 'free', canResume: true, notice: null, stopped: true }
+    expect({ lines: bannerTextOf(banner, null).lines, action: freeActionOf(banner) }).toEqual({
+      lines: ['The agent stopped. The page stays open. Tap Close when you finish.'],
+      action: 'Close',
     })
   })
 })
