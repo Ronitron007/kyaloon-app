@@ -1,20 +1,21 @@
 import { fc, test } from '@fast-check/vitest'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
+  NativeMode,
+  TaskStatus,
   parseContract,
   validateControlResult,
   type ConfirmListingInput,
   type JsonValue,
-  type NativeMode,
   type RequestHandoffInput,
   type StopAtPaymentInput,
   type TaskState,
-  type TaskStatus,
 } from '../../agent/agent-contracts'
 import type { ModeReply } from '../../agent/browser/agentBrowser'
 import { goldenText } from '../../agent/browser/testSupport'
 import type { AgentPhase, ControlRequest, StepView } from '../../agent/client'
 import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
+import { CHOICE_LABEL } from './agent-ui-copy'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import {
   ANSWER_TABLE,
@@ -669,11 +670,16 @@ const ASK_SEEDS: readonly ((toolUseId: string, recovered: boolean) => ControlReq
   (toolUseId: string, recovered: boolean) => payment(PAYMENT_SEEDS.plain, toolUseId, recovered),
   (toolUseId: string, recovered: boolean) => payment(PAYMENT_SEEDS.flagged, toolUseId, recovered),
 ]
-const CHOICES: readonly Choice[] = ['accept', 'reject', 'end', 'take_over', 'resume', 'cannot', 'approve', 'decline', 'pay', 'give_back', 'do_not_buy', 'paid', 'not_paid']
-const STATUSES: readonly TaskStatus[] = ['created', 'running', 'needs_user', 'at_payment', 'user_paying', 'awaiting_confirmation', 'ordered', 'abandoned', 'failed']
+const CHOICES: readonly Choice[] = Object.keys(CHOICE_LABEL).filter((value): value is Choice => Object.hasOwn(CHOICE_LABEL, value))
+const STATUSES: readonly TaskStatus[] = TaskStatus.options
 const REPLIES: readonly ModeReply[] = [USER, AGENT, { kind: 'no_view' }, { kind: 'failed' }]
-const MODES: readonly NativeMode[] = ['user', 'agent']
-const PHASES: readonly AgentPhase[] = ['running', 'running', 'running', 'halted']
+const MODES: readonly NativeMode[] = NativeMode.options
+const PHASE_WEIGHTS: { readonly [P in AgentPhase]: number } = { running: 6, halted: 1, stopped: 1 }
+const PHASES: readonly AgentPhase[] = Object.entries(PHASE_WEIGHTS).flatMap(([phase, weight]) => (isPhase(phase) ? Array.from({ length: weight }, () => phase) : []))
+
+function isPhase(value: string): value is AgentPhase {
+  return Object.hasOwn(PHASE_WEIGHTS, value)
+}
 
 type Command =
   | { readonly kind: 'open'; readonly id: number; readonly seed: number; readonly recovered: boolean }
@@ -1498,6 +1504,8 @@ describe('M5: the selectors and the layer frame', () => {
       awaiting_confirmation: null,
       ordered: null,
       abandoned: null,
+      aborted: null,
+      expired: null,
       failed: null,
     })
     expect(composerLockOf(driver().state, CHAT)).toBeNull()

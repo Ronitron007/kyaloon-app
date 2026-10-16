@@ -982,7 +982,9 @@ export function chatsToRead(state: AgentUiState): readonly string[] {
   return [...new Set([...state.knownChats, ...state.asks.map((ask) => ask.chatId), ...route])]
 }
 
-export type PaymentFlag = 'total_over_limit' | 'unit_over_cap' | 'quantity_differs' | 'total_differs_from_lines'
+export const PAYMENT_FLAGS = ['total_over_limit', 'unit_over_cap', 'quantity_differs', 'total_differs_from_lines'] as const
+
+export type PaymentFlag = (typeof PAYMENT_FLAGS)[number]
 
 const LINE_GAP_PAISE = 100
 
@@ -1001,8 +1003,6 @@ export function paymentFlagsOf(input: StopAtPaymentInput, task: TaskState | null
   }
   return PAYMENT_FLAGS.filter((flag) => raised[flag])
 }
-
-const PAYMENT_FLAGS: readonly PaymentFlag[] = ['total_over_limit', 'unit_over_cap', 'quantity_differs', 'total_differs_from_lines']
 
 export const WATCH_FRACTION = 0.55
 

@@ -145,6 +145,10 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
         return saveConsent()
       case 'open_run':
         return deps.openRun(effect.chatId)
+      default: {
+        const unknown: never = effect
+        throw new Error(`no runner for the effect ${JSON.stringify(unknown)}`)
+      }
     }
   }
 
