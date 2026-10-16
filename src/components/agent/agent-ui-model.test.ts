@@ -588,15 +588,41 @@ describe('M2: the ask and mode transitions', () => {
     expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 2 }])
   })
 
-  it('an ask that arrives during a free take-over opens taken_over or paying', () => {
+  it('a login ask that arrives during a free take-over takes the hold and opens taken_over', () => {
     const login = watching()
     login.send({ type: 'mode_changed', mode: 'user' })
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     expect({ phase: onlyAsk(login).phase, free: isFree(login.state) }).toEqual({ phase: 'taken_over', free: false })
+  })
+
+  it('a payment ask during a free take-over opens in asking, so the review sheet and its flags show over the take-over frame, and I will pay then holds the page (A3)', () => {
     const pay = watching()
     pay.send({ type: 'mode_changed', mode: 'user' })
-    pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
-    expect({ phase: onlyAsk(pay).phase, free: isFree(pay.state) }).toEqual({ phase: 'paying', free: false })
+    pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.flagged) })
+    const surface = surfaceOf(pay.state)
+    expect({
+      phase: onlyAsk(pay).phase,
+      presentation: presentationOf(pay.state),
+      flags: surface.kind === 'ask' && surface.ask.family === 'payment' ? paymentFlagsOf(surface.ask.input, surface.task) : surface.kind,
+    }).toEqual({
+      phase: 'asking',
+      presentation: { kind: 'take_over', chatId: CHAT, ask: null },
+      flags: ['total_over_limit', 'quantity_differs', 'total_differs_from_lines'],
+    })
+    expect(pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })).toEqual([{ type: 'take_over', seq: 1 }])
+    pay.send({ type: 'mode_replied', seq: 1, reply: USER })
+    expect({ phase: onlyAsk(pay).phase, free: isFree(pay.state), presentation: presentationOf(pay.state) }).toEqual({
+      phase: 'paying',
+      free: false,
+      presentation: { kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY },
+    })
+  })
+
+  it('a touch with only a payment ask open makes a free hold and keeps the review sheet, so no touch skips the review (A3)', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    d.send({ type: 'mode_changed', mode: 'user' })
+    expect({ phase: onlyAsk(d).phase, free: isFree(d.state), surface: surfaceOf(d.state).kind }).toEqual({ phase: 'asking', free: true, surface: 'ask' })
   })
 })
 

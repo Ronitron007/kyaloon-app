@@ -435,8 +435,16 @@ function answered(state: AgentUiState, ask: OpenAsk, outcome: FamilyOutcomes[Ask
   }
 }
 
+export const TAKES_USER_HOLD = {
+  listing: false,
+  approve: false,
+  resolve: true,
+  commit: true,
+  payment: false,
+} as const satisfies { readonly [F in AskFamily]: boolean }
+
 function takesUserHold(ask: OpenAsk): boolean {
-  return ask.family !== 'listing' && ask.family !== 'approve'
+  return ask.phase === 'asking' && TAKES_USER_HOLD[ask.family]
 }
 
 function askOpened(state: AgentUiState, request: ControlRequest, at: number): Reduced {
@@ -522,8 +530,7 @@ function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: num
 }
 
 function takenOver(state: AgentUiState): AgentUiState {
-  const handoff = state.asks.find((ask) => ask.phase === 'asking' && (ask.family === 'resolve' || ask.family === 'commit'))
-  const target = handoff ?? state.asks.find((ask) => ask.phase === 'asking' && ask.family === 'payment')
+  const target = state.asks.find(takesUserHold)
   return target === undefined ? withHold(state, { kind: 'free' }) : holdAsk(state, target)
 }
 
@@ -758,7 +765,7 @@ export type Presentation =
 export function presentationOf(state: AgentUiState): Presentation {
   const resuming = state.modeCall?.call === 'resume'
   const owned = resuming ? undefined : state.asks.find(isHeld)
-  if (owned !== undefined) return owned.family === 'payment' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
+  if (owned !== undefined) return owned.phase === 'paying' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
   const live = liveChat(state)
   if (userHold(state) !== null && !resuming && live !== null) return { kind: 'take_over', chatId: live, ask: null }
   if (state.route !== null && watchedStatus(state, state.route)) return { kind: 'watch', chatId: state.route }
