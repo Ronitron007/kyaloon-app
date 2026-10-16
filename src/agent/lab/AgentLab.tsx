@@ -269,7 +269,7 @@ export default function AgentLab() {
   }
 
   const viewStore = labViewStore(productionAgent, dataStoreId)
-  const openLabChat = (chatId: string) => write(`openChat ${chatId}`)
+  const openLabChat = useCallback((chatId: string) => write(`openChat ${chatId}`), [write])
 
   return (
     <View style={{ flex: 1 }}>
