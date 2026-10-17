@@ -337,6 +337,14 @@ describe('H: the hand-back banner', () => {
     expect([handBackOf(d.state, KEY), bannerOf(d.state)?.kind]).toEqual([{ kind: 'returning' }, 'ask'])
   })
 
+  it('the countdown ends when the idle also ends, so a user who still touches the page after the settle does not see 1 s that never ends', () => {
+    const d = settledLogin()
+    d.read(facts({}, { idleMs: 500 }), 6_000)
+    const view = handBackOf(d.state, KEY)
+    expect([d.state.chore?.step, view]).toEqual([{ kind: 'settling', doneSince: AT + 2_000 }, { kind: 'countdown', endsAt: AT + 8_000 }])
+    expect(view?.kind === 'countdown' ? countdownSeconds(view.endsAt, AT + 6_000) : null).toBe(2)
+  })
+
   it('the countdown counts whole seconds down to 1 and wakes at the next whole second', () => {
     const endsAt = AT + 3_000
     expect([countdownSeconds(endsAt, AT), countdownSeconds(endsAt, AT + 1), countdownSeconds(endsAt, AT + 2_000), countdownSeconds(endsAt, AT + 2_999), countdownSeconds(endsAt, AT + 9_000)]).toEqual([3, 3, 1, 1, 1])

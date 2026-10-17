@@ -132,7 +132,9 @@ export function handBackOf(state: AgentUiState, key: AskKey): HandBackView | nul
   const watch = state.chore
   if (watch === null || watch.key !== key) return null
   const step = watch.step
-  return step.kind === 'settling' ? { kind: 'countdown', endsAt: step.doneSince + HAND_BACK_MS.settle } : { kind: step.kind }
+  if (step.kind !== 'settling') return { kind: step.kind }
+  const idleEndsAt = watch.last === null ? watch.readAt : watch.readAt - watch.last.idleMs + HAND_BACK_MS.idle
+  return { kind: 'countdown', endsAt: Math.max(step.doneSince + HAND_BACK_MS.settle, idleEndsAt) }
 }
 
 export function countdownSeconds(endsAt: number, now: number): number {
