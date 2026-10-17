@@ -9,8 +9,8 @@ public final class AgentBrowserModule: Module {
     Events("onModeChange", "onProcessTerminated")
 
     OnCreate {
-      AgentBrowserController.modeListener = { [weak self] mode in
-        self?.sendEvent("onModeChange", ["mode": mode.rawValue])
+      AgentBrowserController.modeListener = { [weak self] stamp in
+        self?.sendEvent("onModeChange", ["mode": stamp.mode.rawValue, "gen": stamp.gen])
       }
       AgentBrowserController.processListener = { [weak self] reloaded in
         self?.sendEvent("onProcessTerminated", ["reloaded": reloaded])

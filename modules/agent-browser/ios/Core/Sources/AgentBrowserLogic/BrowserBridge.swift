@@ -32,7 +32,7 @@ public final class BrowserBridge {
   }
 
   public func getMode() -> String {
-    envelope { runner.mode.mode.rawValue }
+    envelope { runner.mode.stamp }
   }
 
   public func timeSignals(_ json: String) -> String {
@@ -43,8 +43,8 @@ public final class BrowserBridge {
     ContractCoding.encode(ErrorEnvelope(ok: false, error: code.rawValue))
   }
 
-  public static func modeReply(_ mode: BrowserMode) -> String {
-    ContractCoding.encode(OkEnvelope(ok: true, value: mode.rawValue))
+  public static func modeReply(_ stamp: ModeStamp) -> String {
+    ContractCoding.encode(OkEnvelope(ok: true, value: stamp))
   }
 
   private func envelope<T: Encodable>(_ body: () throws -> T) -> String {
