@@ -11,7 +11,7 @@ import { useChatContext } from '../chat/ChatProvider'
 import { bannerSlotStyle, layerProps } from './agent-ui-layer'
 import { bannerOf, frameOf, handBackOf, handBackWakeIn, presentationOf, type Banner, type HandBackView, type Presentation, type UiAction } from './agent-ui-model'
 import { bannerTouch, pressHandlers } from './agent-ui-trace'
-import { NO_BANNER, bannerSwapOf, bannerViewOf, bannerWakeIn, handBackTextOf, type BannerSwap } from './agent-ui-view'
+import { NO_BANNER, bannerSwapOf, bannerViewOf, bannerWakeIn, handBackLineOf, handBackTextOf, type BannerSwap } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
 const HIDDEN: Presentation = { kind: 'hidden' }
@@ -67,6 +67,7 @@ function TakeoverBanner({ banner, handBack, task, dispatch, onHeight }: Takeover
   const view = bannerViewOf(banner, task, swap, now)
   const { text } = view
   const back = handBackTextOf(handBack, now)
+  const backLine = handBackLineOf(handBack, now)
   return (
     <Surface className="gap-2 rounded-none border-b border-separator px-4 py-3" {...bannerTouch(view.key, view.live)} onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
       {text.title === null ? null : <Text className="text-base font-semibold text-foreground">{text.title}</Text>}
@@ -75,7 +76,11 @@ function TakeoverBanner({ banner, handBack, task, dispatch, onHeight }: Takeover
           {line}
         </Text>
       ))}
-      {back.line === null ? null : <Text className="text-base text-foreground">{back.line}</Text>}
+      {backLine === null ? null : (
+        <Text className="h-6 text-base text-foreground" numberOfLines={1} adjustsFontSizeToFit>
+          {backLine.text}
+        </Text>
+      )}
       {text.notice === null ? null : <Text className="text-sm text-danger">{text.notice}</Text>}
       <View key={view.key} className="flex-row flex-wrap gap-2 pt-1">
         {view.kind === 'free' ? (

@@ -17,10 +17,11 @@ import {
   reduceAgentUi,
   type AgentUiEffect,
   type AgentUiState,
+  type HandBackView,
   type SystemEvent,
   type UiAction,
 } from './agent-ui-model'
-import { handBackTextOf } from './agent-ui-view'
+import { handBackLineOf, handBackTextOf } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const AT = 1_760_000_000_000
@@ -367,6 +368,18 @@ describe('H: the hand-back banner', () => {
       { line: null, keep: null },
       { line: null, keep: null },
     ])
+  })
+
+  it('the hand-back line keeps its one-line slot in every step, also with no text, so the take-over page below the banner does not move when the text comes or goes', () => {
+    const views: readonly HandBackView[] = [{ kind: 'watching' }, { kind: 'countdown', endsAt: AT + 3_000 }, { kind: 'kept' }, { kind: 'returning' }, { kind: 'spent' }]
+    expect(views.map((view) => handBackLineOf(view, AT + 500))).toEqual([
+      { text: '' },
+      { text: 'The agent continues in 3 s.' },
+      { text: 'You keep control. Tap Resume when you are done.' },
+      { text: '' },
+      { text: '' },
+    ])
+    expect(handBackLineOf(null, AT)).toBeNull()
   })
 })
 

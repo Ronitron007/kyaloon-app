@@ -499,6 +499,14 @@ export function handBackTextOf(view: HandBackView | null, now: number): HandBack
   return { line: HAND_BACK_COPY[view.kind].line, keep }
 }
 
+export interface HandBackLine {
+  readonly text: string
+}
+
+export function handBackLineOf(view: HandBackView | null, now: number): HandBackLine | null {
+  return view === null ? null : { text: handBackTextOf(view, now).line ?? '' }
+}
+
 const WATCH_TAP_SLOP = 10
 
 const WATCH_TAP_HOLD_MS = 60_000
