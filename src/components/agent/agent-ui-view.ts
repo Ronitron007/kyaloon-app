@@ -387,17 +387,25 @@ export function askCardOf(surface: AskSurface, live: boolean): AskCardView {
 
 export const SWAP_INERT_MS = 300
 
+export const REOPEN_INERT_MS = 1000
+
 export interface SheetState {
   readonly card: AskSurface | null
   readonly open: boolean
   readonly settleAt: number | null
+  readonly closedAt: number | null
 }
 
-export const CLOSED_SHEET: SheetState = { card: null, open: false, settleAt: null }
+export const CLOSED_SHEET: SheetState = { card: null, open: false, settleAt: null, closedAt: null }
 
 function settleAfterSwap(shown: string | null, settleAt: number | null, next: string, now: number): number | null {
   if (shown === null) return null
   return shown === next ? settleAt : now + SWAP_INERT_MS
+}
+
+function settleOnOpen(sheet: SheetState, next: AskKey, now: number): number | null {
+  if (sheet.open) return settleAfterSwap(sheet.card?.ask.key ?? null, sheet.settleAt, next, now)
+  return sheet.closedAt !== null && now - sheet.closedAt < REOPEN_INERT_MS ? now + SWAP_INERT_MS : null
 }
 
 function liveAt(settleAt: number | null, now: number): boolean {
@@ -409,10 +417,9 @@ function wakeIn(settleAt: number | null, now: number): number | null {
 }
 
 export function sheetOf(sheet: SheetState, surface: Surface, now: number): SheetState {
-  if (surface.kind !== 'ask') return sheet.open ? { card: sheet.card, open: false, settleAt: null } : sheet
+  if (surface.kind !== 'ask') return sheet.open ? { card: sheet.card, open: false, settleAt: null, closedAt: now } : sheet
   if (sheet.open && sheet.card === surface) return sheet
-  const shown = sheet.open && sheet.card !== null ? sheet.card.ask.key : null
-  return { card: surface, open: true, settleAt: settleAfterSwap(shown, sheet.settleAt, surface.ask.key, now) }
+  return { card: surface, open: true, settleAt: settleOnOpen(sheet, surface.ask.key, now), closedAt: null }
 }
 
 export function sheetLive(sheet: SheetState, now: number): boolean {

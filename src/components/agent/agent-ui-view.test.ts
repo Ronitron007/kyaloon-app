@@ -496,7 +496,35 @@ describe('the ask sheet between two asks (B2-5, C3-4)', () => {
     }).toEqual({
       opened: [null, true, null],
       refreshed: [true, T + 310],
-      closed: { sheet: { card: swapped.card, open: false, settleAt: null }, live: false, wake: null },
+      closed: { sheet: { card: swapped.card, open: false, settleAt: null, closedAt: T + 30 }, live: false, wake: null },
+    })
+  })
+
+  it('a card that opens 60 ms after the sheet closes is not live at 60 ms and is live at 360 ms, so a second tap during the close animation cannot answer it (N4)', () => {
+    const open = sheetOf(CLOSED_SHEET, surfaceOf(stateAfter([known, address])), T)
+    const closed = sheetOf(open, { kind: 'none' }, T + 10)
+    const reopened = sheetOf(closed, surfaceOf(stateAfter([known, host])), T + 70)
+    expect({
+      closedAt: closed.closedAt,
+      settleAt: reopened.settleAt,
+      live: [sheetLive(reopened, T + 70), sheetLive(reopened, T + 369), sheetLive(reopened, T + 370)],
+      wake: sheetWakeIn(reopened, T + 70),
+      buttons: buttonsAt(reopened, T + 70).map(({ disabled }) => disabled),
+    }).toEqual({ closedAt: T + 10, settleAt: T + 370, live: [false, false, true], wake: 300, buttons: [true, true, true] })
+  })
+
+  it('a card that opens 1500 ms after the close is live at once, and the reopen window ends 1000 ms after the close (N4)', () => {
+    const closed = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(stateAfter([known, address])), T), { kind: 'none' }, T + 10)
+    const reopenAt = (now: number) => {
+      const reopened = sheetOf(closed, surfaceOf(stateAfter([known, host])), now)
+      return { settleAt: reopened.settleAt, live: sheetLive(reopened, now) }
+    }
+    expect({ late: reopenAt(T + 1510), edge: [reopenAt(T + 1009), reopenAt(T + 1010)] }).toEqual({
+      late: { settleAt: null, live: true },
+      edge: [
+        { settleAt: T + 1309, live: false },
+        { settleAt: null, live: true },
+      ],
     })
   })
 
