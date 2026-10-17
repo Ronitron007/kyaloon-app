@@ -12,6 +12,8 @@ import { createFakeWorker, type WorkerOut } from './fake-worker'
 
 const LAB_PAGE_URL = 'https://example.com/'
 
+const TASK_URL_USAGE = 'task <https url>'
+
 const LAB_STEP: BrowserStep = {
   status_line: 'Read the page and scroll',
   actions: [{ type: 'get_page_info' }, { type: 'scroll', direction: 'down' }],
@@ -31,7 +33,7 @@ type ControlCall =
   | { readonly tool: 'request_handoff'; readonly input: RequestHandoffInput }
   | { readonly tool: 'stop_at_payment'; readonly input: StopAtPaymentInput }
 
-type LabCall = { readonly kind: 'task' | 'step' | 'step-drop-ack' | 'status' } | ({ readonly kind: 'control' } & ControlCall)
+type LabCall = { readonly kind: 'task'; readonly url: string } | { readonly kind: 'step' | 'step-drop-ack' | 'status' } | ({ readonly kind: 'control' } & ControlCall)
 
 interface LabUsage {
   readonly line: LabLine
@@ -43,7 +45,7 @@ function usages<I>(name: LabCommand, seeds: Readonly<Record<string, I>>, call: (
 }
 
 const LAB_USAGES: readonly LabUsage[] = [
-  { line: { name: 'task', args: [] }, call: { kind: 'task' } },
+  { line: { name: 'task', args: [] }, call: { kind: 'task', url: LAB_PAGE_URL } },
   { line: { name: 'step', args: [] }, call: { kind: 'step' } },
   { line: { name: 'step-drop-ack', args: [] }, call: { kind: 'step-drop-ack' } },
   { line: { name: 'status', args: [] }, call: { kind: 'status' } },
@@ -60,7 +62,11 @@ function usageText(line: LabLine): string {
   return [line.name, ...line.args].join(' ')
 }
 
-export const LAB_USAGE_LINES: readonly string[] = LAB_USAGES.map((usage) => usageText(usage.line))
+function usageLines(usage: LabUsage): readonly string[] {
+  return usage.call.kind === 'task' ? [usageText(usage.line), TASK_URL_USAGE] : [usageText(usage.line)]
+}
+
+export const LAB_USAGE_LINES: readonly string[] = LAB_USAGES.flatMap(usageLines)
 
 export function parseLabLine(line: string): LabLine | null {
   const [name, ...args] = line.trim().split(/\s+/)
@@ -68,7 +74,20 @@ export function parseLabLine(line: string): LabLine | null {
   return { name, args }
 }
 
+function taskUrlOf(line: LabLine): string | null {
+  const [text, ...rest] = line.args
+  if (line.name !== 'task' || text === undefined || rest.length > 0) return null
+  try {
+    const url = new URL(text)
+    return url.protocol === 'https:' && url.hostname !== '' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 function findUsage(line: LabLine): LabUsage | undefined {
+  const url = taskUrlOf(line)
+  if (url !== null) return { line, call: { kind: 'task', url } }
   const text = usageText(line)
   return LAB_USAGES.find((usage) => usageText(usage.line) === text)
 }
@@ -76,7 +95,7 @@ function findUsage(line: LabLine): LabUsage | undefined {
 function allowedFor(line: LabLine | null): string {
   if (line === null) return LAB_COMMANDS.join(', ')
   return LAB_USAGES.filter((usage) => usage.line.name === line.name)
-    .map((usage) => usageText(usage.line))
+    .flatMap(usageLines)
     .join(', ')
 }
 
@@ -150,13 +169,13 @@ export function createLabWorker(options: LabWorkerOptions): LabWorker {
     return out
   }
 
-  const createTask = (): readonly WorkerOut[] => {
-    const context = buildLabContext(LAB_PAGE_URL, { taskId: labTaskId(options.random), executorId: options.newId() })
-    if (context === null) throw new Error(`the lab page ${LAB_PAGE_URL} is not an https URL`)
+  const createTask = (url: string): readonly WorkerOut[] => {
+    const context = buildLabContext(url, { taskId: labTaskId(options.random), executorId: options.newId() })
+    if (context === null) throw new Error(`the lab page ${url} is not an https URL`)
     const out = worker.createTask(context.spec)
     const startId = worker.taskState()?.pending?.tool_use_id
     if (startId !== undefined) issued.push(startId)
-    write({ command: 'task', task_id: context.spec.task_id, tool_use_id: startId ?? null })
+    write({ command: 'task', url, task_id: context.spec.task_id, tool_use_id: startId ?? null })
     return out
   }
 
@@ -181,7 +200,7 @@ export function createLabWorker(options: LabWorkerOptions): LabWorker {
   const run = (command: string, call: LabCall): readonly WorkerOut[] => {
     switch (call.kind) {
       case 'task':
-        return createTask()
+        return createTask(call.url)
       case 'step':
         return issueStep(false)
       case 'step-drop-ack':
