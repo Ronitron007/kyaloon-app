@@ -1160,6 +1160,33 @@ function isUserAction(type: AgentUiEvent['type']): boolean {
   return Object.hasOwn(USER_ACTIONS, type)
 }
 
+function expectResolvedOnOwnAgentReply(steps: readonly Step[]): void {
+  for (const { event, before, effects } of steps) {
+    for (const effect of effects) {
+      if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff' || effect.answer.outcome !== 'resolved') continue
+      expect(event.type).toBe('mode_replied')
+      if (event.type !== 'mode_replied') continue
+      expect(before.modeCall).toMatchObject({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
+      const reply = event.reply
+      const touchAfter = before.modeCall?.event !== undefined && reply.kind === 'mode' && before.modeCall.event.gen > reply.gen
+      expect({ reply: reply.kind === 'mode' ? reply.mode : reply.kind, touchAfter }).toEqual({ reply: 'agent', touchAfter: false })
+    }
+  }
+}
+
+function expectOneModeEffect(steps: readonly Step[]): void {
+  for (const { event, before, after, effects } of steps) {
+    const mode = effects.filter((effect) => MODE_EFFECTS.has(effect.type))
+    expect(mode.length).toBeLessThanOrEqual(1)
+    if (mode.length === 1) {
+      const ends = event.type === 'mode_replied' && before.modeCall !== null && before.modeCall.seq === event.seq
+      expect(before.modeCall === null || ends).toBe(true)
+      expect(after.modeCall?.seq).toBe(after.modeSeq)
+      expect(mode[0]).toMatchObject({ seq: after.modeSeq })
+    }
+  }
+}
+
 const arbScript = fc.array(arbCommand, { minLength: 10, maxLength: 120, size: 'max' })
 
 describe('M2: properties over random event sequences', () => {
@@ -1192,17 +1219,7 @@ describe('M2: properties over random event sequences', () => {
   })
 
   test.prop([arbScript], params(300))('every resolved answer ends a resume owned by that ask with its own reply of mode agent, and no touch came after the resume', (commands) => {
-    for (const { event, before, effects } of traceOf(commands)) {
-      for (const effect of effects) {
-        if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff' || effect.answer.outcome !== 'resolved') continue
-        expect(event.type).toBe('mode_replied')
-        if (event.type !== 'mode_replied') continue
-        expect(before.modeCall).toMatchObject({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
-        const reply = event.reply
-        const touchAfter = before.modeCall?.event !== undefined && reply.kind === 'mode' && before.modeCall.event.gen > reply.gen
-        expect({ reply: reply.kind === 'mode' ? reply.mode : reply.kind, touchAfter }).toEqual({ reply: 'agent', touchAfter: false })
-      }
-    }
+    expectResolvedOnOwnAgentReply(traceOf(commands))
   })
 
   test.prop([arbScript], params(300))('after a hand-back ends with no event and no agent reply, no hand-back opens until a mode_changed event, a user action, a view mount or the end of a Start resume', (commands) => {
@@ -1225,16 +1242,7 @@ describe('M2: properties over random event sequences', () => {
   })
 
   test.prop([arbScript], params(300))('a mode effect leaves only when the state before had no modeCall, or the event is the reply that ends it', (commands) => {
-    for (const { event, before, after, effects } of traceOf(commands)) {
-      const mode = effects.filter((effect) => MODE_EFFECTS.has(effect.type))
-      expect(mode.length).toBeLessThanOrEqual(1)
-      if (mode.length === 1) {
-        const ends = event.type === 'mode_replied' && before.modeCall !== null && before.modeCall.seq === event.seq
-        expect(before.modeCall === null || ends).toBe(true)
-        expect(after.modeCall?.seq).toBe(after.modeSeq)
-        expect(mode[0]).toMatchObject({ seq: after.modeSeq })
-      }
-    }
+    expectOneModeEffect(traceOf(commands))
   })
 
   test.prop([arbScript], params(300))('no resume owned by a Start opens while the user holds the page, so a Start never takes the page from a holder (A2-1)', (commands) => {
@@ -1601,6 +1609,14 @@ describe('H: hand-back properties over random event sequences (HB-D1 to HB-D9)',
 
   test.prop([arbChoreScript], params(300))('6: a refused or overtaken automatic resume leaves the notice as it was and watches again, and a failed one spends the hold with the notice', (script) =>
     expectNoNoticeOnRefusal(choreRuns(script)),
+  )
+
+  test.prop([arbChoreScript], params(300))('7: every resolved answer of the hand-back script ends a resume owned by that ask with its own reply of mode agent, and no touch came after the resume', (script) =>
+    expectResolvedOnOwnAgentReply(choreRuns(script).steps),
+  )
+
+  test.prop([arbChoreScript], params(300))('7: a mode effect of the hand-back script leaves only when the state before had no modeCall, or the event is the reply that ends it', (script) =>
+    expectOneModeEffect(choreRuns(script).steps),
   )
 
   it('the hand-back script reaches each outcome: an automatic resume, a resolved answer, a refusal, Keep control and a spent hold', () => {
@@ -2048,7 +2064,7 @@ function frame(presentation: Presentation, hidden: HiddenPlacement) {
   return frameOf(presentation, SCREEN, INSETS, BANNER, hidden)
 }
 
-type NativeOutcome = 'ok' | 'no_view' | 'failed'
+type NativeOutcome = 'ok' | 'quiet_refused' | 'no_view' | 'failed'
 
 type NativeCommand =
   | { readonly kind: 'model'; readonly command: Command; readonly at: number }
@@ -2063,12 +2079,35 @@ const arbNativeScript = fc.array(
   fc.oneof(
     { arbitrary: arbModelCommand.map(({ command, at }): NativeCommand => ({ kind: 'model', command, at })), weight: 6 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'touch' }), weight: 2 },
-    { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'ok', 'ok', 'ok', 'no_view', 'failed') }), weight: 3 },
+    { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'ok', 'ok', 'ok', 'quiet_refused', 'no_view', 'failed') }), weight: 3 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'event' }), weight: 2 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'reply' }), weight: 2 },
   ),
   { minLength: 10, maxLength: 120, size: 'max' },
 )
+
+interface NativeStart {
+  readonly state: AgentUiState
+  readonly native: ModeStamp
+  readonly at: number
+}
+
+const arbNativeChoreStep: fc.Arbitrary<NativeCommand> = fc.oneof(
+  { arbitrary: arbChoreCommand.filter((command) => command.kind !== 'mode_changed' && command.kind !== 'reply').map((command): NativeCommand => ({ kind: 'model', command, at: AT })), weight: 8 },
+  { arbitrary: fc.constant<NativeCommand>({ kind: 'touch' }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'quiet_refused', 'quiet_refused', 'no_view', 'failed') }), weight: 3 },
+  { arbitrary: fc.constant<NativeCommand>({ kind: 'event' }), weight: 2 },
+  { arbitrary: fc.constant<NativeCommand>({ kind: 'reply' }), weight: 2 },
+)
+
+const arbNativeChoreScript = fc
+  .tuple(fc.constantFrom(...CHORE_STARTS), fc.array(fc.record({ step: arbNativeChoreStep, delta: fc.oneof(fc.constant(1_000), fc.integer({ min: 0, max: 3_500 })) }), { minLength: 10, maxLength: 120, size: 'max' }))
+  .map(([start, steps]) => {
+    let at = AT + 1_000
+    const native: NativeStart = { state: start.state, native: { mode: 'user', gen: start.state.modeGen }, at }
+    const commands = steps.map(({ step, delta }): NativeCommand => (step.kind === 'model' ? { ...step, at: (at += delta) } : step))
+    return { start: native, commands }
+  })
 
 interface NativeStep {
   readonly event: UiAction | SystemEvent
@@ -2090,21 +2129,28 @@ const CALL_TARGET = { take_over: 'user', resume: 'agent', read_mode: null } as c
 }
 const DRAIN_ROUNDS = 200
 
-function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
-  let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state
-  let native: ModeStamp = { mode: 'agent', gen: 0 }
+function defaultNativeStart(): NativeStart {
+  return { state: reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state, native: { mode: 'agent', gen: 0 }, at: AT }
+}
+
+function nativeRunOf(commands: readonly NativeCommand[], start: NativeStart = defaultNativeStart()): NativeRun {
+  let state = start.state
+  let native: ModeStamp = start.native
+  let now = start.at
   let fired = 0
   let delivered = 0
-  const issued: { readonly seq: number; readonly call: keyof typeof CALL_TARGET }[] = []
+  const issued: { readonly seq: number; readonly call: keyof typeof CALL_TARGET; readonly quiet: boolean }[] = []
   const events: ModeStamp[] = []
   const replies: { readonly seq: number; readonly reply: ModeReply; readonly after: number }[] = []
   const steps: NativeStep[] = []
-  const apply = (event: UiAction | SystemEvent, at = AT) => {
+  const apply = (event: UiAction | SystemEvent, at = now) => {
+    now = at
     const reduced = reduceAgentUi(state, { ...event, at })
     steps.push({ event, before: state, after: reduced.state, native: native.mode, pending: events.length })
     state = reduced.state
     for (const effect of reduced.effects) {
-      if (effect.type === 'take_over' || effect.type === 'resume' || effect.type === 'read_mode') issued.push({ seq: effect.seq, call: effect.type })
+      if (effect.type === 'take_over' || effect.type === 'read_mode') issued.push({ seq: effect.seq, call: effect.type, quiet: false })
+      if (effect.type === 'resume') issued.push({ seq: effect.seq, call: effect.type, quiet: effect.quietMs !== undefined })
     }
   }
   const fire = (mode: NativeMode) => {
@@ -2116,7 +2162,8 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
     const call = issued.shift()
     if (call === undefined) return
     const after = fired
-    const target = outcome === 'ok' ? CALL_TARGET[call.call] : null
+    const refused = outcome === 'quiet_refused' && call.quiet
+    const target = (outcome === 'ok' || outcome === 'quiet_refused') && !refused ? CALL_TARGET[call.call] : null
     if (target !== null && target !== native.mode) fire(target)
     const reply: ModeReply = outcome === 'no_view' || outcome === 'failed' ? { kind: outcome } : { kind: 'mode', ...native }
     replies.push({ seq: call.seq, reply, after })
@@ -2161,6 +2208,32 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
   return { steps, state, native: native.mode, quiet: !busy() }
 }
 
+function expectMirroredMode(run: NativeRun): void {
+  const mirror = modeOf(run.state) === 'unknown' ? 'unknown' : modeOf(run.state) === run.native ? 'same' : 'opposite'
+  expect({ quiet: run.quiet, mirror }).toMatchObject({ quiet: true, mirror: expect.stringMatching(/^(same|unknown)$/) })
+}
+
+function expectFullFrameOutsideTouchWindow(steps: readonly NativeStep[]): void {
+  let window = false
+  for (const { event, before, after, native } of steps) {
+    if (event.type === 'mode_changed') window = false
+    const call = before.modeCall
+    if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event?.mode === 'user') window = true
+    if (window) continue
+    for (const hidden of PLACEMENTS) {
+      if (frame(presentationOf(after), hidden).full) expect({ event: event.type, native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ event: event.type, native: 'user', modelSaysAgent: false })
+    }
+  }
+}
+
+function expectFullFrameUser(steps: readonly NativeStep[]): void {
+  for (const { after, native } of steps) {
+    for (const hidden of PLACEMENTS) {
+      if (frame(presentationOf(after), hidden).full) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
+    }
+  }
+}
+
 function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]): StepView {
   return {
     toolUseId: id,
@@ -2171,9 +2244,23 @@ function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]):
 
 describe('M5: the selectors and the layer frame', () => {
   test.prop([arbNativeScript], params(300))('when every native call has run and every event and reply has arrived, the model mode is never the opposite of the native mode', (commands) => {
-    const run = nativeRunOf(commands)
-    const mirror = modeOf(run.state) === 'unknown' ? 'unknown' : modeOf(run.state) === run.native ? 'same' : 'opposite'
-    expect({ quiet: run.quiet, mirror }).toMatchObject({ quiet: true, mirror: expect.stringMatching(/^(same|unknown)$/) })
+    expectMirroredMode(nativeRunOf(commands))
+  })
+
+  test.prop([arbNativeChoreScript], params(300))('the mode mirror holds over a held chore whose automatic resume the native quiet check can refuse', ({ start, commands }) => {
+    expectMirroredMode(nativeRunOf(commands, start))
+  })
+
+  it('the native hand-back script reaches an automatic resume that the native quiet check refuses, and one that it runs', () => {
+    const seen = new Set<string>()
+    for (const { start, commands } of fc.sample(arbNativeChoreScript, { numRuns: 300, seed: 7 })) {
+      for (const { event, before, after, native } of nativeRunOf(commands, start).steps) {
+        if (event.type !== 'mode_replied' || before.chore?.step.kind !== 'returning' || before.modeCall?.seq !== event.seq) continue
+        if (event.reply.kind === 'mode' && event.reply.mode === 'user' && native === 'user' && after.chore?.step.kind === 'watching') seen.add('refused')
+        if (event.reply.kind === 'mode' && event.reply.mode === 'agent' && after.chore === null) seen.add('resolved')
+      }
+    }
+    expect([...seen].sort()).toEqual(['refused', 'resolved'])
   })
 
   it('the simulated native: a touch during the mount read leaves the model in user mode with a free take-over', () => {
@@ -2190,16 +2277,11 @@ describe('M5: the selectors and the layer frame', () => {
   })
 
   test.prop([arbNativeScript], params(300))('a full frame means native user mode and a model mode other than agent, except from the reply of a resume that judged a stored touch until the next native event (N22-R71, D4-4)', (commands) => {
-    let window = false
-    for (const { event, before, after, native } of nativeRunOf(commands).steps) {
-      if (event.type === 'mode_changed') window = false
-      const call = before.modeCall
-      if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event?.mode === 'user') window = true
-      if (window) continue
-      for (const hidden of PLACEMENTS) {
-        if (frame(presentationOf(after), hidden).full) expect({ event: event.type, native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ event: event.type, native: 'user', modelSaysAgent: false })
-      }
-    }
+    expectFullFrameOutsideTouchWindow(nativeRunOf(commands).steps)
+  })
+
+  test.prop([arbNativeChoreScript], params(300))('the full frame rule with the touch window holds over a held chore whose automatic resume the native quiet check can refuse', ({ start, commands }) => {
+    expectFullFrameOutsideTouchWindow(nativeRunOf(commands, start).steps)
   })
 
   it('a touch event that reaches the model after a Start resume started is older than the reply generation, so the Start goes out and the frame never fills (N22-R71, N22-R78)', () => {
@@ -2227,11 +2309,11 @@ describe('M5: the selectors and the layer frame', () => {
   })
 
   test.prop([arbNativeScript], params(300))('a full frame means the native mode is user and the model mode is not agent, also while events are in flight (N22-R78)', (commands) => {
-    for (const { after, native } of nativeRunOf(commands).steps) {
-      for (const hidden of PLACEMENTS) {
-        if (frame(presentationOf(after), hidden).full) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
-      }
-    }
+    expectFullFrameUser(nativeRunOf(commands).steps)
+  })
+
+  test.prop([arbNativeChoreScript], params(300))('the full frame rule holds also while events are in flight over a held chore whose automatic resume the native quiet check can refuse', ({ start, commands }) => {
+    expectFullFrameUser(nativeRunOf(commands, start).steps)
   })
 
   it('only a user frame is full, so only a user frame takes touches and VoiceOver (B4, B5)', () => {
