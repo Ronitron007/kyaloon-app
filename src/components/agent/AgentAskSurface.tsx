@@ -194,6 +194,7 @@ function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElemen
       <BottomSheet.Portal>
         <BottomSheet.Overlay isCloseOnPress={false} />
         <BottomSheet.Content
+          accessible={false}
           enablePanDownToClose={false}
           enableOverDrag={false}
           enableContentPanningGesture={false}

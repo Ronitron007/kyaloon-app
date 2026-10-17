@@ -59,6 +59,11 @@ describe('04c UI guard', () => {
 describe('the ask sheet source', () => {
   const askCard = agentAskSurface.slice(agentAskSurface.indexOf('function AskCard('), agentAskSurface.indexOf('function ignoreClose('))
 
+  it('the ask sheet content is not one accessibility element, so VoiceOver reaches the card text and the choice buttons (W2)', () => {
+    const content = agentAskSurface.slice(agentAskSurface.indexOf('<BottomSheet.Content'), agentAskSurface.indexOf('</BottomSheet.Content>'))
+    expect(/\saccessible=\{false\}/.test(content.slice(0, content.indexOf('>\n')))).toBe(true)
+  })
+
   it('the ask card renders the pinned part after the scroll body and flashes the scroll indicators when it mounts (W1)', () => {
     const scrollEnd = askCard.indexOf('</ScrollView>')
     expect({ pinnedAfterScroll: scrollEnd >= 0 && askCard.indexOf('card.pinned') > scrollEnd, flash: /\.flashScrollIndicators\(\)/.test(askCard) }).toEqual({ pinnedAfterScroll: true, flash: true })
