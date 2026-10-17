@@ -63,6 +63,25 @@ One pass through the money path on the PR head, after the docs commits. The Work
 | Every press on a fresh sheet answered on the first tap (8 presses, 8 choices in the trace) | VERIFIED | `run6-trace.txt` |
 | After a Worker restart, the client gets `invalid_cursor` and reconnects with a fresh cursor (node 21 behaviour) | VERIFIED | `worker-run6.log`, last lines |
 
+## Run 7 (the round-3 fixes, code at `372717d`)
+
+One pass through the round-3 view fixes on the iPhone 17e, with the lab Worker on the new `tall` commands. The iPhone SE device type does not run on iOS 27, so the SE check stays open. Evidence: `worker-run7.log`, `run7-trace.txt` and the screenshots 14 to 19.
+
+| Check | Result | Evidence |
+|---|---|---|
+| `listing tall` (300 characters of evidence, a 200-character title): the card reaches the top inset, and all three buttons stay on the screen | VERIFIED | `14-listing-tall.png` |
+| "Use this listing" answers `user_accepted`, accepted | VERIFIED | `worker-run7.log` |
+| A vertical drag on the Watch area starts no take-over. The page stays in Watch | VERIFIED | this session, the screenshot after the drag equals the Watch state |
+| A tap on the Watch area starts the free take-over with "You are in control. The agent waits." and "Resume agent" | VERIFIED | `15-watch-tap-takeover.png` |
+| `handoff login` during the free hold swaps the banner to the login ask with Resume, "I cannot do this" and "End task" | VERIFIED | `16-banner-swap-login.png` |
+| The 300 ms inert window of the swap | NOT OBSERVABLE on a screenshot. The pure rule has tests at 299 ms and 300 ms | `agent-ui-view.test.ts` |
+| Resume answers `resolved` with the observed page, accepted | VERIFIED | `worker-run7.log` |
+| `pay tall` (10 lines at the contract maximum, four flags): the body scrolls, and "I will pay" and "Do not buy" stay in a fixed footer | VERIFIED | `17-pay-tall-top.png`, `18-pay-tall-scrolled.png` |
+| "I will pay" shows the paying banner with the UPI fallback text | VERIFIED | `19-paying-run7.png` |
+| "I paid" answers `user_says_ordered`, accepted, and the task moves to `awaiting_confirmation` | VERIFIED | `worker-run7.log` |
+| The Debug trace logs `agent_ui.sheet_state` on each sheet change and `agent_ui.sheet_touch` with `live: true` on the tap | VERIFIED | `run7-trace.txt` |
+| The iOS 26 back swipe on the run route | INCONCLUSIVE | Needs the signed-in path, as before |
+
 ## Not run
 
 - The signed-in app path: the chat screen with the Start card, `ChatBrowserLayer` at the root, `app/task/[id]`, the step feed and the composer lock. The dev build uses the proxy transport (`EXPO_PUBLIC_CHAT_API_URL` is empty), where the agent is always null. A run needs a sign-in by the owner on the direct transport and a Worker with the app's contract hash. INCONCLUSIVE.
