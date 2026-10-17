@@ -387,7 +387,7 @@ export function askCardOf(surface: AskSurface, live: boolean): AskCardView {
 
 export const SWAP_INERT_MS = 300
 
-export const REOPEN_INERT_MS = 1000
+const REOPEN_INERT_MS = 1000
 
 export interface SheetState {
   readonly card: AskSurface | null
