@@ -1,12 +1,16 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { AgentBrowserNativeModule } from '../../../modules/agent-browser'
+import contractTypesSwift from '../../../modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift?raw'
 import type { StepRequest } from '../agent-contracts'
 import {
+  AgentBrowserError,
   BACKSTOP_EXTRA_MS,
+  NATIVE_ERROR_CODES,
   QUICK_CALL_BACKSTOP_MS,
   choreReadOf,
   createAgentBrowser,
   modeReplyOf,
+  readEnvelope,
   readChoreReply,
   readModeReply,
   readModeStamp,
@@ -319,6 +323,25 @@ describe('the chore read reply (HB-D3, HB-D5)', () => {
     const { keyboard: _keyboard, ...noKeyboard } = value
     expect(readChoreReply(reply(noKeyboard))).toEqual(failed)
     expect(readChoreReply(reply({ ...value, text: 'Enter OTP' }))).toEqual(failed)
+  })
+
+  it('readEnvelope reads the no_runtime error of the native as its own code, and readChoreReply and readModeReply read it as failed', () => {
+    const text = '{"ok":false,"error":"no_runtime"}'
+    let code: unknown = null
+    try {
+      readEnvelope(text)
+    } catch (error: unknown) {
+      code = error instanceof AgentBrowserError ? error.code : error
+    }
+    expect([code, readChoreReply(text), readModeReply(text)]).toEqual(['no_runtime', { kind: 'failed' }, { kind: 'failed' }])
+  })
+
+  it('NATIVE_ERROR_CODES holds every raw value of the Swift BrowserError enum, so no native error reads as invalid_reply', () => {
+    const start = contractTypesSwift.indexOf('public enum BrowserError')
+    expect(start).toBeGreaterThanOrEqual(0)
+    const body = contractTypesSwift.slice(start, contractTypesSwift.indexOf('}', start))
+    const swift = Array.from(body.matchAll(/^\s*case (\w+)(?: = "(\w+)")?$/gm), ([, name, raw]) => raw ?? name)
+    expect(swift.sort()).toEqual([...NATIVE_ERROR_CODES].sort())
   })
 
   it('readChoreReply reads a no_view envelope as no_view, and every other error and bad JSON as failed', () => {

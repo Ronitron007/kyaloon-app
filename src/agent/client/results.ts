@@ -114,6 +114,7 @@ export function stepOutcomeOf(code: AgentBrowserErrorCode): StepOutcome {
     case 'no_view':
       return { kind: 'not_run', page: null }
     case 'invalid_reply':
+    case 'no_runtime':
       return { kind: 'unknown', reason: 'invalid_result', page: null }
     case 'native_unresponsive':
       return { kind: 'unknown', reason: 'no_response', page: null }

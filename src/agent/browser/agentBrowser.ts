@@ -60,7 +60,7 @@ export interface ChoreFactsRead {
 
 export type ChoreRead = ChoreFactsRead | { readonly kind: 'no_view' } | { readonly kind: 'failed' }
 
-export const NATIVE_ERROR_CODES = ['invalid_call', 'no_running_task', 'busy', 'no_view'] as const
+export const NATIVE_ERROR_CODES = ['invalid_call', 'no_running_task', 'busy', 'no_view', 'no_runtime'] as const
 export type NativeErrorCode = (typeof NATIVE_ERROR_CODES)[number]
 export type AgentBrowserErrorCode = NativeErrorCode | 'invalid_request' | 'invalid_reply' | 'native_unresponsive'
 
