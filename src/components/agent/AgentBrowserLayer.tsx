@@ -69,7 +69,7 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
         </Text>
       ))}
       {text.notice === null ? null : <Text className="text-sm text-danger">{text.notice}</Text>}
-      <View className="flex-row flex-wrap gap-2 pt-1">
+      <View key={view.key} className="flex-row flex-wrap gap-2 pt-1">
         {view.kind === 'free' ? (
           <Button size="sm" isDisabled={view.disabled} onPress={() => dispatch({ type: 'free_resume' })}>
             <Button.Label>{view.label}</Button.Label>

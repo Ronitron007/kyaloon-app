@@ -79,3 +79,9 @@ describe('the Watch touch target (B2-1, B3-3)', () => {
     expect({ gestures: /react-native-gesture-handler|\bGestureDetector\b|\bGesture\./.test(layerSource), pressable: /\bPressable\b/.test(layerSource) }).toEqual({ gestures: false, pressable: false })
   })
 })
+
+describe('the take-over banner source', () => {
+  it('the banner keys its button row by the banner key, so a press that starts on one ask cannot land on the next ask (N2)', () => {
+    expect(layerSource).toMatch(/<View key=\{view\.key\} className="flex-row/)
+  })
+})

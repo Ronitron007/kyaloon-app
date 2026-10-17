@@ -466,13 +466,13 @@ export function bannerWakeIn(swap: BannerSwap, now: number): number | null {
 }
 
 export type BannerView =
-  | { readonly kind: 'free'; readonly text: BannerText; readonly label: string; readonly disabled: boolean }
+  | { readonly kind: 'free'; readonly key: 'free'; readonly text: BannerText; readonly label: string; readonly disabled: boolean }
   | { readonly kind: 'ask'; readonly text: BannerText; readonly key: AskKey; readonly buttons: readonly ChoiceButton[] }
 
 export function bannerViewOf(banner: Banner, task: TaskState | null, swap: BannerSwap, now: number): BannerView {
   const live = liveAt(swap.settleAt, now)
   const text = bannerTextOf(banner, task)
-  if (banner.kind === 'free') return { kind: 'free', text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
+  if (banner.kind === 'free') return { kind: 'free', key: 'free', text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
   return { kind: 'ask', text, key: banner.ask.key, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
 }
 
