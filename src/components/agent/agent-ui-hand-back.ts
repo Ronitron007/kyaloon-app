@@ -8,8 +8,8 @@ export interface ChoreRule {
 }
 
 export const CHORE_RULES = {
-  login: { blocks: ['login_wall', 'otp_prompt', 'login_stage'] },
-  otp: { blocks: ['otp_prompt'] },
+  login: { blocks: ['login_wall', 'otp_prompt', 'login_stage', 'modal_open'] },
+  otp: { blocks: ['otp_prompt', 'modal_open'] },
   captcha: { blocks: ['challenge'] },
   location: { blocks: ['location_prompt'] },
   identity_check: null,

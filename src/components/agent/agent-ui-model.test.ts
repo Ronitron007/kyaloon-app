@@ -974,6 +974,7 @@ function arbChoreFactsOf(odds: number) {
     location_prompt: mostly(false, odds),
     login_stage: mostly(false, odds),
     payment_stage: mostly(false, 2 * odds),
+    modal_open: mostly(false, odds),
   })
 }
 
@@ -1375,9 +1376,9 @@ function blocksOf(ask: OpenAsk): readonly ChoreFact[] | null {
   if (ask.family !== 'resolve') return null
   switch (ask.input.kind) {
     case 'login':
-      return ['login_wall', 'otp_prompt', 'login_stage']
+      return ['login_wall', 'otp_prompt', 'login_stage', 'modal_open']
     case 'otp':
-      return ['otp_prompt']
+      return ['otp_prompt', 'modal_open']
     case 'captcha':
       return ['challenge']
     case 'location':
@@ -1470,7 +1471,7 @@ function expectHandBackRules({ start, witnessed, steps }: ChoreRun): void {
 
 const CHORE_KINDS = ['login', 'otp', 'captcha', 'location', 'identity_check', 'cart_cta'] as const
 
-const NO_CHORE_FACTS: { readonly [F in ChoreFact]: boolean } = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false }
+const NO_CHORE_FACTS: { readonly [F in ChoreFact]: boolean } = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false, modal_open: false }
 
 const WITNESS_FACTS: { readonly [K in (typeof CHORE_KINDS)[number]]: Partial<Record<ChoreFact, boolean>> | null } = {
   login: { login_wall: true },

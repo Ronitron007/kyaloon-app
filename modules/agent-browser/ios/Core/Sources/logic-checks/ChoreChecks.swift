@@ -1,12 +1,12 @@
 import Foundation
 import AgentBrowserLogic
 
-let choreNativeRead = #"{"ok":true,"value":{"active":true,"facts":{"challenge":false,"location_prompt":false,"login_stage":true,"login_wall":true,"otp_prompt":false,"payment_stage":false},"idle_ms":2600,"keyboard":false,"loading":false}}"#
+let choreNativeRead = #"{"ok":true,"value":{"active":true,"facts":{"challenge":false,"location_prompt":false,"login_stage":true,"login_wall":true,"modal_open":false,"otp_prompt":false,"payment_stage":false},"idle_ms":2600,"keyboard":false,"loading":false}}"#
 
 func choreChecks(_ c: Checker) {
-  let runtimeText = #"{"login_wall":true,"otp_prompt":false,"challenge":false,"location_prompt":false,"login_stage":true,"payment_stage":false}"#
+  let runtimeText = #"{"login_wall":true,"otp_prompt":false,"challenge":false,"location_prompt":false,"login_stage":true,"payment_stage":false,"modal_open":false}"#
   let presence = ChorePresence(idleMs: 2_600, active: true, keyboard: false, loading: false)
-  let quiet: [String: Bool] = ["login_wall": false, "otp_prompt": false, "challenge": false, "location_prompt": false, "login_stage": false, "payment_stage": false]
+  let quiet: [String: Bool] = ["login_wall": false, "otp_prompt": false, "challenge": false, "location_prompt": false, "login_stage": false, "payment_stage": false, "modal_open": false]
 
   do {
     let runtime = FakeRuntime()

@@ -138,7 +138,7 @@ final class PresenceTests: XCTestCase {
     let reply = offMainThread { controller.readChore() }
     XCTAssertEqual(
       reply,
-      #"{"ok":true,"value":{"active":true,"facts":{"challenge":false,"location_prompt":false,"login_stage":true,"login_wall":true,"otp_prompt":false,"payment_stage":false},"idle_ms":3000,"keyboard":false,"loading":false}}"#
+      #"{"ok":true,"value":{"active":true,"facts":{"challenge":false,"location_prompt":false,"login_stage":true,"login_wall":true,"modal_open":false,"otp_prompt":false,"payment_stage":false},"idle_ms":3000,"keyboard":false,"loading":false}}"#
     )
     XCTAssertEqual(controller.mode.stamp, user)
   }

@@ -289,7 +289,7 @@ describe('the native mode reply (N22-D7, N22-D31)', () => {
 })
 
 describe('the chore read reply (HB-D3, HB-D5)', () => {
-  const facts = { login_wall: true, otp_prompt: false, challenge: false, location_prompt: false, login_stage: true, payment_stage: false }
+  const facts = { login_wall: true, otp_prompt: false, challenge: false, location_prompt: false, login_stage: true, payment_stage: false, modal_open: false }
   const value = { facts, idle_ms: 3200, active: true, keyboard: false, loading: false }
   const reply = (body: unknown) => JSON.stringify({ ok: true, value: body })
 

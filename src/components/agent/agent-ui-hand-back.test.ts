@@ -28,7 +28,7 @@ const AT = 1_760_000_000_000
 const KEY = askKey(CHAT, 'toolu_handoff')
 const OTHER_KEY = askKey(CHAT, 'toolu_other')
 
-const NO_FACTS: ChoreFacts = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false }
+const NO_FACTS: ChoreFacts = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false, modal_open: false }
 
 function facts(set: Partial<ChoreFacts> = {}, presence: Partial<Omit<ChoreFactsRead, 'kind' | 'facts'>> = {}): ChoreFactsRead {
   return { kind: 'read', facts: { ...NO_FACTS, ...set }, idleMs: 6_000, active: true, keyboard: false, loading: false, ...presence }
@@ -131,8 +131,8 @@ describe('H: the hand-back rows', () => {
 
   it('CHORE_RULES holds the rule table of the spec: login, otp, captcha and location have blocks, identity_check, cart_cta and stuck wait for a tap', () => {
     expect(CHORE_RULES).toEqual({
-      login: { blocks: ['login_wall', 'otp_prompt', 'login_stage'] },
-      otp: { blocks: ['otp_prompt'] },
+      login: { blocks: ['login_wall', 'otp_prompt', 'login_stage', 'modal_open'] },
+      otp: { blocks: ['otp_prompt', 'modal_open'] },
       captcha: { blocks: ['challenge'] },
       location: { blocks: ['location_prompt'] },
       identity_check: null,
@@ -154,10 +154,20 @@ describe('H: the hand-back rows', () => {
     expect(handBackOf(d.state, KEY)).toEqual({ kind: 'watching' })
   })
 
+  it('a login dialog that shows only a spinner between the phone step and the OTP step never returns, and the return comes once the dialog stays closed for 3 s with an idle of 2.5 s', () => {
+    const d = driver(heldLogin())
+    d.read(facts({ login_wall: true, modal_open: true }), 1_000)
+    for (let offset = 2_000; offset <= 12_000; offset += 1_000) expect(resumeEffects(d.read(facts({ modal_open: true }, { idleMs: 20_000 }), offset))).toEqual([])
+    expect([d.state.chore?.step, handBackOf(d.state, KEY)]).toEqual([{ kind: 'watching' }, { kind: 'watching' }])
+    for (const offset of [13_000, 14_000, 15_000]) expect(resumeEffects(d.read(facts({}, { idleMs: 2_500 }), offset))).toEqual([])
+    expect(d.state.chore?.step).toEqual({ kind: 'settling', doneSince: AT + 13_000 })
+    expect(resumeEffects(d.read(facts({}, { idleMs: 2_500 }), 16_000))).toEqual([{ type: 'resume', seq: d.modeSeq(), quietMs: 2_500 }])
+  })
+
   it.each<[Exclude<HandoffKind, 'approval'>, Partial<ChoreFacts>, Partial<ChoreFacts>]>([
     ['otp', { otp_prompt: true }, { login_wall: true, login_stage: true, challenge: true }],
-    ['captcha', { challenge: true }, { login_wall: true, otp_prompt: true, location_prompt: true }],
-    ['location', { location_prompt: true }, { login_wall: true, challenge: true }],
+    ['captcha', { challenge: true }, { login_wall: true, otp_prompt: true, location_prompt: true, modal_open: true }],
+    ['location', { location_prompt: true }, { login_wall: true, challenge: true, modal_open: true }],
   ])('%s watches only its own block: other facts do not witness and do not block', (kind, block, others) => {
     const d = driver(held(kind))
     d.read(facts(others), 1_000)

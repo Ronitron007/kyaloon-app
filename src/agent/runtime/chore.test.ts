@@ -3,10 +3,10 @@ import { readChoreReply } from '../browser/agentBrowser'
 import { ChoreCall, ChoreFactsReply } from './bridge'
 import type { ChoreFacts } from './chore-facts'
 
-const QUIET: ChoreFacts = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false }
+const QUIET: ChoreFacts = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false, modal_open: false }
 
 const NATIVE_READ =
-  '{"ok":true,"value":{"active":true,"facts":{"challenge":false,"location_prompt":false,"login_stage":true,"login_wall":true,"otp_prompt":false,"payment_stage":false},"idle_ms":2600,"keyboard":false,"loading":false}}'
+  '{"ok":true,"value":{"active":true,"facts":{"challenge":false,"location_prompt":false,"login_stage":true,"login_wall":true,"modal_open":false,"otp_prompt":false,"payment_stage":false},"idle_ms":2600,"keyboard":false,"loading":false}}'
 
 describe('ChoreCall', () => {
   it.each<[string, boolean, unknown]>([
@@ -19,10 +19,10 @@ describe('ChoreCall', () => {
   })
 })
 
-describe('ChoreFactsReply holds exactly the six chore facts', () => {
+describe('ChoreFactsReply holds exactly the chore facts of CHORE_FACTS', () => {
   const { payment_stage: _paymentStage, ...missingOne } = QUIET
   it.each<[string, boolean, unknown]>([
-    ['the six facts', true, QUIET],
+    ['every fact', true, QUIET],
     ['a missing fact', false, missingOne],
     ['an extra name', false, { ...QUIET, app_wall: true }],
     ['page text in place of a boolean', false, { ...QUIET, login_wall: 'Log in' }],

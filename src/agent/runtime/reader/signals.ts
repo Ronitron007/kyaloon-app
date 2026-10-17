@@ -222,6 +222,10 @@ function cartCountIn(label: string): number | undefined {
   return numbers?.length === 1 ? Number(numbers[0]) : undefined
 }
 
+export function isModalOpen(): boolean {
+  return queryAllDeep(DIALOGS).some(isElementVisible)
+}
+
 function layerTexts(): string[] {
   const vp = viewport()
   const layers = new Set(queryAllDeep(DIALOGS).filter(isElementVisible))

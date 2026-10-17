@@ -3,7 +3,7 @@ import { ChoreCall, ChoreFactsReply } from '../../src/agent/runtime/bridge'
 import { CHORE_FACTS, type ChoreFacts } from '../../src/agent/runtime/chore-facts'
 import { contentItems, elements, observe, open, stubFrames } from './support'
 
-const QUIET: ChoreFacts = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false }
+const QUIET: ChoreFacts = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false, modal_open: false }
 
 async function chore(page: Page, paymentHosts: string[] = []): Promise<ChoreFacts> {
   const call = ChoreCall.parse({ payment_hosts: paymentHosts })
@@ -26,6 +26,49 @@ test.describe('login-otp.html', () => {
     await open(page, 'login-otp.html')
     await page.evaluate(() => document.querySelectorAll('form').forEach((form) => form.remove()))
     expect(await chore(page)).toEqual(QUIET)
+  })
+})
+
+test.describe('login-modal.html', () => {
+  test('modal_open stays true while the login dialog shows only a spinner, and goes false when the dialog closes', async ({ page }) => {
+    await open(page, 'login-modal.html')
+    expect(await chore(page)).toMatchObject({ login_wall: true, otp_prompt: false, modal_open: true })
+    await page.getByRole('button', { name: 'Continue' }).click()
+    expect(await chore(page)).toMatchObject({ login_wall: false, otp_prompt: false, modal_open: true })
+    await page.evaluate(() => {
+      const login = document.getElementById('login')
+      if (login !== null) login.hidden = true
+    })
+    expect(await chore(page)).toEqual(QUIET)
+  })
+
+  test('an open dialog element and an aria-modal element give modal_open, and a hidden one does not', async ({ page }) => {
+    await open(page, 'login-modal.html')
+    await page.evaluate(() => document.getElementById('login')?.remove())
+    expect((await chore(page)).modal_open).toBe(false)
+    await page.evaluate(() => {
+      const dialog = document.createElement('dialog')
+      dialog.id = 'native'
+      dialog.innerHTML = '<p>Please wait</p>'
+      document.body.append(dialog)
+      dialog.showModal()
+    })
+    expect((await chore(page)).modal_open).toBe(true)
+    await page.evaluate(() => document.querySelector<HTMLDialogElement>('#native')?.close())
+    expect((await chore(page)).modal_open).toBe(false)
+    await page.evaluate(() => {
+      const sheet = document.createElement('div')
+      sheet.id = 'sheet'
+      sheet.setAttribute('aria-modal', 'true')
+      sheet.style.cssText = 'position:fixed;inset:20% 0 0 0;background:#fff'
+      document.body.append(sheet)
+    })
+    expect((await chore(page)).modal_open).toBe(true)
+    await page.evaluate(() => {
+      const sheet = document.getElementById('sheet')
+      if (sheet !== null) sheet.style.display = 'none'
+    })
+    expect((await chore(page)).modal_open).toBe(false)
   })
 })
 

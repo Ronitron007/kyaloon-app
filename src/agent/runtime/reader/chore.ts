@@ -1,6 +1,6 @@
 import type { ChoreCall } from '../bridge'
 import type { ChoreFacts } from '../chore-facts'
-import { readSignals } from './signals'
+import { isModalOpen, readSignals } from './signals'
 import { readStage, rememberPaymentHosts } from './stage'
 
 export function readChore(call: ChoreCall): ChoreFacts {
@@ -14,5 +14,6 @@ export function readChore(call: ChoreCall): ChoreFacts {
     location_prompt: signals.location_prompt === true,
     login_stage: stage === 'login',
     payment_stage: stage === 'payment',
+    modal_open: isModalOpen(),
   }
 }

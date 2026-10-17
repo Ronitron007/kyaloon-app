@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; line-height: 20px; }
+  header { height: 56px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid #ddd; font-weight: 700; }
+  main { padding: 16px 12px; }
+  #login { position: fixed; left: 0; right: 0; bottom: 0; min-height: 240px; padding: 16px 12px; background: #fff; border-top: 1px solid #ddd; }
+  form h2 { font-size: 18px; line-height: 24px; margin-bottom: 12px; }
+  input { display: block; width: 100%; height: 40px; margin: 4px 0 12px; padding: 0 8px; }
+  button { width: 100%; height: 44px; border: 0; border-radius: 8px; background: #0c831f; color: #fff; font-size: 16px; }
+  .spinner { width: 32px; height: 32px; margin: 80px auto; border: 3px solid #ddd; border-top-color: #0c831f; border-radius: 50%; }
+</style>
+</head>
+<body>
+<header>Shop</header>
+<main><h1>Fresh milk</h1></main>
+
+<div id="login" role="dialog" aria-modal="true" aria-label="Log in">
+  <form id="phone-step">
+    <h2>Log in or sign up</h2>
+    <label>Mobile number <input id="mobile" type="tel"></label>
+    <button type="submit">Continue</button>
+  </form>
+  <div id="spinner" class="spinner" hidden></div>
+</div>
+
+<script>
+  document.getElementById('phone-step').addEventListener('submit', (event) => {
+    event.preventDefault()
+    event.target.remove()
+    document.getElementById('spinner').hidden = false
+  })
+</script>
+</body>
+</html>

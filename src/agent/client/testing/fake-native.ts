@@ -88,7 +88,7 @@ const REFUSED_LOAD: LoadUrlReply = { ok: false, error: 'user_control', page: WIT
 const CONFIGURED = goldenValue('ConfigureTaskReply', 'ConfigureTaskReply.ok.json')
 const CLEARED = goldenValue('ClearTaskReply', 'ClearTaskReply.ok.json')
 const CANCEL_REPLY = goldenValue('CancelReply', 'CancelReply.not-running.json')
-const NO_FACTS: ChoreFacts = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false }
+const NO_FACTS: ChoreFacts = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false, modal_open: false }
 
 function choreValue(page: ChorePage) {
   return { facts: { ...NO_FACTS, ...page.facts }, idle_ms: page.idleMs ?? 0, active: page.active ?? true, keyboard: page.keyboard ?? false, loading: page.loading ?? false }
