@@ -39,7 +39,7 @@ import {
   type UserHold,
 } from './agent-ui-state'
 import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, presentationOf } from './agent-ui-select'
-import { HAND_BACK_MS, choreKeptBy, choreOpened, choreReadDue, choreReplied, choreReturning, choreRuleOf, choreSeen, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
+import { HAND_BACK_MS, choreKeptBy, choreOpened, choreReplied, choreReturning, choreRuleOf, choreSeen, choreWakeAtOf, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
 
 function unchanged(state: AgentUiState): Reduced {
   return { state, effects: [] }
@@ -461,11 +461,11 @@ function choreKept(reduced: Reduced, event: AgentUiEvent): Reduced {
   const state = reduced.state
   const held = heldChore(state)
   const watch = held === null ? null : state.chore?.key === held.ask.key ? state.chore : choreOpened(held.ask.key, held.rule, event.at)
-  if (watch !== null && event.type === 'clock' && choreReadDue(watch, state.modeCall, event.at)) {
-    const seq = state.choreSeq + 1
-    return { state: { ...state, chore: { ...watch, reading: seq }, choreSeq: seq }, effects: [...reduced.effects, { type: 'read_chore', seq }] }
-  }
-  return watch === state.chore ? reduced : { state: { ...state, chore: watch }, effects: reduced.effects }
+  const kept: Reduced = watch === state.chore ? reduced : { state: { ...state, chore: watch }, effects: reduced.effects }
+  const wakeAt = choreWakeAtOf(kept.state)
+  if (watch === null || event.type !== 'clock' || wakeAt === null || event.at < wakeAt) return kept
+  const seq = state.choreSeq + 1
+  return { state: { ...kept.state, chore: { ...watch, reading: seq }, choreSeq: seq }, effects: [...reduced.effects, { type: 'read_chore', seq }] }
 }
 
 function pageKept(reduced: Reduced): Reduced {

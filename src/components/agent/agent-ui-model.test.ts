@@ -31,6 +31,7 @@ import {
   canChoose,
   chatsToRead,
   choicesOf,
+  choreWakeAtOf,
   composerLockOf,
   frameOf,
   paymentFlagsOf,
@@ -1557,6 +1558,14 @@ function expectReadsOneAtATime({ steps }: ChoreRun): void {
   }
 }
 
+function expectReadAtWake({ steps }: ChoreRun): void {
+  for (const { after } of steps) {
+    const wakeAt = choreWakeAtOf(after)
+    const readsAt = (at: number): boolean => reduceAgentUi(after, { type: 'clock', at }).effects.some((effect) => effect.type === 'read_chore')
+    expect({ wakeAt, early: wakeAt !== null && readsAt(wakeAt - 1), due: readsAt(wakeAt ?? Number.MAX_SAFE_INTEGER) }).toEqual({ wakeAt, early: false, due: wakeAt !== null })
+  }
+}
+
 function expectNoReturnAfterKeptOrSpent({ steps }: ChoreRun): void {
   let ended: AskKey | null = null
   for (const { event, before, after, effects } of steps) {
@@ -1599,6 +1608,11 @@ describe('H: hand-back properties over random event sequences (HB-D1 to HB-D9)',
   test.prop([arbChoreScript], params(300))('3: at most one read is in flight, a read leaves only on the clock, and no read leaves while a mode call runs', (script) => expectReadsOneAtATime(choreRuns(script)))
 
   test.prop([arbScript], params(300))('3: reads stay one at a time over the general event script', (commands) => expectReadsOneAtATime(randomRun(commands)))
+
+  test.prop([arbChoreScript, arbScript], params(300))('3: the clock reads at choreWakeAtOf and not 1 ms before, and reads nothing when it is null, so the store timer and the reducer share one read gate', (script, commands) => {
+    expectReadAtWake(choreRuns(script))
+    expectReadAtWake(randomRun(commands))
+  })
 
   test.prop([arbChoreScript], params(300))('4: after kept or spent, no automatic resume opens for that key while its watch lasts', (script) => expectNoReturnAfterKeptOrSpent(choreRuns(script)))
 

@@ -1,7 +1,7 @@
 import type { TaskStatus } from '../../agent/agent-contracts'
 import type { ChoreFactsRead, ChoreRead, ModeReply } from '../../agent/browser/agentBrowser'
 import type { ChoreFact } from '../../agent/runtime/chore-facts'
-import type { AgentUiState, AskKey, ModeCall, OpenAsk, ResolveKind } from './agent-ui-state'
+import type { AgentUiState, AskKey, OpenAsk, ResolveKind } from './agent-ui-state'
 
 export interface ChoreRule {
   readonly blocks: readonly [ChoreFact, ...ChoreFact[]]
@@ -118,14 +118,9 @@ export function choreKeptBy(watch: ChoreWatch, key: AskKey): ChoreWatch {
   return watch.key === key && watches(watch.step) ? { ...watch, step: { kind: 'kept' } } : watch
 }
 
-export function choreReadDue(watch: ChoreWatch, modeCall: ModeCall | null, at: number): boolean {
-  return watches(watch.step) && watch.reading === null && modeCall === null && at >= watch.readAt + HAND_BACK_MS.read
-}
-
 export function choreWakeAtOf(state: AgentUiState): number | null {
   const watch = state.chore
-  if (watch === null || !watches(watch.step) || watch.reading !== null || state.modeCall !== null) return null
-  return watch.readAt + HAND_BACK_MS.read
+  return watch !== null && watches(watch.step) && watch.reading === null && state.modeCall === null ? watch.readAt + HAND_BACK_MS.read : null
 }
 
 export function handBackOf(state: AgentUiState, key: AskKey): HandBackView | null {
