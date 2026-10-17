@@ -88,8 +88,13 @@ function withHold(state: AgentUiState, hold: UserHold | null): AgentUiState {
   return withControl(state, { mode: 'user', hold })
 }
 
+function stoppedHold(state: AgentUiState): UserHold | null {
+  const hold = userHold(state)
+  return hold?.kind === 'stopped' ? hold : null
+}
+
 function holdAsk(state: AgentUiState, ask: OpenAsk): AgentUiState {
-  return withHold(replaceAsk(state, { ...held(ask), notice: null }), null)
+  return withHold(replaceAsk(state, { ...held(ask), notice: null }), stoppedHold(state))
 }
 
 function answered(state: AgentUiState, ask: OpenAsk, outcome: FamilyOutcomes[AskFamily], at: number): Reduced {
@@ -104,7 +109,7 @@ function askAborted(state: AgentUiState, key: AskKey): Reduced {
   const ask = state.asks.find((candidate) => candidate.key === key)
   if (ask === undefined) return unchanged(state)
   const rest: AgentUiState = { ...state, asks: state.asks.filter((candidate) => candidate.key !== key) }
-  return unchanged(isHeld(ask) ? withHold(rest, { kind: 'stopped', chatId: ask.chatId }) : rest)
+  return unchanged(isHeld(ask) ? withHold(rest, stoppedHold(state) ?? { kind: 'stopped', chatId: ask.chatId }) : rest)
 }
 
 function freeResume(state: AgentUiState): Reduced {
@@ -123,7 +128,7 @@ function askOpened(state: AgentUiState, request: ControlRequest, at: number): Re
   const ask = askOrAnswerOf(request, at)
   if ('tool' in ask) return { state, effects: [{ type: 'answer', key, answer: ask }] }
   const appended: AgentUiState = { ...state, asks: [...state.asks, ask] }
-  if (userHold(state) !== null && state.modeCall === null && takesUserHold(ask)) return unchanged(holdAsk(appended, ask))
+  if (userHold(state) !== null && !state.asks.some(isHeld) && state.modeCall === null && takesUserHold(ask)) return unchanged(holdAsk(appended, ask))
   return unchanged(appended)
 }
 
@@ -337,7 +342,8 @@ function startsSent(reduced: Reduced): Reduced {
     const resume = openMode(state, 'resume', { kind: 'start', key: first[0] })
     return { state: resume.state, effects: [...reduced.effects, ...resume.effects] }
   }
-  const sent = open.reduce((next, [key, request]) => withStart(next, key, { kind: 'starting', wait: 'worker', request }), state)
+  if (state.control.mode !== 'agent') return { state, effects: reduced.effects }
+  const sent = open.reduce((next, [key]) => withStart(next, key, { kind: 'starting', wait: 'worker' }), state)
   return { state: sent, effects: [...reduced.effects, ...open.map(([key, request]): AgentUiEffect => ({ type: 'start', key, request }))] }
 }
 

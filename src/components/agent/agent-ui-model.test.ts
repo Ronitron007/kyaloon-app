@@ -998,6 +998,53 @@ interface Step {
   readonly effects: readonly AgentUiEffect[]
 }
 
+function traceFrom(start: AgentUiState, commands: readonly { readonly command: Command; readonly at: number }[]): readonly Step[] {
+  let state = start
+  const steps: Step[] = []
+  for (const { command, at } of commands) {
+    const event: AgentUiEvent = { ...eventOf(command, state), at }
+    const reduced = reduceAgentUi(state, event)
+    steps.push({ event, before: state, after: reduced.state, effects: reduced.effects })
+    state = reduced.state
+  }
+  return steps
+}
+
+function holderShape(state: AgentUiState): { readonly held: number; readonly freeWithHeld: boolean } {
+  const held = state.asks.filter((ask) => ask.phase !== 'asking').length
+  return { held: Math.min(held, 2), freeWithHeld: held > 0 && holdOf(state)?.kind === 'free' }
+}
+
+function seededStart(build: (d: Driver) => void): AgentUiState {
+  const d = driver()
+  d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+  d.send({ type: 'route_focused', chatId: CHAT })
+  d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
+  build(d)
+  return d.state
+}
+
+const START_STATES: readonly AgentUiState[] = [
+  seededStart((d) => {
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain, 'toolu_a') })
+  }),
+  seededStart((d) => {
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
+  }),
+  seededStart((d) => {
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.address, 'toolu_b'), CHAT_B) })
+  }),
+]
+
+const arbStartState = fc.constantFrom(...START_STATES)
+
 function traceOf(commands: readonly { readonly command: Command; readonly at: number }[]): readonly Step[] {
   let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: CHATS, activeChatId: CHAT, at: AT }).state
   const steps: Step[] = []
@@ -1110,19 +1157,66 @@ describe('M2: properties over random event sequences', () => {
     }
   })
 
-  test.prop([arbScript], params(300))('one holder at most: no state holds two asks, or a held ask and a user hold at once (A3-2, P1)', (commands) => {
-    for (const { event, after } of traceOf(commands)) {
-      const held = after.asks.filter((ask) => ask.phase !== 'asking').length
-      expect({ event: event.type, held: Math.min(held, 2), both: held > 0 && holdOf(after) !== null }).toEqual({ event: event.type, held: Math.min(held, 1), both: false })
+  test.prop([arbScript], params(300))('one holder at most: no state holds two asks, and a held ask coexists only with a stopped hold (A3-2, P1, N22-R80)', (commands) => {
+    for (const { event, after } of traceOf(commands)) expect({ event: event.type, ...holderShape(after) }).toEqual({ event: event.type, held: Math.min(holderShape(after).held, 1), freeWithHeld: false })
+  })
+
+  test.prop([arbStartState, arbScript], params(300))('one holder at most, from a free hold with a payment ask, a stopped hold, or a held login with a second ask (D4-3)', (start, commands) => {
+    for (const { event, after } of traceFrom(start, commands)) expect({ event: event.type, ...holderShape(after) }).toEqual({ event: event.type, held: Math.min(holderShape(after).held, 1), freeWithHeld: false })
+  })
+
+  test.prop([arbScript], params(300))('a stopped hold ends only on Close, a native agent mode or a mode reply: every other event keeps the same stopped hold (N22-R53, N22-R80, D4-2)', (commands) => {
+    for (const { event, before, after } of traceOf(commands)) {
+      const hold = holdOf(before)
+      if (hold?.kind !== 'stopped') continue
+      const allowed = event.type === 'free_resume' || (event.type === 'mode_changed' && event.mode === 'agent') || event.type === 'mode_replied'
+      if (!allowed) expect({ event: event.type, hold: holdOf(after) }).toEqual({ event: event.type, hold })
     }
   })
 
-  test.prop([arbScript], params(300))('a stopped hold ends only on Close: until free_resume the user keeps the page, unless the native mode leaves user (N22-R53, C3-16)', (commands) => {
-    for (const { event, before, after } of traceOf(commands)) {
-      if (holdOf(before)?.kind !== 'stopped' || event.type === 'free_resume') continue
-      const kept = holdOf(after)?.kind === 'stopped' || after.asks.some((ask) => ask.phase !== 'asking') || modeOf(after) !== 'user'
-      expect({ event: event.type, kept }).toEqual({ event: event.type, kept: true })
-    }
+  it('a login ask of chat B that takes the page during a stopped hold of chat A gives the page back to the stopped hold when it ends, not to the agent (D4-T1, N22-R80)', () => {
+    const d = driver()
+    d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+    d.send({ type: 'route_focused', chatId: CHAT })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
+    const loginKey = askKey(CHAT_B, 'toolu_b')
+    d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.login, 'toolu_b'), CHAT_B) })
+    const taken = { control: d.state.control, phase: d.state.asks.map((ask) => ask.phase), presentation: presentationOf(d.state).kind }
+    const cannot = d.send({ type: 'choose', key: loginKey, choice: 'cannot' }, AT + 500)
+    expect({ taken, cannot, control: d.state.control, presentation: presentationOf(d.state), banner: bannerOf(d.state) }).toEqual({
+      taken: { control: { mode: 'user', hold: { kind: 'stopped', chatId: CHAT } }, phase: ['taken_over'], presentation: 'take_over' },
+      cannot: [{ type: 'answer', key: loginKey, answer: { tool: 'request_handoff', outcome: 'declined', user_ms: 500 } }],
+      control: { mode: 'user', hold: { kind: 'stopped', chatId: CHAT } },
+      presentation: { kind: 'take_over', chatId: CHAT, ask: null },
+      banner: STOPPED_BANNER,
+    })
+  })
+
+  it('"I will pay" on a payment ask of chat B during a stopped hold of chat A keeps the stopped hold under the paying ask, and "I paid" leaves the page with the user (D4-T2, N22-R80)', () => {
+    const d = driver()
+    d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+    d.send({ type: 'route_focused', chatId: CHAT })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
+    const payKey = askKey(CHAT_B, 'toolu_b')
+    d.send({ type: 'ask_opened', request: inChat(payment(PAYMENT_SEEDS.plain, 'toolu_b'), CHAT_B) })
+    const pay = d.send({ type: 'choose', key: payKey, choice: 'pay' })
+    d.send({ type: 'mode_replied', seq: 2, reply: USER })
+    const paying = { control: d.state.control, phase: d.state.asks.map((ask) => ask.phase), presentation: presentationOf(d.state).kind }
+    const paid = d.send({ type: 'choose', key: payKey, choice: 'paid' })
+    expect({ pay: pay.map((effect) => effect.type), paying, paid: paid.map((effect) => effect.type), control: d.state.control, presentation: presentationOf(d.state), banner: bannerOf(d.state) }).toEqual({
+      pay: ['take_over'],
+      paying: { control: { mode: 'user', hold: { kind: 'stopped', chatId: CHAT } }, phase: ['paying'], presentation: 'paying' },
+      paid: ['answer'],
+      control: { mode: 'user', hold: { kind: 'stopped', chatId: CHAT } },
+      presentation: { kind: 'take_over', chatId: CHAT, ask: null },
+      banner: STOPPED_BANNER,
+    })
   })
 
   test.prop([arbScript], params(300))('every user_ms is an integer from 0 to MAX_USER_MS', (commands) => {
@@ -1633,6 +1727,7 @@ const arbNativeScript = fc.array(
 )
 
 interface NativeStep {
+  readonly event: UiAction | SystemEvent
   readonly before: AgentUiState
   readonly after: AgentUiState
   readonly native: NativeMode
@@ -1662,7 +1757,7 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
   const steps: NativeStep[] = []
   const apply = (event: UiAction | SystemEvent, at = AT) => {
     const reduced = reduceAgentUi(state, { ...event, at })
-    steps.push({ before: state, after: reduced.state, native, pending: events.length })
+    steps.push({ event, before: state, after: reduced.state, native, pending: events.length })
     state = reduced.state
     for (const effect of reduced.effects) {
       if (effect.type === 'take_over' || effect.type === 'resume' || effect.type === 'read_mode') issued.push({ seq: effect.seq, call: effect.type })
@@ -1750,10 +1845,15 @@ describe('M5: the selectors and the layer frame', () => {
     expect({ quiet: run.quiet, mode: modeOf(run.state), free: isFree(run.state), native: run.native }).toEqual({ quiet: true, mode: 'user', free: true, native: 'user' })
   })
 
-  test.prop([arbNativeScript], params(300))('when no native event is in flight, a full frame means the native mode is user and the model mode is not agent', (commands) => {
-    for (const { after, native, pending } of nativeRunOf(commands).steps) {
+  test.prop([arbNativeScript], params(300))('a full frame means native user mode and a model mode other than agent, except from the reply of a resume that judged a stored touch until the next native event (N22-R71, D4-4)', (commands) => {
+    let window = false
+    for (const { event, before, after, native } of nativeRunOf(commands).steps) {
+      if (event.type === 'mode_changed') window = false
+      const call = before.modeCall
+      if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event === 'user') window = true
+      if (window) continue
       for (const hidden of PLACEMENTS) {
-        if (pending === 0 && frame(presentationOf(after), hidden).full) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
+        if (frame(presentationOf(after), hidden).full) expect({ event: event.type, native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ event: event.type, native: 'user', modelSaysAgent: false })
       }
     }
   })
