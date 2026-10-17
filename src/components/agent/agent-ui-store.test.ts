@@ -1,11 +1,11 @@
 import { getEventListeners } from 'node:events'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_TASK_SETTINGS, parseContract, type TaskSpec } from '../../agent/agent-contracts'
 import type { AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
 import type { AgentClient, AgentUiPort, ControlRequest, ControlTool, StartOutcome } from '../../agent/client'
 import { RIG_CHAT, RIG_START_MS, RIG_TASK, createRig, rigPayload, rigSpec, rigTask, rigUuid, type Rig, type RigLink, type RigProcess } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
-import type { EchoOrder } from '../../agent/client/testing/fake-native'
+import type { ChorePage, EchoOrder } from '../../agent/client/testing/fake-native'
 import type { LogEntry } from '../../agent/client/testing/log'
 import { STEP_CLICK, stepStatuses } from '../../agent/client/testing/world'
 import {
@@ -1145,5 +1145,168 @@ describe('the Start batch (A3-3)', () => {
       calls: ['start chat-a', 'cancel chat-b', 'open_run chat-a'],
       phase: { kind: 'done', outcome: 'cancelled' },
     })
+  })
+})
+
+async function tick(rig: Rig, ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 250) {
+    const step = Math.min(250, left)
+    rig.advance(step)
+    await vi.advanceTimersByTimeAsync(step)
+    await rig.heal()
+  }
+}
+
+interface HandBackUi {
+  readonly store: AgentUiStore
+  readonly process: RigProcess
+  readonly id: string
+  readonly logged: string[]
+  readonly resumes: (string | undefined)[]
+}
+
+async function heldLogin(rig: Rig, beforeResume: (json: string | undefined) => void = () => undefined): Promise<HandBackUi> {
+  const logged: string[] = []
+  const resumes: (string | undefined)[] = []
+  const { store, process } = await wired(rig, (process) => {
+    const base = rig.native.modeFor(process.id)
+    return {
+      native: {
+        ...base,
+        resume: (json) => {
+          resumes.push(json)
+          beforeResume(json)
+          return base.resume(json)
+        },
+      },
+      log: (event, fields) => {
+        if (event === 'agent_ui.auto_resume' || event === 'agent_ui.keep_control') logged.push(`${event} ${JSON.stringify(fields)}`)
+      },
+    }
+  })
+  const id = rig.issue('request_handoff', HANDOFF_SEEDS.login)
+  await rig.heal()
+  choose(store, 'take_over')
+  await rig.heal()
+  return { store, process, id, logged, resumes }
+}
+
+async function witnessed(rig: Rig, ui: HandBackUi, clear: ChorePage): Promise<void> {
+  rig.native.setChore(ui.process.id, { facts: { login_wall: true }, idleMs: 400 })
+  await tick(rig, 1_000)
+  rig.native.setChore(ui.process.id, clear)
+}
+
+describe('the store hand-back of a chore handoff (HB-D1 to HB-D9)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('login returns by itself: the store reads the chore each second, resumes with quiet_ms 2500 after the login closes, and the resolved result carries a page that is not withheld', async () => {
+    const rig = track(createRig())
+    const ui = await heldLogin(rig)
+    await tick(rig, 999)
+    const early = rig.native.choreReads(ui.process.id)
+    await witnessed(rig, ui, { idleMs: 3_000 })
+    await tick(rig, 2_000)
+    const waiting = [soleAsk(ui.store).phase, rig.results(ui.id), rig.native.choreReads(ui.process.id)]
+    await tick(rig, 2_000)
+    expect([early, waiting]).toEqual([0, ['taken_over', [], 3]])
+    expect([payloads(rig, ui.id, 'outcome'), pages(rig, ui.id), modeOps(rig, ui.process.id), rig.native.mode(ui.process.id), ui.store.getState().asks]).toEqual([
+      ['resolved'],
+      [[PAGE_URL, undefined]],
+      ['takeOver', 'resume'],
+      'agent',
+      [],
+    ])
+    expect([ui.resumes, ui.logged]).toEqual([['{"quiet_ms":2500}'], [`agent_ui.auto_resume {"key":"${askKey(RIG_CHAT, ui.id)}","seq":2}`]])
+  })
+
+  it.each<[string, ChorePage]>([
+    ['the keyboard is up', { keyboard: true, idleMs: 3_000 }],
+    ['the app is not active', { active: false, idleMs: 3_000 }],
+    ['the page is at payment', { facts: { payment_stage: true }, idleMs: 3_000 }],
+    ['the page still loads', { loading: true, idleMs: 3_000 }],
+    ['the user touched the page in the last 2.5 s', { idleMs: 2_499 }],
+  ])('%s: the store reads on and never resumes', async (_name, page) => {
+    const rig = track(createRig())
+    const ui = await heldLogin(rig)
+    await witnessed(rig, ui, page)
+    await tick(rig, 10_000)
+    expect([modeOps(rig, ui.process.id), soleAsk(ui.store).phase, rig.results(ui.id), rig.native.choreReads(ui.process.id)]).toEqual([['takeOver'], 'taken_over', [], 11])
+  })
+
+  it('a page that never showed the login block never returns', async () => {
+    const rig = track(createRig())
+    const ui = await heldLogin(rig)
+    rig.native.setChore(ui.process.id, { idleMs: 9_000 })
+    await tick(rig, 10_000)
+    expect([modeOps(rig, ui.process.id), soleAsk(ui.store).phase]).toEqual([['takeOver'], 'taken_over'])
+  })
+
+  it('Keep control stops the reads and the return and logs agent_ui.keep_control, and Resume still answers resolved with no quiet_ms', async () => {
+    const rig = track(createRig())
+    const ui = await heldLogin(rig)
+    await witnessed(rig, ui, { idleMs: 3_000 })
+    await tick(rig, 1_000)
+    ui.store.dispatch({ type: 'keep_control', key: soleAsk(ui.store).key })
+    const reads = rig.native.choreReads(ui.process.id)
+    await tick(rig, 10_000)
+    const kept = [modeOps(rig, ui.process.id), rig.native.choreReads(ui.process.id) - reads, ui.store.getState().chore?.step]
+    choose(ui.store, 'resume')
+    await rig.heal()
+    expect(kept).toEqual([['takeOver'], 0, { kind: 'kept' }])
+    expect([payloads(rig, ui.id, 'outcome'), ui.resumes, ui.logged]).toEqual([['resolved'], [undefined], [`agent_ui.keep_control {"key":"${askKey(RIG_CHAT, ui.id)}","accepted":true}`]])
+  })
+
+  it('a no_view reply to the automatic resume spends the hold: one resume call, the notice shows, no read follows, and Resume still works', async () => {
+    const rig = track(createRig())
+    const ui = await heldLogin(rig)
+    await witnessed(rig, ui, { idleMs: 3_000 })
+    rig.native.failModeNext('no_view')
+    await tick(rig, 4_000)
+    const reads = rig.native.choreReads(ui.process.id)
+    await tick(rig, 5_000)
+    expect([modeOps(rig, ui.process.id), soleAsk(ui.store).notice, ui.store.getState().chore?.step, rig.native.choreReads(ui.process.id) - reads, rig.results(ui.id)]).toEqual([
+      ['takeOver', 'resume'],
+      'browser_not_ready',
+      { kind: 'spent' },
+      0,
+      [],
+    ])
+    choose(ui.store, 'resume')
+    await rig.heal()
+    expect(payloads(rig, ui.id, 'outcome')).toEqual(['resolved'])
+  })
+
+  it('a touch between the read and the flip makes the native quiet check refuse: the page stays with the user, no notice shows, and the next quiet stretch returns', async () => {
+    const rig = track(createRig())
+    let touchOnce = true
+    const ui = await heldLogin(rig, (json) => {
+      if (json === undefined || !touchOnce) return
+      touchOnce = false
+      rig.native.setChore(ui.process.id, { idleMs: 0 })
+    })
+    await witnessed(rig, ui, { idleMs: 3_000 })
+    await tick(rig, 4_000)
+    const refused = [modeOps(rig, ui.process.id), rig.native.mode(ui.process.id), soleAsk(ui.store).phase, soleAsk(ui.store).notice, ui.store.getState().chore?.step, rig.results(ui.id)]
+    rig.native.setChore(ui.process.id, { idleMs: 3_000 })
+    await tick(rig, 5_000)
+    expect(refused).toEqual([['takeOver', 'resume'], 'user', 'taken_over', null, { kind: 'watching' }, []])
+    expect([payloads(rig, ui.id, 'outcome'), ui.resumes]).toEqual([['resolved'], ['{"quiet_ms":2500}', '{"quiet_ms":2500}']])
+  })
+
+  it('dispose stops the clock, so no read follows', async () => {
+    const rig = track(createRig())
+    const ui = await heldLogin(rig)
+    await tick(rig, 1_000)
+    ui.store.dispose()
+    const reads = rig.native.choreReads(ui.process.id)
+    await tick(rig, 5_000)
+    expect([reads, rig.native.choreReads(ui.process.id)]).toEqual([1, 1])
   })
 })

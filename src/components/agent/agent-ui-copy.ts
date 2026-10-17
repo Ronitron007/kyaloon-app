@@ -1,5 +1,5 @@
 import type { ActionStatus, ApprovalKind, HandoffKind, TaskStatus } from '../../agent/agent-contracts'
-import type { AskFamily, AskNotice, Choice, ComposerLock, ListingVerdict, PaymentFlag, StartFailure } from './agent-ui-model'
+import type { AskFamily, AskNotice, Choice, ComposerLock, HandBackView, ListingVerdict, PaymentFlag, StartFailure } from './agent-ui-model'
 
 export interface CardCopy {
   readonly title: string
@@ -87,6 +87,20 @@ export const BANNER_COPY = {
   stopped: 'The agent stopped. The page stays open. Tap Close when you finish.',
   handingBack: 'The page goes back to the agent.',
 } as const satisfies Record<string, string>
+
+type HandBackCopy = {
+  readonly [K in HandBackView['kind']]: { readonly line: K extends 'countdown' ? (seconds: number) => string : string | null; readonly keep: boolean }
+}
+
+export const HAND_BACK_COPY: HandBackCopy = {
+  watching: { line: null, keep: true },
+  countdown: { line: (seconds) => `The agent continues in ${seconds} s.`, keep: true },
+  kept: { line: 'You keep control. Tap Resume when you are done.', keep: false },
+  returning: { line: null, keep: false },
+  spent: { line: null, keep: false },
+}
+
+export const KEEP_CONTROL = 'Keep control'
 
 export const RESUME_AGENT = 'Resume agent'
 export const CLOSE_PAGE = 'Close'

@@ -16,8 +16,9 @@ import {
   type TaskState,
   type TaskStatus,
 } from '../../agent/agent-contracts'
-import type { ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
+import type { ChoreRead, ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlAnswer, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
+import type { ChoreWatch } from './agent-ui-hand-back'
 
 export type AskKey = `ask:${string}:${string}`
 
@@ -46,6 +47,10 @@ const HANDOFF_FAMILY = {
   address: 'approve',
   outside_host: 'approve',
 } as const satisfies { readonly [K in Exclude<HandoffKind, 'approval'>]: 'resolve' | 'approve' }
+
+type HandoffFamilies = typeof HANDOFF_FAMILY
+
+export type ResolveKind = { readonly [K in keyof HandoffFamilies]: HandoffFamilies[K] extends 'resolve' ? K : never }[keyof HandoffFamilies]
 
 const APPROVAL_FAMILY = {
   unit_price_over_cap: 'approve',
@@ -251,6 +256,8 @@ export interface AgentUiState {
   readonly route: string | null
   readonly consent: ConsentState
   readonly starts: ReadonlyMap<StartKey, StartPhase>
+  readonly chore: ChoreWatch | null
+  readonly choreSeq: number
 }
 
 export type UiAction =
@@ -263,6 +270,7 @@ export type UiAction =
   | { readonly type: 'consent_declined' }
   | { readonly type: 'route_focused'; readonly chatId: string }
   | { readonly type: 'route_blurred'; readonly chatId: string }
+  | { readonly type: 'keep_control'; readonly key: AskKey }
 
 export interface ChatRead {
   readonly chatId: string
@@ -282,18 +290,21 @@ export type SystemEvent =
   | { readonly type: 'consent_saved'; readonly ok: boolean }
   | { readonly type: 'start_settled'; readonly key: StartKey; readonly chatId: string; readonly outcome: StartOutcome }
   | { readonly type: 'cancel_settled'; readonly key: StartKey; readonly outcome: CancelStartOutcome }
+  | { readonly type: 'chore_read'; readonly seq: number; readonly read: ChoreRead }
+  | { readonly type: 'clock' }
 
 export type AgentUiEvent = (UiAction | SystemEvent) & { readonly at: number }
 
 export type AgentUiEffect =
   | { readonly type: 'answer'; readonly key: AskKey; readonly answer: ControlAnswer }
   | { readonly type: 'take_over'; readonly seq: number }
-  | { readonly type: 'resume'; readonly seq: number }
+  | { readonly type: 'resume'; readonly seq: number; readonly quietMs?: number }
   | { readonly type: 'read_mode'; readonly seq: number }
   | { readonly type: 'start'; readonly key: StartKey; readonly request: StartRequest }
   | { readonly type: 'cancel_start'; readonly key: StartKey; readonly chatId: string; readonly toolUseId: string }
   | { readonly type: 'save_consent' }
   | { readonly type: 'open_run'; readonly chatId: string }
+  | { readonly type: 'read_chore'; readonly seq: number }
 
 export interface Reduced {
   readonly state: AgentUiState
@@ -319,6 +330,8 @@ export function initialState(noticeReady: boolean): AgentUiState {
     route: null,
     consent: { grant: 'loading', openFor: null, noticeReady },
     starts: new Map(),
+    chore: null,
+    choreSeq: 0,
   }
 }
 

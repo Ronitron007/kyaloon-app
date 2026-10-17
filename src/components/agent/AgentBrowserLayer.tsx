@@ -9,9 +9,9 @@ import { AgentBrowserView } from '../../../modules/agent-browser'
 import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../../agent/browser/dataStore'
 import { useChatContext } from '../chat/ChatProvider'
 import { bannerSlotStyle, layerProps } from './agent-ui-layer'
-import { bannerOf, frameOf, presentationOf, type Banner, type Presentation, type UiAction } from './agent-ui-model'
+import { bannerOf, frameOf, handBackOf, handBackWakeIn, presentationOf, type Banner, type HandBackView, type Presentation, type UiAction } from './agent-ui-model'
 import { bannerTouch, pressHandlers } from './agent-ui-trace'
-import { NO_BANNER, bannerSwapOf, bannerViewOf, bannerWakeIn, type BannerSwap } from './agent-ui-view'
+import { NO_BANNER, bannerSwapOf, bannerViewOf, bannerWakeIn, handBackTextOf, type BannerSwap } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
 const HIDDEN: Presentation = { kind: 'hidden' }
@@ -41,18 +41,24 @@ function useUserDataStoreId(userId: string | null): string | null {
 
 interface TakeoverBannerProps {
   readonly banner: Banner
+  readonly handBack: HandBackView | null
   readonly task: TaskState | null
   readonly dispatch: (action: UiAction) => void
   readonly onHeight: (height: number) => void
 }
 
-function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProps): ReactElement {
+function earliest(a: number | null, b: number | null): number | null {
+  if (a === null) return b
+  return b === null ? a : Math.min(a, b)
+}
+
+function TakeoverBanner({ banner, handBack, task, dispatch, onHeight }: TakeoverBannerProps): ReactElement {
   const [kept, setKept] = useState<BannerSwap>(NO_BANNER)
   const [, setTick] = useState(0)
   const now = Date.now()
   const swap = bannerSwapOf(kept, banner, now)
   if (swap !== kept) setKept(swap)
-  const wake = bannerWakeIn(swap, now)
+  const wake = earliest(bannerWakeIn(swap, now), handBackWakeIn(handBack, now))
   useEffect(() => {
     if (wake === null) return
     const timer = setTimeout(() => setTick((tick) => tick + 1), wake)
@@ -60,6 +66,7 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
   }, [wake])
   const view = bannerViewOf(banner, task, swap, now)
   const { text } = view
+  const back = handBackTextOf(handBack, now)
   return (
     <Surface className="gap-2 rounded-none border-b border-separator px-4 py-3" {...bannerTouch(view.key, view.live)} onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
       {text.title === null ? null : <Text className="text-base font-semibold text-foreground">{text.title}</Text>}
@@ -68,6 +75,7 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
           {line}
         </Text>
       ))}
+      {back.line === null ? null : <Text className="text-base text-foreground">{back.line}</Text>}
       {text.notice === null ? null : <Text className="text-sm text-danger">{text.notice}</Text>}
       <View key={view.key} className="flex-row flex-wrap gap-2 pt-1">
         {view.kind === 'free' ? (
@@ -75,11 +83,18 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
             <Button.Label>{view.label}</Button.Label>
           </Button>
         ) : (
-          view.buttons.map((button) => (
-            <Button key={button.choice} size="sm" variant={button.tone} isDisabled={button.disabled} {...pressHandlers('banner', view.key, button.choice, () => dispatch({ type: 'choose', key: view.key, choice: button.choice }))}>
-              <Button.Label>{button.label}</Button.Label>
-            </Button>
-          ))
+          <>
+            {view.buttons.map((button) => (
+              <Button key={button.choice} size="sm" variant={button.tone} isDisabled={button.disabled} {...pressHandlers('banner', view.key, button.choice, () => dispatch({ type: 'choose', key: view.key, choice: button.choice }))}>
+                <Button.Label>{button.label}</Button.Label>
+              </Button>
+            ))}
+            {back.keep === null ? null : (
+              <Button size="sm" variant="secondary" isDisabled={!view.live} {...pressHandlers('banner', view.key, 'keep_control', () => dispatch({ type: 'keep_control', key: view.key }))}>
+                <Button.Label>{back.keep}</Button.Label>
+              </Button>
+            )}
+          </>
         )}
       </View>
     </Surface>
@@ -104,6 +119,7 @@ export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId }: { r
   const props = layerProps(frame)
   const banner = state === null ? null : bannerOf(state)
   const task = state === null || banner?.kind !== 'ask' ? null : (state.chats.get(banner.ask.chatId)?.task ?? null)
+  const handBack = state === null || banner?.kind !== 'ask' ? null : handBackOf(state, banner.ask.key)
   return (
     <View {...props.root}>
       <View {...props.clip} className={frame.full ? 'bg-background' : undefined}>
@@ -111,7 +127,7 @@ export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId }: { r
       </View>
       {banner === null ? null : (
         <View pointerEvents="box-none" style={bannerSlotStyle(insets.top)}>
-          <TakeoverBanner banner={banner} task={task} dispatch={dispatch} onHeight={setBannerHeight} />
+          <TakeoverBanner banner={banner} handBack={handBack} task={task} dispatch={dispatch} onHeight={setBannerHeight} />
         </View>
       )}
     </View>

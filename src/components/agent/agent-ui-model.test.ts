@@ -12,7 +12,8 @@ import {
   type StopAtPaymentInput,
   type TaskState,
 } from '../../agent/agent-contracts'
-import type { ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
+import type { ChoreRead, ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
+import type { ChoreFact } from '../../agent/runtime/chore-facts'
 import { goldenText } from '../../agent/browser/testSupport'
 import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StepView } from '../../agent/client'
 import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
@@ -957,6 +958,39 @@ type Command =
   | { readonly kind: 'free_take_over' }
   | { readonly kind: 'free_resume' }
   | { readonly kind: 'view_mounted' }
+  | { readonly kind: 'chore_read'; readonly current: boolean; readonly seq: number; readonly read: ChoreRead }
+  | { readonly kind: 'clock' }
+  | { readonly kind: 'keep_control'; readonly chat: number; readonly id: number; readonly current: boolean }
+
+function mostly(value: boolean, odds: number): fc.Arbitrary<boolean> {
+  return fc.nat(odds).map((n) => (n === 0 ? !value : value))
+}
+
+function arbChoreFactsOf(odds: number) {
+  return fc.record({
+    login_wall: mostly(false, odds),
+    otp_prompt: mostly(false, odds),
+    challenge: mostly(false, odds),
+    location_prompt: mostly(false, odds),
+    login_stage: mostly(false, odds),
+    payment_stage: mostly(false, 2 * odds),
+  })
+}
+
+function arbChoreReadOf(idleMs: fc.Arbitrary<number>, odds: number): fc.Arbitrary<ChoreRead> {
+  return fc.oneof(
+    {
+      arbitrary: fc.record({ kind: fc.constant('read' as const), facts: arbChoreFactsOf(odds), idleMs, active: mostly(true, odds + 2), keyboard: mostly(false, odds - 1), loading: mostly(false, odds + 2) }),
+      weight: 2 * odds,
+    },
+    { arbitrary: fc.constant({ kind: 'no_view' as const }), weight: 1 },
+    { arbitrary: fc.constant({ kind: 'failed' as const }), weight: 1 },
+  )
+}
+
+const arbChoreRead = arbChoreReadOf(fc.oneof(fc.integer({ min: 0, max: 3_000 }), fc.integer({ min: 2_000, max: 12_000 })), 5)
+const arbChoreReadCommand = fc.record({ kind: fc.constant('chore_read' as const), current: mostly(true, 5), seq: fc.nat(1000), read: arbChoreRead })
+const arbKeepCommand = fc.record({ kind: fc.constant('keep_control' as const), chat: fc.nat(1), id: fc.nat(1), current: mostly(true, 3) })
 
 const arbAt = fc.oneof(fc.integer({ min: AT - 2_000, max: AT + 20_000 }), fc.integer({ min: AT - MAX_USER_MS, max: AT + 2 * MAX_USER_MS }))
 
@@ -980,6 +1014,9 @@ const arbCommand: fc.Arbitrary<{ readonly command: Command; readonly at: number 
     { arbitrary: fc.constant({ kind: 'free_take_over' as const }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'free_resume' as const }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'view_mounted' as const }), weight: 1 },
+    { arbitrary: arbChoreReadCommand, weight: 4 },
+    { arbitrary: fc.constant({ kind: 'clock' as const }), weight: 3 },
+    { arbitrary: arbKeepCommand, weight: 1 },
   ),
   at: arbAt,
 })
@@ -1020,7 +1057,14 @@ function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent 
     case 'free_take_over':
     case 'free_resume':
     case 'view_mounted':
+    case 'clock':
       return { type: command.kind }
+    case 'chore_read': {
+      const reading = state.chore?.reading ?? null
+      return { type: 'chore_read', seq: command.current && reading !== null ? reading : command.seq % (state.choreSeq + 2), read: command.read }
+    }
+    case 'keep_control':
+      return { type: 'keep_control', key: command.current && state.chore !== null ? state.chore.key : askKey(chatOf(command.chat), ASK_IDS[command.id] ?? 'toolu_a') }
   }
 }
 
@@ -1108,6 +1152,7 @@ const USER_ACTIONS: { readonly [T in UiAction['type']]: true } = {
   consent_declined: true,
   route_focused: true,
   route_blurred: true,
+  keep_control: true,
 }
 
 function isUserAction(type: AgentUiEvent['type']): boolean {
@@ -1324,6 +1369,253 @@ describe('M2: properties over random event sequences', () => {
       }
     }
   }, 30_000)
+})
+
+function blocksOf(ask: OpenAsk): readonly ChoreFact[] | null {
+  if (ask.family !== 'resolve') return null
+  switch (ask.input.kind) {
+    case 'login':
+      return ['login_wall', 'otp_prompt', 'login_stage']
+    case 'otp':
+      return ['otp_prompt']
+    case 'captcha':
+      return ['challenge']
+    case 'location':
+      return ['location_prompt']
+    default:
+      return null
+  }
+}
+
+function heldChoreKey(state: AgentUiState): AskKey | null {
+  return state.asks.find((ask) => ask.phase === 'taken_over' && blocksOf(ask) !== null)?.key ?? null
+}
+
+type AutoResume = Extract<AgentUiEffect, { readonly type: 'resume' }> & { readonly quietMs: number }
+
+function autoResumesOf(effects: readonly AgentUiEffect[]): readonly AutoResume[] {
+  return effects.flatMap((effect) => (effect.type === 'resume' && effect.quietMs !== undefined ? [{ ...effect, quietMs: effect.quietMs }] : []))
+}
+
+function judgedMode(call: { readonly call: string; readonly event?: ModeStamp }, reply: ModeReply): 'agent' | 'user' | 'none' {
+  const event = call.event
+  const newer = event === undefined ? null : reply.kind === 'mode' ? (event.gen > reply.gen ? event : null) : event.mode === 'agent' ? null : event
+  if (newer !== null) return newer.mode
+  return reply.kind === 'mode' ? reply.mode : 'none'
+}
+
+interface HoldTrack {
+  readonly key: AskKey | null
+  witnessed: boolean
+  clearSince: number | null
+  stopped: boolean
+  autoSeq: number | null
+}
+
+function freshTrack(key: AskKey | null, witnessed = false): HoldTrack {
+  return { key, witnessed, clearSince: null, stopped: false, autoSeq: null }
+}
+
+function expectedAutoResume(track: HoldTrack, event: AgentUiEvent, before: AgentUiState): boolean {
+  if (event.type !== 'chore_read' || track.key === null || before.chore?.key !== track.key || before.chore.reading !== event.seq) return false
+  const ask = before.asks.find((candidate) => candidate.key === track.key)
+  const blocks = ask === undefined ? null : blocksOf(ask)
+  const read = event.read
+  if (ask === undefined || blocks === null || track.stopped || track.autoSeq !== null) return false
+  if (read.kind !== 'read') {
+    track.clearSince = null
+    return false
+  }
+  const blocked = blocks.some((fact) => read.facts[fact])
+  const status = before.chats.get(ask.chatId)?.task?.status
+  const guarded = read.facts.payment_stage || status === 'at_payment' || status === 'user_paying' || !read.active || (read.keyboard && read.idleMs < 8_000)
+  const done = track.witnessed && !blocked && !read.loading
+  if (blocked) track.witnessed = true
+  if (!done || guarded) {
+    track.clearSince = null
+    return false
+  }
+  const since = track.clearSince ?? event.at
+  track.clearSince = since
+  return event.at - since >= 3_000 && read.idleMs >= 2_500 && before.modeCall === null
+}
+
+function expectHandBackRules({ start, witnessed, steps }: ChoreRun): void {
+  let track = freshTrack(heldChoreKey(start), witnessed)
+  for (const { event, before, after, effects } of steps) {
+    const auto = autoResumesOf(effects)
+    const expected = expectedAutoResume(track, event, before)
+    expect({ event: event.type, at: event.at, auto: auto.length }).toEqual({ event: event.type, at: event.at, auto: expected ? 1 : 0 })
+    const [opened] = auto
+    if (opened !== undefined) {
+      const ask = before.asks.find((candidate) => candidate.key === track.key)
+      expect({ quietMs: opened.quietMs, seq: opened.seq, call: after.modeCall }).toEqual({
+        quietMs: 2_500,
+        seq: after.modeSeq,
+        call: { seq: after.modeSeq, call: 'resume', owner: { kind: 'ask', key: track.key, chatId: ask?.chatId, choice: 'resume' } },
+      })
+      track.autoSeq = opened.seq
+    }
+    if (event.type === 'keep_control' && event.key === track.key && track.autoSeq === null) track.stopped = true
+    const call = before.modeCall
+    if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.seq === track.autoSeq && heldChoreKey(after) === track.key) {
+      if (judgedMode(call, event.reply) === 'user') track.clearSince = null
+      else track.stopped = true
+      track.autoSeq = null
+    }
+    const next = heldChoreKey(after)
+    if (next !== track.key || next === null) track = freshTrack(next)
+  }
+}
+
+const CHORE_KINDS = ['login', 'otp', 'captcha', 'location', 'identity_check', 'cart_cta'] as const
+
+const NO_CHORE_FACTS: { readonly [F in ChoreFact]: boolean } = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false }
+
+const WITNESS_FACTS: { readonly [K in (typeof CHORE_KINDS)[number]]: Partial<Record<ChoreFact, boolean>> | null } = {
+  login: { login_wall: true },
+  otp: { otp_prompt: true },
+  captcha: { challenge: true },
+  location: { location_prompt: true },
+  identity_check: null,
+  cart_cta: null,
+}
+
+function heldChoreStart(kind: (typeof CHORE_KINDS)[number], witness: boolean): AgentUiState {
+  return seededStart((d) => {
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS[kind], 'toolu_a') })
+    d.send({ type: 'choose', key: askKey(CHAT, 'toolu_a'), choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    const seen = WITNESS_FACTS[kind]
+    if (!witness || seen === null) return
+    const facts = { ...NO_CHORE_FACTS, ...seen }
+    d.send({ type: 'clock' }, AT + 1_000)
+    d.send({ type: 'chore_read', seq: 1, read: { kind: 'read', facts, idleMs: 0, active: true, keyboard: false, loading: false } }, AT + 1_000)
+  })
+}
+
+const CHORE_STARTS: readonly { readonly state: AgentUiState; readonly witnessed: boolean }[] = [false, true].flatMap((witness) =>
+  CHORE_KINDS.map((kind) => ({ state: heldChoreStart(kind, witness), witnessed: witness && WITNESS_FACTS[kind] !== null })),
+)
+
+const arbChoreCommand: fc.Arbitrary<Command> = fc.oneof(
+  { arbitrary: fc.record({ kind: fc.constant('chore_read' as const), current: mostly(true, 9), seq: fc.nat(1000), read: arbChoreReadOf(fc.oneof(fc.constant(6_000), fc.integer({ min: 0, max: 12_000 })), 9) }), weight: 16 },
+  { arbitrary: fc.constant({ kind: 'clock' as const }), weight: 16 },
+  { arbitrary: arbKeepCommand, weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant('reply' as const), reply: fc.nat(REPLIES.length - 1), current: mostly(true, 5), seq: fc.nat(1000), late: fc.boolean() }), weight: 3 },
+  { arbitrary: fc.record({ kind: fc.constant('mode_changed' as const), mode: fc.nat(1) }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant('choose' as const), chat: fc.constant(0), id: fc.constant(0), choice: fc.nat(CHOICES.length - 1), offered: fc.boolean() }), weight: 1 },
+  {
+    arbitrary: fc.record({ kind: fc.constant('snapshot' as const), chat: fc.nat(1), status: fc.nat(STATUSES.length - 1), agent: fc.constant(0), gone: fc.constant(false), start: fc.constant(0) }),
+    weight: 1,
+  },
+  { arbitrary: fc.record({ kind: fc.constant('open' as const), chat: fc.nat(1), id: fc.nat(1), seed: fc.nat(ASK_SEEDS.length - 1), recovered: fc.boolean() }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant('abort' as const), chat: fc.nat(1), id: fc.nat(1) }), weight: 1 },
+)
+
+const arbChoreScript = fc
+  .tuple(fc.constantFrom(...CHORE_STARTS), fc.array(fc.record({ command: arbChoreCommand, delta: fc.oneof(fc.constant(1_000), fc.integer({ min: 0, max: 3_500 })) }), { minLength: 10, maxLength: 80, size: 'max' }))
+  .map(([start, steps]) => {
+    let at = AT + 1_000
+    return { ...start, commands: steps.map(({ command, delta }) => ({ command, at: (at += delta) })) }
+  })
+
+type ChoreRun = { readonly start: AgentUiState; readonly witnessed: boolean; readonly steps: readonly Step[] }
+
+function choreRuns(script: { readonly state: AgentUiState; readonly witnessed: boolean; readonly commands: readonly { readonly command: Command; readonly at: number }[] }): ChoreRun {
+  return { start: script.state, witnessed: script.witnessed, steps: traceFrom(script.state, script.commands) }
+}
+
+function randomRun(commands: readonly { readonly command: Command; readonly at: number }[]): ChoreRun {
+  const steps = traceOf(commands)
+  return { start: steps[0]?.before ?? initialState(true), witnessed: false, steps }
+}
+
+function expectReadsOneAtATime({ steps }: ChoreRun): void {
+  for (const { event, before, after, effects } of steps) {
+    const reads = effects.flatMap((effect) => (effect.type === 'read_chore' ? [effect.seq] : []))
+    expect(reads.length).toBeLessThanOrEqual(1)
+    if (reads.length === 1) {
+      expect({ event: event.type, call: after.modeCall, before: before.chore?.reading, key: after.chore?.key, reading: after.chore?.reading }).toEqual({
+        event: 'clock',
+        call: null,
+        before: null,
+        key: before.chore?.key,
+        reading: reads[0],
+      })
+    }
+    if (after.chore !== null && after.chore.reading !== null) expect(after.chore.reading).toBe(after.choreSeq)
+  }
+}
+
+function expectNoReturnAfterKeptOrSpent({ steps }: ChoreRun): void {
+  let ended: AskKey | null = null
+  for (const { event, before, after, effects } of steps) {
+    if (autoResumesOf(effects).length > 0) expect({ event: event.type, key: before.chore?.key }).not.toEqual({ event: event.type, key: ended })
+    if (after.chore === null || after.chore.key !== ended) ended = null
+    if (ended !== null) expect({ event: event.type, step: after.chore?.step.kind }).toEqual({ event: event.type, step: expect.stringMatching(/^(kept|spent)$/) })
+    if (after.chore !== null && (after.chore.step.kind === 'kept' || after.chore.step.kind === 'spent')) ended = after.chore.key
+  }
+}
+
+function expectWatchOfHeldChore({ steps }: ChoreRun): void {
+  for (const { event, after } of steps) expect({ event: event.type, watch: after.chore?.key ?? null }).toEqual({ event: event.type, watch: heldChoreKey(after) })
+}
+
+function expectNoNoticeOnRefusal({ steps }: ChoreRun): void {
+  const autos = new Set<number>()
+  for (const { event, before, after, effects } of steps) {
+    for (const auto of autoResumesOf(effects)) autos.add(auto.seq)
+    const call = before.modeCall
+    if (event.type !== 'mode_replied' || call === null || call.seq !== event.seq || !autos.has(call.seq)) continue
+    const key = call.owner.kind === 'ask' ? call.owner.key : null
+    const was = before.asks.find((ask) => ask.key === key)
+    const now = after.asks.find((ask) => ask.key === key)
+    const judged = judgedMode(call, event.reply)
+    if (heldChoreKey(after) !== key) continue
+    if (judged === 'user' && now !== undefined) expect({ notice: now.notice, step: after.chore?.step.kind }).toEqual({ notice: was?.notice ?? null, step: 'watching' })
+    if (judged === 'none' && now !== undefined) expect({ notice: now.notice, step: after.chore?.step.kind }).toEqual({ notice: 'browser_not_ready', step: 'spent' })
+  }
+}
+
+describe('H: hand-back properties over random event sequences (HB-D1 to HB-D9)', () => {
+  test.prop([arbChoreScript], params(300))('1, 2: an automatic resume opens exactly when a resolve ask with a rule saw its block, read clear for 3 s, the user idled 2.5 s and no guard holds', (script) => {
+    expectHandBackRules(choreRuns(script))
+  })
+
+  test.prop([arbScript], params(300))('1, 2: the same rule holds over the general event script', (commands) => {
+    expectHandBackRules(randomRun(commands))
+  })
+
+  test.prop([arbChoreScript], params(300))('3: at most one read is in flight, a read leaves only on the clock, and no read leaves while a mode call runs', (script) => expectReadsOneAtATime(choreRuns(script)))
+
+  test.prop([arbScript], params(300))('3: reads stay one at a time over the general event script', (commands) => expectReadsOneAtATime(randomRun(commands)))
+
+  test.prop([arbChoreScript], params(300))('4: after kept or spent, no automatic resume opens for that key while its watch lasts', (script) => expectNoReturnAfterKeptOrSpent(choreRuns(script)))
+
+  test.prop([arbChoreScript, arbScript], params(300))('5: the watch exists if and only if a resolve ask with a rule is taken over', (script, commands) => {
+    expectWatchOfHeldChore(choreRuns(script))
+    expectWatchOfHeldChore(randomRun(commands))
+  })
+
+  test.prop([arbChoreScript], params(300))('6: a refused or overtaken automatic resume leaves the notice as it was and watches again, and a failed one spends the hold with the notice', (script) =>
+    expectNoNoticeOnRefusal(choreRuns(script)),
+  )
+
+  it('the hand-back script reaches each outcome: an automatic resume, a resolved answer, a refusal, Keep control and a spent hold', () => {
+    const seen = new Set<string>()
+    for (const script of fc.sample(arbChoreScript, { numRuns: 300, seed: 7 })) {
+      for (const { before, after, effects } of choreRuns(script).steps) {
+        if (autoResumesOf(effects).length > 0) seen.add('auto')
+        const resolved = effects.some((effect) => effect.type === 'answer' && effect.answer.tool === 'request_handoff' && effect.answer.outcome === 'resolved')
+        if (resolved && before.chore?.step.kind === 'returning') seen.add('resolved')
+        if (before.chore?.step.kind === 'returning' && after.chore?.step.kind === 'watching') seen.add('refused')
+        if (after.chore?.step.kind === 'kept') seen.add('kept')
+        if (after.chore?.step.kind === 'spent') seen.add('spent')
+      }
+    }
+    expect([...seen].sort()).toEqual(['auto', 'kept', 'refused', 'resolved', 'spent'])
+  })
 })
 
 const START = 'toolu_start'

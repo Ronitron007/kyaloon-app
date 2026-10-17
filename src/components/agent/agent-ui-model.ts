@@ -54,6 +54,21 @@ export {
   reduceAgentUi,
 } from './agent-ui-reduce'
 export {
+  CHORE_RULES,
+  HAND_BACK_MS,
+  choreRuleOf,
+  choreGuardOf,
+  choreWakeAtOf,
+  handBackOf,
+  handBackWakeIn,
+  countdownSeconds,
+  type ChoreGuard,
+  type ChoreRule,
+  type ChoreStep,
+  type ChoreWatch,
+  type HandBackView,
+} from './agent-ui-hand-back'
+export {
   frameOf,
   watchHeight,
   type HiddenPlacement,

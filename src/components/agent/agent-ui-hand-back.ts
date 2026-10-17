@@ -1,0 +1,146 @@
+import type { TaskStatus } from '../../agent/agent-contracts'
+import type { ChoreFactsRead, ChoreRead, ModeReply } from '../../agent/browser/agentBrowser'
+import type { ChoreFact } from '../../agent/runtime/chore-facts'
+import type { AgentUiState, AskKey, ModeCall, OpenAsk, ResolveKind } from './agent-ui-state'
+
+export interface ChoreRule {
+  readonly blocks: readonly [ChoreFact, ...ChoreFact[]]
+}
+
+export const CHORE_RULES = {
+  login: { blocks: ['login_wall', 'otp_prompt', 'login_stage'] },
+  otp: { blocks: ['otp_prompt'] },
+  captcha: { blocks: ['challenge'] },
+  location: { blocks: ['location_prompt'] },
+  identity_check: null,
+  cart_cta: null,
+  stuck: null,
+} as const satisfies { readonly [K in ResolveKind]: ChoreRule | null }
+
+export const HAND_BACK_MS = { read: 1_000, settle: 3_000, idle: 2_500, keyboard: 8_000 } as const
+
+export type ChoreStep =
+  | { readonly kind: 'watching' }
+  | { readonly kind: 'settling'; readonly doneSince: number }
+  | { readonly kind: 'returning'; readonly seq: number }
+  | { readonly kind: 'kept' }
+  | { readonly kind: 'spent' }
+
+export interface ChoreWatch {
+  readonly key: AskKey
+  readonly rule: ChoreRule
+  readonly step: ChoreStep
+  readonly witnessed: boolean
+  readonly reading: number | null
+  readonly readAt: number
+  readonly last: ChoreFactsRead | null
+}
+
+export type ChoreGuard = 'payment' | 'away' | 'keyboard' | 'kept'
+
+export type HandBackView =
+  | { readonly kind: 'watching' }
+  | { readonly kind: 'countdown'; readonly endsAt: number }
+  | { readonly kind: 'kept' }
+  | { readonly kind: 'returning' }
+  | { readonly kind: 'spent' }
+
+const WATCHING: ChoreStep = { kind: 'watching' }
+
+const PAYING_STATUSES: ReadonlySet<TaskStatus> = new Set(['at_payment', 'user_paying'])
+
+const CHORE_GUARDS: readonly (readonly [ChoreGuard, (watch: ChoreWatch, status: TaskStatus | null) => boolean])[] = [
+  ['kept', (watch) => watch.step.kind === 'kept'],
+  ['payment', (watch, status) => watch.last?.facts.payment_stage === true || (status !== null && PAYING_STATUSES.has(status))],
+  ['away', (watch) => watch.last?.active === false],
+  ['keyboard', (watch) => watch.last !== null && watch.last.keyboard && watch.last.idleMs < HAND_BACK_MS.keyboard],
+]
+
+function isResolveKind(kind: string): kind is ResolveKind {
+  return Object.hasOwn(CHORE_RULES, kind)
+}
+
+export function choreRuleOf(ask: OpenAsk): ChoreRule | null {
+  if (ask.family !== 'resolve' || ask.input.kind === 'approval' || !isResolveKind(ask.input.kind)) return null
+  return CHORE_RULES[ask.input.kind]
+}
+
+export function choreOpened(key: AskKey, rule: ChoreRule, at: number): ChoreWatch {
+  return { key, rule, step: WATCHING, witnessed: false, reading: null, readAt: at, last: null }
+}
+
+function statusOf(state: AgentUiState, key: AskKey): TaskStatus | null {
+  const ask = state.asks.find((candidate) => candidate.key === key)
+  return ask === undefined ? null : (state.chats.get(ask.chatId)?.task?.status ?? null)
+}
+
+function guardOf(watch: ChoreWatch, status: TaskStatus | null): ChoreGuard | null {
+  return CHORE_GUARDS.find(([, holds]) => holds(watch, status))?.[0] ?? null
+}
+
+export function choreGuardOf(watch: ChoreWatch, state: AgentUiState): ChoreGuard | null {
+  return guardOf(watch, statusOf(state, watch.key))
+}
+
+function watches(step: ChoreStep): boolean {
+  return step.kind === 'watching' || step.kind === 'settling'
+}
+
+export interface ChoreSeen {
+  readonly watch: ChoreWatch
+  readonly returns: boolean
+}
+
+export function choreSeen(watch: ChoreWatch, read: ChoreRead, at: number, state: AgentUiState): ChoreSeen {
+  const last = read.kind === 'read' ? read : null
+  const blocked = last !== null && watch.rule.blocks.some((fact) => last.facts[fact])
+  const seen: ChoreWatch = { ...watch, reading: null, readAt: at, last, witnessed: watch.witnessed || blocked }
+  if (!watches(watch.step)) return { watch: seen, returns: false }
+  const done = last !== null && watch.witnessed && !blocked && !last.loading
+  if (!done || guardOf(seen, statusOf(state, watch.key)) !== null) return { watch: { ...seen, step: WATCHING }, returns: false }
+  const doneSince = watch.step.kind === 'settling' ? watch.step.doneSince : at
+  return { watch: { ...seen, step: { kind: 'settling', doneSince } }, returns: at - doneSince >= HAND_BACK_MS.settle && last.idleMs >= HAND_BACK_MS.idle }
+}
+
+export function choreReturning(watch: ChoreWatch, seq: number): ChoreWatch {
+  return { ...watch, step: { kind: 'returning', seq } }
+}
+
+export function isChoreReturn(watch: ChoreWatch | null, key: AskKey, seq: number): watch is ChoreWatch {
+  return watch !== null && watch.key === key && watch.step.kind === 'returning' && watch.step.seq === seq
+}
+
+export function choreReplied(watch: ChoreWatch, judged: ModeReply): ChoreWatch {
+  return { ...watch, step: judged.kind === 'mode' && judged.mode === 'user' ? WATCHING : { kind: 'spent' } }
+}
+
+export function choreKeptBy(watch: ChoreWatch, key: AskKey): ChoreWatch {
+  return watch.key === key && watches(watch.step) ? { ...watch, step: { kind: 'kept' } } : watch
+}
+
+export function choreReadDue(watch: ChoreWatch, modeCall: ModeCall | null, at: number): boolean {
+  return watches(watch.step) && watch.reading === null && modeCall === null && at >= watch.readAt + HAND_BACK_MS.read
+}
+
+export function choreWakeAtOf(state: AgentUiState): number | null {
+  const watch = state.chore
+  if (watch === null || !watches(watch.step) || watch.reading !== null || state.modeCall !== null) return null
+  return watch.readAt + HAND_BACK_MS.read
+}
+
+export function handBackOf(state: AgentUiState, key: AskKey): HandBackView | null {
+  const watch = state.chore
+  if (watch === null || watch.key !== key) return null
+  const step = watch.step
+  return step.kind === 'settling' ? { kind: 'countdown', endsAt: step.doneSince + HAND_BACK_MS.settle } : { kind: step.kind }
+}
+
+export function countdownSeconds(endsAt: number, now: number): number {
+  return Math.max(1, Math.ceil((endsAt - now) / 1_000))
+}
+
+export function handBackWakeIn(view: HandBackView | null, now: number): number | null {
+  if (view?.kind !== 'countdown' || now >= view.endsAt) return null
+  const left = (view.endsAt - now) % 1_000
+  return left === 0 ? 1_000 : left
+}
