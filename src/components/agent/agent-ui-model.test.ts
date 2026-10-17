@@ -625,6 +625,33 @@ describe('M2: the ask and mode transitions', () => {
     })
   })
 
+  it('a touch before the mount read makes a free take-over in each order of its event and the reply, because the reply carries a user generation the model did not know (N22-R78)', () => {
+    const before = watching()
+    expect(before.send({ type: 'view_mounted' })).toEqual([{ type: 'read_mode', seq: 1 }])
+    expect(before.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
+    expect(before.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([])
+    const after = watching()
+    after.send({ type: 'view_mounted' })
+    expect(after.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([])
+    const held = after.state
+    expect(after.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
+    const seen = (d: Driver) => ({ mode: modeOf(d.state), free: isFree(d.state), call: d.state.modeCall, gen: d.state.modeGen })
+    expect({ before: seen(before), after: seen(after), same: after.state === held }).toEqual({
+      before: { mode: 'user', free: true, call: null, gen: 1 },
+      after: { mode: 'user', free: true, call: null, gen: 1 },
+      same: true,
+    })
+  })
+
+  it('a mount read that replies the user generation the model already knows keeps the hold it has', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'mode_changed', mode: 'user', gen: 1 })
+    d.send({ type: 'view_mounted' })
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([])
+    expect({ mode: modeOf(d.state), phase: onlyAsk(d).phase, free: isFree(d.state) }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
+  })
+
   it('a touch during the mount read with an open login ask takes the ask over, as E3 does', () => {
     const d = watching()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
@@ -1486,6 +1513,15 @@ describe('M3: the Start and consent transitions', () => {
     })
     expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 3 }])
     expect(d.send({ type: 'mode_replied', seq: 3, reply: agent(2) }).map((effect) => effect.type)).toEqual(['answer', 'start'])
+  })
+
+  it('a touch before a Start resume whose event arrives after the agent reply is stale, so the Start stays sent and the page stays with the agent (N22-R78)', () => {
+    const d = startDriver(true)
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: agent(2) })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    const sent = d.state
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
+    expect({ same: d.state === sent, mode: modeOf(d.state), gen: d.state.modeGen }).toEqual({ same: true, mode: 'agent', gen: 2 })
   })
 
   it('a Start that waits while a touch beats the resume of a held ask keeps waiting, and the page stays with the user (A2-1)', () => {

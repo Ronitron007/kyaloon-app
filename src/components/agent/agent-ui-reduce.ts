@@ -166,13 +166,13 @@ function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly ki
   return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
 }
 
-function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, newer: ModeStamp | null, at: number): Reduced {
+function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, confirmed: boolean, touched: boolean, at: number): Reduced {
   const owner = call.owner
   switch (owner.kind) {
     case 'mount':
       return unchanged(judged.kind === 'mode' ? state : withControl(state, { mode: 'unknown' }))
     case 'handback':
-      return unchanged(state.control.mode === 'agent' || newer?.mode === 'user' ? state : withControl(state, { mode: 'unknown' }))
+      return unchanged(state.control.mode === 'agent' || touched ? state : withControl(state, { mode: 'unknown' }))
     case 'start':
       return unchanged(modeIs(judged, 'agent') ? state : startNotReady(state, owner.key))
     case 'free':
@@ -180,7 +180,7 @@ function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, ne
       if (call.call === 'resume') return unchanged(modeIs(judged, 'agent') ? { ...state, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
       return unchanged(state)
     case 'ask':
-      return askReplied(state, owner, judged, newer === null, at)
+      return askReplied(state, owner, judged, confirmed, at)
   }
 }
 
@@ -205,9 +205,10 @@ function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: num
   const newer = newerAction(call, reply)
   const judged: ModeReply = newer === null ? reply : { kind: 'mode', ...newer }
   const learned = learnedMode(call, newer, reply)
+  const touched = newer?.mode === 'user' || (call.call === 'read' && learned?.mode === 'user' && learned.gen > state.modeGen)
   const replied: AgentUiState = { ...state, modeCall: null, modeGen: learned?.gen ?? state.modeGen }
-  const owned = ownerReplied(learned === null ? replied : withMode(replied, learned.mode), call, judged, newer, at)
-  if (newer?.mode !== 'user' || holdsUser(owned.state)) return owned
+  const owned = ownerReplied(learned === null ? replied : withMode(replied, learned.mode), call, judged, newer === null, touched, at)
+  if (!touched || holdsUser(owned.state)) return owned
   return { state: takenOver(owned.state, liveChat(owned.state)), effects: owned.effects }
 }
 

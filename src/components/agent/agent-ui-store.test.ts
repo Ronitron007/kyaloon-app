@@ -568,6 +568,33 @@ describe('the Debug choice log (round-2 item 11)', () => {
     expect((await choiceLog()).logged).toEqual([])
   })
 
+  it('a mode event with no valid stamp changes nothing and logs agent_ui.mode_event_invalid (N22-R78)', async () => {
+    const rig = track(createRig())
+    const logged: string[] = []
+    const listeners: ((event: { mode: string; gen: number }) => void)[] = []
+    const { store } = await wired(rig, (process) => ({
+      native: {
+        ...rig.native.modeFor(process.id),
+        addListener: (_event, listener) => {
+          listeners.push(listener)
+          return { remove: () => undefined }
+        },
+      },
+      log: (event, fields) => {
+        if (event === 'agent_ui.mode_event_invalid') logged.push(`${event} ${JSON.stringify(fields)}`)
+      },
+    }))
+    store.viewMounted()
+    await rig.settle()
+    const read = store.getState()
+    for (const listener of listeners) listener({ mode: 'user', gen: Number.NaN })
+    for (const listener of listeners) listener({ mode: 'paused', gen: 1 })
+    expect({ same: store.getState() === read, logged }).toEqual({
+      same: true,
+      logged: ['agent_ui.mode_event_invalid {"event":"{\\"mode\\":\\"user\\",\\"gen\\":null}"}', 'agent_ui.mode_event_invalid {"event":"{\\"mode\\":\\"paused\\",\\"gen\\":1}"}'],
+    })
+  })
+
   it('in a Debug build, each mode event and each mode reply logs its stamp, and a stale event logs accepted false (N22-R78)', async () => {
     Reflect.set(globalThis, '__DEV__', true)
     const rig = track(createRig())
