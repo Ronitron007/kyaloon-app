@@ -1,0 +1,31 @@
+INFO  agent_ui.sheet_state {"at": 1792221041121, "key": null, "live": false, "open": false}
+INFO  agent_ui.banner_touch {"at": 1792221084715, "key": "free", "live": true}
+INFO  agent_ui.press_in {"at": 1792221094348, "choice": "free_resume", "key": "free", "where": "banner"}
+INFO  agent_ui.banner_touch {"at": 1792221094348, "key": "free", "live": true}
+INFO  agent_ui.press {"at": 1792221094348, "choice": "free_resume", "key": "free", "where": "banner"}
+INFO  agent_ui.sheet_state {"at": 1792221102782, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true, "open": true}
+INFO  agent_ui.sheet_animate {"at": 1792221102844, "fromIndex": -1, "toIndex": 0}
+INFO  agent_ui.sheet_animate {"at": 1792221102864, "fromIndex": -1, "toIndex": 0}
+INFO  agent_ui.sheet_change {"at": 1792221103697, "index": 0}
+INFO  agent_ui.press_in {"at": 1792221120181, "choice": "pay", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+INFO  agent_ui.sheet_touch {"at": 1792221120181, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true}
+INFO  agent_ui.press {"at": 1792221120182, "choice": "pay", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0","choice":"pay","accepted":true,"at":1792221120182}
+INFO  agent_ui.sheet_state {"at": 1792221120299, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": false, "open": false}
+INFO  agent_ui.sheet_animate {"at": 1792221120463, "fromIndex": 0, "toIndex": -1}
+INFO  agent_ui.sheet_change {"at": 1792221121280, "index": -1}
+INFO  agent_ui.press_in {"at": 1792221124431, "choice": "paid", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "banner"}
+INFO  agent_ui.banner_touch {"at": 1792221124431, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true}
+INFO  agent_ui.press {"at": 1792221124432, "choice": "paid", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "banner"}
+INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0","choice":"paid","accepted":true,"at":1792221124432}
+INFO  agent_ui.sheet_state {"at": 1792221211653, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true, "open": true}
+INFO  agent_ui.sheet_animate {"at": 1792221211721, "fromIndex": -1, "toIndex": 0}
+INFO  agent_ui.sheet_animate {"at": 1792221211731, "fromIndex": -1, "toIndex": 0}
+INFO  agent_ui.sheet_change {"at": 1792221212565, "index": 0}
+INFO  agent_ui.press_in {"at": 1792221227113, "choice": "do_not_buy", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+INFO  agent_ui.sheet_touch {"at": 1792221227114, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true}
+INFO  agent_ui.press {"at": 1792221227114, "choice": "do_not_buy", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0","choice":"do_not_buy","accepted":true,"at":1792221227114}
+INFO  agent_ui.sheet_state {"at": 1792221227160, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": false, "open": false}
+INFO  agent_ui.sheet_animate {"at": 1792221227208, "fromIndex": 0, "toIndex": -1}
+INFO  agent_ui.sheet_change {"at": 1792221228030, "index": -1}
