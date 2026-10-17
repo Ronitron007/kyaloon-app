@@ -10,7 +10,7 @@ import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../
 import { useChatContext } from '../chat/ChatProvider'
 import { bannerSlotStyle, layerProps } from './agent-ui-layer'
 import { bannerOf, frameOf, presentationOf, type Banner, type Presentation, type UiAction } from './agent-ui-model'
-import { pressHandlers } from './agent-ui-trace'
+import { bannerTouch, pressHandlers } from './agent-ui-trace'
 import { NO_BANNER, bannerSwapOf, bannerViewOf, bannerWakeIn, type BannerSwap } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
@@ -61,7 +61,7 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
   const view = bannerViewOf(banner, task, swap, now)
   const { text } = view
   return (
-    <Surface className="gap-2 rounded-none border-b border-separator px-4 py-3" onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
+    <Surface className="gap-2 rounded-none border-b border-separator px-4 py-3" {...bannerTouch(view.key, view.live)} onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
       {text.title === null ? null : <Text className="text-base font-semibold text-foreground">{text.title}</Text>}
       {text.lines.map((line) => (
         <Text key={line} className="text-base text-foreground">
@@ -69,9 +69,9 @@ function TakeoverBanner({ banner, task, dispatch, onHeight }: TakeoverBannerProp
         </Text>
       ))}
       {text.notice === null ? null : <Text className="text-sm text-danger">{text.notice}</Text>}
-      <View className="flex-row flex-wrap gap-2 pt-1">
+      <View key={view.key} className="flex-row flex-wrap gap-2 pt-1">
         {view.kind === 'free' ? (
-          <Button size="sm" isDisabled={view.disabled} onPress={() => dispatch({ type: 'free_resume' })}>
+          <Button size="sm" isDisabled={view.disabled} {...pressHandlers('banner', view.key, 'free_resume', () => dispatch({ type: 'free_resume' }))}>
             <Button.Label>{view.label}</Button.Label>
           </Button>
         ) : (

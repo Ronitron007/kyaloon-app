@@ -75,7 +75,24 @@ describe('the Watch touch target (B2-1, B3-3)', () => {
     expect(layerSource).not.toMatch(/free_take_over/)
   })
 
-  it('the browser layer has no touch target of its own: it imports no gesture handler and uses no Pressable', () => {
-    expect({ gestures: /react-native-gesture-handler|\bGestureDetector\b|\bGesture\./.test(layerSource), pressable: /\bPressable\b/.test(layerSource) }).toEqual({ gestures: false, pressable: false })
+  it('the browser layer has no touch target of its own: it imports no gesture handler, uses no Pressable and uses no WatchTarget (N5)', () => {
+    expect({
+      gestures: /react-native-gesture-handler|\bGestureDetector\b|\bGesture\./.test(layerSource),
+      pressable: /\bPressable\b/.test(layerSource),
+      watchTarget: /\bWatchTarget\b|from '\.\/RunScreen'/.test(layerSource),
+    }).toEqual({ gestures: false, pressable: false, watchTarget: false })
+  })
+})
+
+describe('the take-over banner source', () => {
+  it('the banner keys its button row by the banner key, so a press that starts on one ask cannot land on the next ask (N2)', () => {
+    expect(layerSource).toMatch(/<View key=\{view\.key\} className="flex-row/)
+  })
+
+  it('the banner surface carries the Debug touch trace and the free button carries the press trace (N3)', () => {
+    expect({
+      surface: /<Surface [^>]*\{\.\.\.bannerTouch\(view\.key, view\.live\)\}/.test(layerSource),
+      free: /\{\.\.\.pressHandlers\('banner', view\.key, 'free_resume', \(\) => dispatch\(\{ type: 'free_resume' \}\)\)\}/.test(layerSource),
+    }).toEqual({ surface: true, free: true })
   })
 })

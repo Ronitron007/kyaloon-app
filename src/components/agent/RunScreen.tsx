@@ -6,6 +6,7 @@ import { Button, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ACTION_STATUS_COPY, NOTICE_COPY, RUN_COPY, START_CARD_COPY, STATUS_COPY } from './agent-ui-copy'
 import { STATUS_RULES, runViewOf, watchHeight, type AskNotice, type RunView } from './agent-ui-model'
+import { watchTapOf } from './agent-ui-view'
 import { backToChat } from './agent-routes'
 import { useAgentUiDispatch, useAgentUiState } from './AgentUiProvider'
 
@@ -46,21 +47,9 @@ function RunStatus({ view, notice }: { readonly view: RunView | null; readonly n
   )
 }
 
-const WATCH_TAP_SLOP = 10
-
 export function WatchTarget({ canTakeOver, style }: { readonly canTakeOver: boolean; readonly style: ViewProps['style'] }): ReactElement {
   const dispatch = useAgentUiDispatch()
-  const tap = useMemo(
-    () =>
-      Gesture.Tap()
-        .runOnJS(true)
-        .enabled(canTakeOver)
-        .maxDistance(WATCH_TAP_SLOP)
-        .onEnd((_event, success) => {
-          if (success) dispatch({ type: 'free_take_over' })
-        }),
-    [canTakeOver, dispatch],
-  )
+  const tap = useMemo(() => watchTapOf(Gesture.Tap(), canTakeOver, () => dispatch({ type: 'free_take_over' })), [canTakeOver, dispatch])
   return (
     <GestureDetector gesture={tap}>
       <View collapsable={false} style={style} />

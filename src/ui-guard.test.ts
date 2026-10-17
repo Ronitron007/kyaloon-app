@@ -55,3 +55,31 @@ describe('04c UI guard', () => {
     })
   }
 })
+
+describe('the ask sheet source', () => {
+  const askCard = agentAskSurface.slice(agentAskSurface.indexOf('function AskCard('), agentAskSurface.indexOf('function ignoreClose('))
+
+  it('the ask sheet content is not one accessibility element, so VoiceOver reaches the card text and the choice buttons (W2)', () => {
+    const content = agentAskSurface.slice(agentAskSurface.indexOf('<BottomSheet.Content'), agentAskSurface.indexOf('</BottomSheet.Content>'))
+    expect(/\saccessible=\{false\}/.test(content.slice(0, content.indexOf('>\n')))).toBe(true)
+  })
+
+  it('the ask sheet closes a React Native keyboard each time it opens, so the keyboard does not cover the footer (N1)', () => {
+    const askSheet = agentAskSurface.slice(agentAskSurface.indexOf('function AskSheet('), agentAskSurface.indexOf('function NoticeBlockView('))
+    expect({
+      imported: /import \{[^}]*\bKeyboard\b[^}]*\} from 'react-native'/.test(agentAskSurface),
+      onOpen: /useEffect\(\(\) => \{\s*if \(sheet\.open\) Keyboard\.dismiss\(\)\s*\}, \[sheet\.open\]\)/.test(askSheet),
+    }).toEqual({ imported: true, onOpen: true })
+  })
+
+  it('the ask card renders the pinned part after the scroll body and flashes the scroll indicators when it mounts (W1)', () => {
+    const scrollEnd = askCard.indexOf('</ScrollView>')
+    expect({ pinnedAfterScroll: scrollEnd >= 0 && askCard.indexOf('card.pinned') > scrollEnd, flash: /\.flashScrollIndicators\(\)/.test(askCard) }).toEqual({ pinnedAfterScroll: true, flash: true })
+  })
+})
+
+describe('the run screen source', () => {
+  it('the Watch target builds its tap with watchTapOf, so the tested tap rule is the rule on the screen (N6)', () => {
+    expect(runScreen).toMatch(/watchTapOf\(Gesture\.Tap\(\), canTakeOver, \(\) => dispatch\(\{ type: 'free_take_over' \}\)\)/)
+  })
+})

@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactElement } from 'react'
-import { Linking, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { Keyboard, Linking, ScrollView, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native'
 import { BottomSheet, Button, LinkButton, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
 import type { Surface, UiAction } from './agent-ui-model'
-import { CLOSED_SHEET, sheetBoundsOf, sheetCardOf, sheetOf, sheetWakeIn, type AskCardView, type CardBlock, type FactRow, type ListingRows as ListingRowsView, type ReviewView, type SheetState } from './agent-ui-view'
+import { CLOSED_SHEET, sheetBoundsOf, sheetCardOf, sheetOf, sheetWakeIn, type AskCardView, type CardBlock, type FactRow, type ListingRows as ListingRowsView, type PinnedBlock, type ReviewLine, type SheetState } from './agent-ui-view'
 import { pressHandlers, sheetMotion, sheetTouch, traceSheetState } from './agent-ui-trace'
 import { BUYING_AGENT_NOTICE, OWNER_VALUE_MARKER, type NoticeBlock } from './consent-notice'
 
@@ -39,11 +39,11 @@ function Lines({ heading, lines }: { readonly heading: string; readonly lines: r
   )
 }
 
-function ReviewRows({ review }: { readonly review: ReviewView }): ReactElement {
+function ReviewRows({ lines, rows }: { readonly lines: readonly ReviewLine[]; readonly rows: readonly FactRow[] }): ReactElement {
   return (
     <View className="gap-3">
       <View className="gap-2">
-        {review.lines.map((line, index) => (
+        {lines.map((line, index) => (
           <View key={`${index}:${line.title}`} className="flex-row justify-between gap-4">
             <View className="shrink gap-0.5">
               <Text className="text-base text-foreground">{line.title}</Text>
@@ -53,13 +53,12 @@ function ReviewRows({ review }: { readonly review: ReviewView }): ReactElement {
           </View>
         ))}
       </View>
-      <Separator />
-      <FactRows rows={[...review.before, review.total, ...review.after]} />
-      {review.flags.map((flag) => (
-        <Text key={flag} className="text-base text-warning">
-          {flag}
-        </Text>
-      ))}
+      {rows.length === 0 ? null : (
+        <>
+          <Separator />
+          <FactRows rows={rows} />
+        </>
+      )}
     </View>
   )
 }
@@ -94,7 +93,7 @@ function CardBlockView({ block, live, onOpenChat }: CardBlockProps): ReactElemen
     case 'listing':
       return <ListingRows rows={block.rows} />
     case 'review':
-      return <ReviewRows review={block.review} />
+      return <ReviewRows lines={block.lines} rows={block.rows} />
     case 'fact':
       return <Text className="text-base text-foreground">{block.text}</Text>
     case 'agent_says':
@@ -117,6 +116,15 @@ function CardBlockView({ block, live, onOpenChat }: CardBlockProps): ReactElemen
   }
 }
 
+function PinnedBlockView({ block }: { readonly block: PinnedBlock }): ReactElement {
+  switch (block.kind) {
+    case 'total':
+      return <FactRows rows={[block.row]} />
+    case 'flag':
+      return <Text className="text-base text-warning">{block.text}</Text>
+  }
+}
+
 interface AskCardProps {
   readonly card: AskCardView
   readonly onOpenChat: (chatId: string) => void
@@ -124,13 +132,25 @@ interface AskCardProps {
 }
 
 function AskCard({ card, onOpenChat, dispatch }: AskCardProps): ReactElement {
+  const scroll = useRef<ScrollViewInstance>(null)
+  useEffect(() => {
+    scroll.current?.flashScrollIndicators()
+  }, [])
   return (
     <View pointerEvents={card.live ? 'auto' : 'none'} accessibilityElementsHidden={!card.live} className="shrink gap-4 px-5 pb-8 pt-2">
-      <ScrollView className="shrink grow-0" contentContainerClassName="gap-4">
+      <ScrollView ref={scroll} className="shrink grow-0" contentContainerClassName="gap-4">
         {card.body.map((block, index) => (
           <CardBlockView key={`${index}:${block.kind}`} block={block} live={card.live} onOpenChat={onOpenChat} />
         ))}
       </ScrollView>
+      {card.pinned.length === 0 ? null : (
+        <View className="gap-2">
+          <Separator />
+          {card.pinned.map((block, index) => (
+            <PinnedBlockView key={`${index}:${block.kind}`} block={block} />
+          ))}
+        </View>
+      )}
       <View className="gap-2">
         {card.footer.map((button) => (
           <Button key={button.choice} variant={button.tone} isDisabled={button.disabled} {...pressHandlers('sheet', card.key, button.choice, () => dispatch({ type: 'choose', key: card.key, choice: button.choice }))}>
@@ -160,6 +180,9 @@ function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElemen
   if (sheet !== kept) setKept(sheet)
   const wake = sheetWakeIn(sheet, now)
   useEffect(() => {
+    if (sheet.open) Keyboard.dismiss()
+  }, [sheet.open])
+  useEffect(() => {
     if (wake === null) return
     const timer = setTimeout(() => setTick((tick) => tick + 1), wake)
     return () => clearTimeout(timer)
@@ -174,6 +197,7 @@ function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElemen
       <BottomSheet.Portal>
         <BottomSheet.Overlay isCloseOnPress={false} />
         <BottomSheet.Content
+          accessible={false}
           enablePanDownToClose={false}
           enableOverDrag={false}
           enableContentPanningGesture={false}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseContract, type TaskState } from '../../agent/agent-contracts'
+import { parseContract, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
 import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from '../../agent/client/testing/control-seeds'
@@ -34,10 +34,12 @@ import {
   startCardFor,
   startDeadlineOf,
   startFactsOf,
+  watchTapOf,
   type AskSurface,
   type BannerSwap,
   type CardBlock,
   type SheetState,
+  type WatchTapBuilder,
 } from './agent-ui-view'
 
 const CHAT = 'chat-a'
@@ -377,6 +379,18 @@ describe('the choice button rows', () => {
     })
   })
 
+  it('during the I will pay call, the card footer keeps every choice with its disabled flag, so no button vanishes and the footer keeps its height (N7)', () => {
+    const surface = surfaceOf(stateAfter([opened, tapPay]))
+    if (surface.kind !== 'ask') throw new Error(`expected an ask surface, got ${surface.kind}`)
+    expect({ pending: surface.pending, footer: askCardOf(surface, true).footer.map((button) => [button.label, button.disabled]) }).toEqual({
+      pending: true,
+      footer: [
+        ['I will pay', true],
+        ['Do not buy', false],
+      ],
+    })
+  })
+
   it('a closing card turns every button off, so a late tap answers nothing', () => {
     expect(rowOf(stateAfter([opened]), false)).toEqual([
       ['I will pay', true],
@@ -496,7 +510,35 @@ describe('the ask sheet between two asks (B2-5, C3-4)', () => {
     }).toEqual({
       opened: [null, true, null],
       refreshed: [true, T + 310],
-      closed: { sheet: { card: swapped.card, open: false, settleAt: null }, live: false, wake: null },
+      closed: { sheet: { card: swapped.card, open: false, settleAt: null, closedAt: T + 30 }, live: false, wake: null },
+    })
+  })
+
+  it('a card that opens 60 ms after the sheet closes is not live at 60 ms and is live at 360 ms, so a second tap during the close animation cannot answer it (N4)', () => {
+    const open = sheetOf(CLOSED_SHEET, surfaceOf(stateAfter([known, address])), T)
+    const closed = sheetOf(open, { kind: 'none' }, T + 10)
+    const reopened = sheetOf(closed, surfaceOf(stateAfter([known, host])), T + 70)
+    expect({
+      closedAt: closed.closedAt,
+      settleAt: reopened.settleAt,
+      live: [sheetLive(reopened, T + 70), sheetLive(reopened, T + 369), sheetLive(reopened, T + 370)],
+      wake: sheetWakeIn(reopened, T + 70),
+      buttons: buttonsAt(reopened, T + 70).map(({ disabled }) => disabled),
+    }).toEqual({ closedAt: T + 10, settleAt: T + 370, live: [false, false, true], wake: 300, buttons: [true, true, true] })
+  })
+
+  it('a card that opens 1500 ms after the close is live at once, and the reopen window ends 1000 ms after the close (N4)', () => {
+    const closed = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(stateAfter([known, address])), T), { kind: 'none' }, T + 10)
+    const reopenAt = (now: number) => {
+      const reopened = sheetOf(closed, surfaceOf(stateAfter([known, host])), now)
+      return { settleAt: reopened.settleAt, live: sheetLive(reopened, now) }
+    }
+    expect({ late: reopenAt(T + 1510), edge: [reopenAt(T + 1009), reopenAt(T + 1010)] }).toEqual({
+      late: { settleAt: null, live: true },
+      edge: [
+        { settleAt: T + 1309, live: false },
+        { settleAt: null, live: true },
+      ],
     })
   })
 
@@ -580,6 +622,23 @@ describe('the take-over banner between a free hold and an ask (B3-2)', () => {
     ])
   })
 
+  it('a banner view gives the trace its key and its live flag: free for the free banner, the ask key for an ask banner, and not live inside the window (N3)', () => {
+    const free = bannerOf(stateAfter(holding))
+    const shown = bannerSwapOf(NO_BANNER, free, T)
+    const ask = bannerOf(stateAfter([...holding, login]))
+    const swapped = bannerSwapOf(shown, ask, T + 40)
+    const traced = (banner: Banner | null, swap: BannerSwap, now: number) => {
+      if (banner === null) return null
+      const view = bannerViewOf(banner, null, swap, now)
+      return { key: view.key, live: view.live }
+    }
+    expect([traced(free, shown, T), traced(ask, swapped, T + 339), traced(ask, swapped, T + 340)]).toEqual([
+      { key: 'free', live: true },
+      { key: askKey(CHAT, 'toolu_login'), live: false },
+      { key: askKey(CHAT, 'toolu_login'), live: true },
+    ])
+  })
+
   it('a new banner object for the same key keeps the same swap state, so the render-phase update cannot loop', () => {
     const ask = bannerOf(stateAfter([...holding, login]))
     const shown = bannerSwapOf(bannerSwapOf(NO_BANNER, bannerOf(stateAfter(holding)), T), ask, T + 10)
@@ -609,7 +668,7 @@ describe('a tall ask card scrolls its body and keeps its buttons in a fixed foot
   function shapeOf(block: CardBlock): string {
     switch (block.kind) {
       case 'review':
-        return `review ${block.review.lines.length} lines ${block.review.flags.length} flags`
+        return `review ${block.lines.length} lines ${block.rows.length} rows`
       case 'listing':
         return `listing ${block.rows.chose.length} chose ${block.rows.onPage.length} on page`
       default:
@@ -634,22 +693,24 @@ describe('a tall ask card scrolls its body and keeps its buttons in a fixed foot
     }).toEqual({ pay: true, listing: true, lines: 10, sizes: ['120 60 80'], fields: [49, 150, 40, 40, 60], evidence: 300, observed: [200, 60, 60, 80] })
   })
 
-  it('the payment card at the contract maximum puts every choice button in the footer, and the body holds every line and every flag', () => {
+  it('the payment card at the contract maximum puts every choice button in the footer, every line and fact row in the body, and the total and every flag in the pinned part', () => {
     const shape = (event: SystemEvent) => {
       const card = askCardOf(surfaceFor(event), true)
-      return { body: card.body.map(shapeOf), footer: card.footer.map((button) => [button.label, button.disabled]) }
+      return { body: card.body.map(shapeOf), pinned: card.pinned.map((block) => block.kind), footer: card.footer.map((button) => [button.label, button.disabled]) }
     }
     const recovered: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: true, input: TALL_SEEDS.payment } }
     expect({ fresh: shape(tallPay), recovered: shape(recovered) }).toEqual({
       fresh: {
-        body: ['heading', 'review 10 lines 4 flags'],
+        body: ['heading', 'review 10 lines 5 rows'],
+        pinned: ['total', 'flag', 'flag', 'flag', 'flag'],
         footer: [
           ['I will pay', false],
           ['Do not buy', false],
         ],
       },
       recovered: {
-        body: ['heading', 'note', 'review 10 lines 4 flags'],
+        body: ['heading', 'note', 'review 10 lines 5 rows'],
+        pinned: ['total', 'flag', 'flag', 'flag', 'flag'],
         footer: [
           ['I paid', false],
           ['I did not pay', false],
@@ -666,6 +727,46 @@ describe('a tall ask card scrolls its body and keeps its buttons in a fixed foot
       footer: ['Use this listing', 'Find another listing', 'End task'],
       says: { kind: 'agent_says', text: TALL_SEEDS.listing.evidence },
     })
+  })
+
+  function payEvent(input: StopAtPaymentInput): SystemEvent {
+    return { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: false, input } }
+  }
+
+  function pinnedOf(input: StopAtPaymentInput) {
+    const card = askCardOf(surfaceFor(payEvent(input)), true)
+    const review = reviewOf(input, runningTask())
+    const body = JSON.stringify(card.body)
+    return { pinned: card.pinned, inBody: [review.total.label, review.total.value, ...review.flags].filter((text) => body.includes(JSON.stringify(text))) }
+  }
+
+  it('the payment card pins the total and every flag between the body and the footer, and the body holds neither, so they stay in view while the body scrolls (W1)', () => {
+    expect({ flagged: pinnedOf(PAYMENT_SEEDS.flagged), tall: pinnedOf(TALL_SEEDS.payment) }).toEqual({
+      flagged: {
+        pinned: [
+          { kind: 'total', row: { label: 'Total', value: '₹3,500', strong: true } },
+          { kind: 'flag', text: 'The total is above your limit of ₹3,000.' },
+          { kind: 'flag', text: 'The quantity is not 1.' },
+          { kind: 'flag', text: 'The total does not match the lines, fees and discount. Check the total on the page.' },
+        ],
+        inBody: [],
+      },
+      tall: {
+        pinned: [
+          { kind: 'total', row: { label: 'Total', value: '₹60,000', strong: true } },
+          { kind: 'flag', text: 'The total is above your limit of ₹3,000.' },
+          { kind: 'flag', text: 'A unit price is above ₹2,873.85.' },
+          { kind: 'flag', text: 'The quantity is not 1.' },
+          { kind: 'flag', text: 'The total does not match the lines, fees and discount. Check the total on the page.' },
+        ],
+        inBody: [],
+      },
+    })
+  })
+
+  it('a listing card and a handoff card have an empty pinned part (W1)', () => {
+    const login: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_login', recovered: false, input: HANDOFF_SEEDS.login } }
+    expect([askCardOf(surfaceFor(tallListing), true).pinned, askCardOf(surfaceFor(login), true).pinned]).toEqual([[], []])
   })
 
   it('the card of a sheet follows the settle rule, so a swapped tall card has every footer button off until it settles', () => {
@@ -706,5 +807,51 @@ describe('the chat product sheet yields to the agent UI (B3-5)', () => {
     const watching = stateAfter([known, running, { type: 'route_focused', chatId: CHAT }])
     const consent: AgentUiState = { ...quiet, consent: { ...quiet.consent, openFor: startKey(CHAT, START) } }
     expect({ quiet: agentUiCovers(quiet), watching: agentUiCovers(watching), consent: [surfaceOf(consent).kind, agentUiCovers(consent)] }).toEqual({ quiet: false, watching: true, consent: ['consent', true] })
+  })
+})
+
+interface RecordingTap extends WatchTapBuilder<RecordingTap> {
+  readonly config: Map<string, unknown>
+  readonly ends: ((event: unknown, success: boolean) => void)[]
+}
+
+function recordingTap(): RecordingTap {
+  const config = new Map<string, unknown>()
+  const ends: ((event: unknown, success: boolean) => void)[] = []
+  const setting = (name: string) => (value: unknown) => {
+    config.set(name, value)
+    return tap
+  }
+  const tap: RecordingTap = {
+    config,
+    ends,
+    runOnJS: setting('runOnJS'),
+    enabled: setting('enabled'),
+    maxDistance: setting('maxDistance'),
+    maxDuration: setting('maxDuration'),
+    onEnd: (callback) => {
+      ends.push(callback)
+      return tap
+    },
+  }
+  return tap
+}
+
+describe('the Watch tap (B3-3, N6)', () => {
+  it('the Watch tap runs on JS, follows canTakeOver, fails after 10 pt of travel, and keeps a slow press as a tap for up to 60 s', () => {
+    const tap = recordingTap()
+    watchTapOf(tap, true, () => undefined)
+    expect(Object.fromEntries(tap.config)).toEqual({ runOnJS: true, enabled: true, maxDistance: 10, maxDuration: 60_000 })
+  })
+
+  it('the Watch tap takes over only at the end of a tap that succeeds, and a tap with no take-over is off', () => {
+    const taken: string[] = []
+    const tap = recordingTap()
+    watchTapOf(tap, false, () => taken.push('take_over'))
+    for (const end of tap.ends) {
+      end(null, false)
+      end(null, true)
+    }
+    expect({ enabled: tap.config.get('enabled'), ends: tap.ends.length, taken }).toEqual({ enabled: false, ends: 1, taken: ['take_over'] })
   })
 })

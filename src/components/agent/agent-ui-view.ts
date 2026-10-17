@@ -332,58 +332,80 @@ export type CardBlock =
   | { readonly kind: 'heading'; readonly title: string; readonly body: string | null }
   | { readonly kind: 'note'; readonly text: string }
   | { readonly kind: 'listing'; readonly rows: ListingRows }
-  | { readonly kind: 'review'; readonly review: ReviewView }
+  | { readonly kind: 'review'; readonly lines: readonly ReviewLine[]; readonly rows: readonly FactRow[] }
   | { readonly kind: 'fact'; readonly text: string }
   | { readonly kind: 'agent_says'; readonly text: string }
   | { readonly kind: 'elsewhere'; readonly chatId: string }
+
+export type PinnedBlock = { readonly kind: 'total'; readonly row: FactRow } | { readonly kind: 'flag'; readonly text: string }
 
 export interface AskCardView {
   readonly key: AskKey
   readonly live: boolean
   readonly body: readonly CardBlock[]
+  readonly pinned: readonly PinnedBlock[]
   readonly footer: readonly ChoiceButton[]
 }
 
-function familyBlocks(ask: OpenAsk, task: TaskState | null): readonly CardBlock[] {
+interface FamilyParts {
+  readonly body: readonly CardBlock[]
+  readonly pinned: readonly PinnedBlock[]
+}
+
+function familyParts(ask: OpenAsk, task: TaskState | null): FamilyParts {
   switch (ask.family) {
     case 'listing':
-      return [{ kind: 'listing', rows: listingRowsOf(ask.input, task) }]
-    case 'payment':
-      return [{ kind: 'review', review: reviewOf(ask.input, task) }]
+      return { body: [{ kind: 'listing', rows: listingRowsOf(ask.input, task) }], pinned: [] }
+    case 'payment': {
+      const review = reviewOf(ask.input, task)
+      return {
+        body: [{ kind: 'review', lines: review.lines, rows: [...review.before, ...review.after] }],
+        pinned: [{ kind: 'total', row: review.total }, ...review.flags.map((text): PinnedBlock => ({ kind: 'flag', text }))],
+      }
+    }
     case 'resolve':
     case 'commit':
     case 'approve':
-      return []
+      return { body: [], pinned: [] }
   }
 }
 
 export function askCardOf(surface: AskSurface, live: boolean): AskCardView {
   const { ask, task } = surface
   const copy = askCopyOf(ask, task)
+  const family = familyParts(ask, task)
   const body: readonly CardBlock[] = [
     { kind: 'heading', title: copy.title, body: copy.body },
     ...copy.notes.map((text): CardBlock => ({ kind: 'note', text })),
-    ...familyBlocks(ask, task),
+    ...family.body,
     ...copy.facts.map((text): CardBlock => ({ kind: 'fact', text })),
     ...(copy.agentSays === null ? [] : [{ kind: 'agent_says', text: copy.agentSays } satisfies CardBlock]),
     ...(surface.elsewhere ? [{ kind: 'elsewhere', chatId: ask.chatId } satisfies CardBlock] : []),
   ]
-  return { key: ask.key, live, body, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
+  return { key: ask.key, live, body, pinned: family.pinned, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
 }
 
 export const SWAP_INERT_MS = 300
+
+const REOPEN_INERT_MS = 1000
 
 export interface SheetState {
   readonly card: AskSurface | null
   readonly open: boolean
   readonly settleAt: number | null
+  readonly closedAt: number | null
 }
 
-export const CLOSED_SHEET: SheetState = { card: null, open: false, settleAt: null }
+export const CLOSED_SHEET: SheetState = { card: null, open: false, settleAt: null, closedAt: null }
 
 function settleAfterSwap(shown: string | null, settleAt: number | null, next: string, now: number): number | null {
   if (shown === null) return null
   return shown === next ? settleAt : now + SWAP_INERT_MS
+}
+
+function settleOnOpen(sheet: SheetState, next: AskKey, now: number): number | null {
+  if (sheet.open) return settleAfterSwap(sheet.card?.ask.key ?? null, sheet.settleAt, next, now)
+  return sheet.closedAt !== null && now - sheet.closedAt < REOPEN_INERT_MS ? now + SWAP_INERT_MS : null
 }
 
 function liveAt(settleAt: number | null, now: number): boolean {
@@ -395,10 +417,9 @@ function wakeIn(settleAt: number | null, now: number): number | null {
 }
 
 export function sheetOf(sheet: SheetState, surface: Surface, now: number): SheetState {
-  if (surface.kind !== 'ask') return sheet.open ? { card: sheet.card, open: false, settleAt: null } : sheet
+  if (surface.kind !== 'ask') return sheet.open ? { card: sheet.card, open: false, settleAt: null, closedAt: now } : sheet
   if (sheet.open && sheet.card === surface) return sheet
-  const shown = sheet.open && sheet.card !== null ? sheet.card.ask.key : null
-  return { card: surface, open: true, settleAt: settleAfterSwap(shown, sheet.settleAt, surface.ask.key, now) }
+  return { card: surface, open: true, settleAt: settleOnOpen(sheet, surface.ask.key, now), closedAt: null }
 }
 
 export function sheetLive(sheet: SheetState, now: number): boolean {
@@ -452,14 +473,37 @@ export function bannerWakeIn(swap: BannerSwap, now: number): number | null {
 }
 
 export type BannerView =
-  | { readonly kind: 'free'; readonly text: BannerText; readonly label: string; readonly disabled: boolean }
-  | { readonly kind: 'ask'; readonly text: BannerText; readonly key: AskKey; readonly buttons: readonly ChoiceButton[] }
+  | { readonly kind: 'free'; readonly key: 'free'; readonly live: boolean; readonly text: BannerText; readonly label: string; readonly disabled: boolean }
+  | { readonly kind: 'ask'; readonly key: AskKey; readonly live: boolean; readonly text: BannerText; readonly buttons: readonly ChoiceButton[] }
 
 export function bannerViewOf(banner: Banner, task: TaskState | null, swap: BannerSwap, now: number): BannerView {
   const live = liveAt(swap.settleAt, now)
   const text = bannerTextOf(banner, task)
-  if (banner.kind === 'free') return { kind: 'free', text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
-  return { kind: 'ask', text, key: banner.ask.key, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
+  if (banner.kind === 'free') return { kind: 'free', key: 'free', live, text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
+  return { kind: 'ask', key: banner.ask.key, live, text, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
+}
+
+const WATCH_TAP_SLOP = 10
+
+const WATCH_TAP_HOLD_MS = 60_000
+
+export interface WatchTapBuilder<T> {
+  runOnJS(runOnJS: boolean): T
+  enabled(enabled: boolean): T
+  maxDistance(distance: number): T
+  maxDuration(duration: number): T
+  onEnd(callback: (event: unknown, success: boolean) => void): T
+}
+
+export function watchTapOf<T extends WatchTapBuilder<T>>(tap: T, canTakeOver: boolean, takeOver: () => void): T {
+  return tap
+    .runOnJS(true)
+    .enabled(canTakeOver)
+    .maxDistance(WATCH_TAP_SLOP)
+    .maxDuration(WATCH_TAP_HOLD_MS)
+    .onEnd((_event, success) => {
+      if (success) takeOver()
+    })
 }
 
 export function agentUiCovers(state: AgentUiState): boolean {
