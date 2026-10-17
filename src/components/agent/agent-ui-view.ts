@@ -483,6 +483,29 @@ export function bannerViewOf(banner: Banner, task: TaskState | null, swap: Banne
   return { kind: 'ask', key: banner.ask.key, live, text, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
 }
 
+const WATCH_TAP_SLOP = 10
+
+const WATCH_TAP_HOLD_MS = 60_000
+
+export interface WatchTapBuilder<T> {
+  runOnJS(runOnJS: boolean): T
+  enabled(enabled: boolean): T
+  maxDistance(distance: number): T
+  maxDuration(duration: number): T
+  onEnd(callback: (event: unknown, success: boolean) => void): T
+}
+
+export function watchTapOf<T extends WatchTapBuilder<T>>(tap: T, canTakeOver: boolean, takeOver: () => void): T {
+  return tap
+    .runOnJS(true)
+    .enabled(canTakeOver)
+    .maxDistance(WATCH_TAP_SLOP)
+    .maxDuration(WATCH_TAP_HOLD_MS)
+    .onEnd((_event, success) => {
+      if (success) takeOver()
+    })
+}
+
 export function agentUiCovers(state: AgentUiState): boolean {
   return presentationOf(state).kind !== 'hidden' || surfaceOf(state).kind !== 'none'
 }

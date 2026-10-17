@@ -77,3 +77,9 @@ describe('the ask sheet source', () => {
     expect({ pinnedAfterScroll: scrollEnd >= 0 && askCard.indexOf('card.pinned') > scrollEnd, flash: /\.flashScrollIndicators\(\)/.test(askCard) }).toEqual({ pinnedAfterScroll: true, flash: true })
   })
 })
+
+describe('the run screen source', () => {
+  it('the Watch target builds its tap with watchTapOf, so the tested tap rule is the rule on the screen (N6)', () => {
+    expect(runScreen).toMatch(/watchTapOf\(Gesture\.Tap\(\), canTakeOver, \(\) => dispatch\(\{ type: 'free_take_over' \}\)\)/)
+  })
+})

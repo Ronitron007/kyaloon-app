@@ -34,10 +34,12 @@ import {
   startCardFor,
   startDeadlineOf,
   startFactsOf,
+  watchTapOf,
   type AskSurface,
   type BannerSwap,
   type CardBlock,
   type SheetState,
+  type WatchTapBuilder,
 } from './agent-ui-view'
 
 const CHAT = 'chat-a'
@@ -793,5 +795,51 @@ describe('the chat product sheet yields to the agent UI (B3-5)', () => {
     const watching = stateAfter([known, running, { type: 'route_focused', chatId: CHAT }])
     const consent: AgentUiState = { ...quiet, consent: { ...quiet.consent, openFor: startKey(CHAT, START) } }
     expect({ quiet: agentUiCovers(quiet), watching: agentUiCovers(watching), consent: [surfaceOf(consent).kind, agentUiCovers(consent)] }).toEqual({ quiet: false, watching: true, consent: ['consent', true] })
+  })
+})
+
+interface RecordingTap extends WatchTapBuilder<RecordingTap> {
+  readonly config: Map<string, unknown>
+  readonly ends: ((event: unknown, success: boolean) => void)[]
+}
+
+function recordingTap(): RecordingTap {
+  const config = new Map<string, unknown>()
+  const ends: ((event: unknown, success: boolean) => void)[] = []
+  const setting = (name: string) => (value: unknown) => {
+    config.set(name, value)
+    return tap
+  }
+  const tap: RecordingTap = {
+    config,
+    ends,
+    runOnJS: setting('runOnJS'),
+    enabled: setting('enabled'),
+    maxDistance: setting('maxDistance'),
+    maxDuration: setting('maxDuration'),
+    onEnd: (callback) => {
+      ends.push(callback)
+      return tap
+    },
+  }
+  return tap
+}
+
+describe('the Watch tap (B3-3, N6)', () => {
+  it('the Watch tap runs on JS, follows canTakeOver, fails after 10 pt of travel, and keeps a slow press as a tap for up to 60 s', () => {
+    const tap = recordingTap()
+    watchTapOf(tap, true, () => undefined)
+    expect(Object.fromEntries(tap.config)).toEqual({ runOnJS: true, enabled: true, maxDistance: 10, maxDuration: 60_000 })
+  })
+
+  it('the Watch tap takes over only at the end of a tap that succeeds, and a tap with no take-over is off', () => {
+    const taken: string[] = []
+    const tap = recordingTap()
+    watchTapOf(tap, false, () => taken.push('take_over'))
+    for (const end of tap.ends) {
+      end(null, false)
+      end(null, true)
+    }
+    expect({ enabled: tap.config.get('enabled'), ends: tap.ends.length, taken }).toEqual({ enabled: false, ends: 1, taken: ['take_over'] })
   })
 })
