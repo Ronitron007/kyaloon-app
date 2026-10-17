@@ -94,3 +94,20 @@ The first tap on a freshly shown ask sheet sometimes does nothing. It happened o
 ## Not covered
 
 A real merchant page and a real model. The run used `example.com` and scripted calls. Node 28 owns the staging runs. These device-check items stay INCONCLUSIVE until then: the Watch clip and the highlight box, a hidden page that focuses an input, and the keyboard close on Resume with a real page field.
+
+## Run 9 (the mode generation counter, N22-R78, Swift at `3a94936`, JS at `c59a2ce`)
+
+PR #29 called this run "run 8". The rebase onto PR #27 renamed it to run 9, because PR #27 records its own run 8 (round 4) in `../review4/device-check.md`. The commit IDs in this section are the commits before the rebase.
+
+Date: 2026-10-17, 07:35 to 07:38 local time. Device: the iPhone 17e simulator, iOS 27.0, a fresh Debug build with Metro on port 8083 and the lab Worker on port 8789 (the old Worker of run 7 still held port 8788). Lab: `kyaloon://agent-lab?ui=node22&port=8789`, signed out. The lab data was reset before the run. Evidence: `worker-run9.log`, `run9-trace.txt` (the Debug mode traces from Metro) and the screenshots 23 to 25.
+
+| Check | Result | Evidence |
+|---|---|---|
+| The mount read replies mode `agent` with generation 0 | VERIFIED | `run9-trace.txt` line 2 |
+| Start with the stored grant: `task_start` goes out, the Worker grants it, one step runs `ok` twice | VERIFIED | `worker-run9.log` |
+| A tap on the Watch area starts the free take-over. The reply is mode `user` with generation 1. The echo event with generation 1 arrives after the reply, and the model drops it as stale (`accepted: false`) | VERIFIED | `23-watch-tap-takeover-run9.png`, `run9-trace.txt` lines 3 and 4 |
+| `handoff login` during the free hold swaps the banner to the login ask with Resume, "I cannot do this" and "End task" | VERIFIED | `24-login-banner-run9.png` |
+| Resume: the reply is mode `agent` with generation 2, the echo with generation 2 is dropped as stale, the answer is `resolved`, and the Worker accepts it | VERIFIED | `25-after-resume-run9.png`, `run9-trace.txt` lines 5 and 6, `worker-run9.log` |
+| A JS reload after the run (a new store with `modeGen` 0) reads the native counter at generation 2 | VERIFIED | `run9-trace.txt` line 7 |
+
+The run did not touch the iPhone 17, port 8081, port 8787 or port 8788.
