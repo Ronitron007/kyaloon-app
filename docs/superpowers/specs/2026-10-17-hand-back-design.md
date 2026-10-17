@@ -16,7 +16,7 @@ The demo did this in JS with a 1 s loop: `resume()`, then `observe`. That loop c
 
 ## Usage (caller's view)
 
-> A resolve ask of kind login, otp, captcha or location returns the page by itself. The user taps Take over as today and does the chore. While the ask is `taken_over`, the store reads chore facts on the phone each second. The read gives six booleans and presence facts, never page text. The phone first sees the block, then sees it clear. After 3 s of clear reads, with the user idle for 2.5 s and the keyboard down, the model taps Resume for the user. The banner counts "The agent continues in N s" and offers Keep control. Payment, another app, and Keep control stop the return. Nothing from the read leaves the phone.
+> A resolve ask of kind login, otp, captcha or location returns the page by itself. The user taps Take over as today and does the chore. While the ask is `taken_over`, the store reads chore facts on the phone each second. The read gives seven booleans and presence facts, never page text. The phone first sees the block, then sees it clear. After 3 s of clear reads, with the user idle for 2.5 s and the keyboard down, the model taps Resume for the user. The banner counts "The agent continues in N s" and offers Keep control. Payment, another app, and Keep control stop the return. Nothing from the read leaves the phone.
 
 The model test reads like this:
 
@@ -40,12 +40,13 @@ One new native call. It is device-only and reads in any mode. It never changes t
 |---|---|
 | `facts.login_wall`, `facts.otp_prompt`, `facts.challenge`, `facts.location_prompt` | `__ky.signals()` in the page runtime |
 | `facts.login_stage`, `facts.payment_stage` | `readStage()` with `SitePolicy.paymentHostSuffixes` passed in the call |
+| `facts.modal_open` | The page runtime: a visible open modal (`[aria-modal="true"]`, `[role="dialog"]`, `dialog[open]`) |
 | `idle_ms` | Native: time since the last touch on the web view, the last scene activation, or the last mode change, whichever is newest |
 | `active` | Native `AppActivity` (the scene is active) |
 | `keyboard` | Native keyboard show and hide notifications |
 | `loading` | `webView.isLoading`, read on the main thread |
 
-- The six fact names have one home: `CHORE_FACTS` in a runtime leaf module. The runtime builds the object from it, and the app parses it with it. Swift passes `facts` through as a JSON object and keeps no list of names.
+- The seven fact names have one home: `CHORE_FACTS` in a runtime leaf module. The runtime builds the object from it, and the app parses it with it. Swift passes `facts` through as a JSON object and keeps no list of names.
 - The call runs on the `work` queue. The presence fields are read in one `DispatchQueue.main.sync` block. It takes no `StepRunner` occupant, so it never makes a client `observe` or `step` fail `busy`.
 - No current controller gives `no_view`. A runtime that does not answer gives `failed`. The model reads both as "cannot verify".
 - The recognizer stamps the presence time on every touch, before its agent-only mode guard.
@@ -79,8 +80,8 @@ export interface ChoreWatch {
 ```
 
 - `CHORE_RULES` maps every resolve kind, typed over `HANDOFF_FAMILY`, so a new kind fails the build:
-  - login: `login_wall`, `otp_prompt`, `login_stage`
-  - otp: `otp_prompt`
+  - login: `login_wall`, `otp_prompt`, `login_stage`, `modal_open`
+  - otp: `otp_prompt`, `modal_open`
   - captcha: `challenge`
   - location: `location_prompt`
   - identity_check, cart_cta, stuck: `null` (they wait for a tap)
@@ -102,7 +103,7 @@ export interface ChoreWatch {
 
 - `payment`: the newest read has `payment_stage`, or the task status of the ask chat is `at_payment` or `user_paying`.
 - `away`: the newest read has `active: false`. The native idle restarts when the scene becomes active again.
-- `keyboard`: the newest read has the keyboard up and `idle_ms < 8000`. A keyboard that stays up for 8 s with no touch does not block, because a field can keep focus after a submit.
+- `keyboard`: the newest read has the keyboard up. The native `quiet_ms` check refuses on the same rule, so the model and the native agree. A field that keeps focus after a submit blocks the return, and the user taps Resume.
 - `kept`: the user tapped Keep control. It lasts until the ask ends. Resume still works.
 
 A guard moves `settling` back to `watching`. It does not end the watch.
@@ -137,7 +138,7 @@ The store logs `agent_ui.auto_resume` with the ask key and the seq when the auto
 | HB-D5 | `CHORE_FACTS` in one runtime leaf is the only list of fact names. Swift passes `facts` through. | No hand-synced list across TS, the runtime and Swift. |
 | HB-D6 | Witness, then clear. `identity_check`, `cart_cta` and `stuck` have no rule. Captcha reads `challenge` only. | The reader sets no `agent_block` and no `identity_check`. "Cannot verify" is not "done". |
 | HB-D7 | Settle 3 s, idle 2.5 s, read every 1 s. | The owner text is "Agent resumes in 3 s". The idle rule is from the owner direction. |
-| HB-D8 | Guards: payment (read fact or task status), away (native scene), keyboard (up and touched in the last 8 s), Keep control. | Rule 5 of the owner direction, with a bound on a stuck keyboard. |
+| HB-D8 | Guards: payment (read fact or task status), away (native scene), keyboard (up), Keep control. | Rule 5 of the owner direction. The model and the native `quiet_ms` check use the same keyboard rule (review item 1). |
 | HB-D9 | A refused or overtaken automatic resume goes back to `watching` with no notice. A failed one ends automatic return for the hold. | No loop, and no false error for a touch. |
 | HB-D10 | Rule 4 (a 4 s return after a stray touch) is not ported to the free hold. | Node 22 blocks stray touches in the Watch and hidden frames (`pointerEvents: 'none'`). Every free hold starts from a tap. |
 | HB-D11 | The 60 s call hold is not in this PR. | During a chore hold the client waits in `answer()`, so no step arrives. See the follow-up below. |
@@ -150,7 +151,7 @@ Three Opus designs ran on 2026-10-17: the node 22 model owns the hand-back (A), 
 - Base A: one owner, every node 22 property kept, pure and tested with fast-check.
 - From C: the conditional resume (HB-D4) and the payment hosts in the read.
 - From B: the native scene state in the same read, in place of a new JS app-activity source.
-- From the judge: the log lines, the 8 s bound on a stuck keyboard, and no `occupant` claim for the read.
+- From the judge: the log lines and no `occupant` claim for the read. The judge also proposed an 8 s bound on a stuck keyboard. The review removed it, because the native check has no such bound and the two disagreed (see Implementation reconciliation).
 - Rejected from B: the client-side machine (two owners of one held chore) and the call hold in this PR.
 - Rejected from C: the Swift watcher and its timer (rules outside fast-check, guards split across two languages) and the change to how the recognizer fails.
 
@@ -162,6 +163,24 @@ Three Opus designs ran on 2026-10-17: the node 22 model owns the hand-back (A), 
 - We accept that closing a login dialog without a login also reads as done. The agent then sees the login page again and asks again.
 - We accept that a long drag counts from its start, because the recognizer stamps `touchesBegan` only.
 - We accept that `user_ms` of an automatic answer includes the countdown, and that the Worker cannot tell it from a tap. A contract field would need a release.
+
+## Implementation reconciliation
+
+Accepted by the lead on 2026-10-17, after the build, the device run and the independent Opus review.
+
+- `readAt` is a number from the moment the watch opens, not null. A read on the take-over reply would break existing `toEqual([])` tests.
+- A read leaves only on a `clock` event. The store timer fires at the due time, so the cadence is the same.
+- The countdown is not a field of `bannerOf`. The layer reads `handBackOf(state, key)`, because existing tests compare `bannerOf` exactly. The view gets `endsAt` and counts the seconds. It never shows less than 1 s.
+- The countdown ends at the later of the settle end and the idle end of the newest read. Before this fix, a user who still touched the page saw "1 s" until the idle ended.
+- The two log lines run in Release builds too. They carry only the ask key and the seq.
+- Swift has a new error, `no_runtime`, when the page script does not answer. The TS parse maps it to `failed`.
+- Review item 1: the keyboard blocks with no time bound (HB-D8).
+- Review item 2: the banner keeps one line of fixed height while a watch exists, so the page does not move when the countdown shows.
+- Review item 3: a seventh fact, `modal_open`, blocks login and otp. A spinner between the phone step and the OTP step no longer reads as done.
+- Known gaps, accepted:
+  - A hardware keyboard sends no keyboard notification. While the user types in a chore field, its block fact stays set, so no return happens.
+  - A Keep control tap that comes after the read that opened the automatic resume does nothing. The log shows `accepted: false`.
+  - The page reader runs a full signals read each second during a hold. The signals read measured p95 4.2 to 6.8 ms on a live Blinkit page.
 
 ## Out of scope and follow-ups
 
