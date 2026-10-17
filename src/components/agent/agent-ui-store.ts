@@ -1,5 +1,4 @@
-import { parseContract } from '../../agent/agent-contracts'
-import { modeReplyOf, type AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
+import { modeReplyOf, readModeStamp, type AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
 import type { AgentControls, AnswerFor, CancelStartOutcome, ControlAnswer, ControlRequest, ControlTool, StartOutcome, StartRequest } from '../../agent/client'
 import { OWNER_VALUES, noticeReady, type ConsentStore } from './consent-notice'
 import { askKey, chatsToRead, initialState, reduceAgentUi, type AgentUiEffect, type AgentUiState, type AskKey, type SystemEvent, type UiAction } from './agent-ui-model'
@@ -79,10 +78,16 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
     const at = deps.now()
     const reduced = reduceAgentUi(state, { ...event, at })
     state = reduced.state
-    if (typeof __DEV__ !== 'undefined' && __DEV__ && event.type === 'choose') deps.log('agent_ui.choice', { key: event.key, choice: event.choice, accepted: state !== previous, at })
+    if (typeof __DEV__ !== 'undefined' && __DEV__) trace(event, state !== previous, at)
     if (reduced.effects.length > 0) void runBatch(reduced.effects)
     if (state !== previous) notify()
     if (chatsToRead(state).some((chatId) => !before.includes(chatId))) readSnapshot()
+  }
+
+  const trace = (event: UiAction | SystemEvent, accepted: boolean, at: number): void => {
+    if (event.type === 'choose') deps.log('agent_ui.choice', { key: event.key, choice: event.choice, accepted, at })
+    if (event.type === 'mode_changed') deps.log('agent_ui.mode_event', { mode: event.mode, gen: event.gen, accepted, at })
+    if (event.type === 'mode_replied') deps.log('agent_ui.mode_reply', { seq: event.seq, reply: event.reply, accepted, at })
   }
 
   const readSnapshot = (): void => {
@@ -205,8 +210,9 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
   own(deps.agent.attachUi({ answer }))
   own(deps.agent.subscribe(readSnapshot))
   const modeListener = deps.native.addListener('onModeChange', (event) => {
-    const mode = parseContract('NativeMode', event.mode)
-    if (mode.ok) apply({ type: 'mode_changed', mode: mode.value })
+    const stamp = readModeStamp(event)
+    if (stamp === null) deps.log('agent_ui.mode_event_invalid', { event: JSON.stringify(event) })
+    else apply({ type: 'mode_changed', ...stamp })
   })
   own(() => modeListener.remove())
 

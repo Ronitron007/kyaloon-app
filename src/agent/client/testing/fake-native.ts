@@ -12,7 +12,7 @@ import {
   type StepReply,
   type StepRequest,
 } from '../../agent-contracts'
-import type { AgentBrowserModeNative, AgentBrowserNative, NativeErrorCode } from '../../browser/agentBrowser'
+import type { AgentBrowserModeNative, AgentBrowserNative, ModeChangeEvent, ModeStamp, NativeErrorCode } from '../../browser/agentBrowser'
 import type { NativeOp, SharedLog } from './log'
 
 export type FakeFailure = NativeErrorCode | 'invalid_reply' | 'native_unresponsive'
@@ -35,6 +35,7 @@ export interface FakeNative {
   touchPage(process: number): void
   failModeNext(code: ModeFailure): void
   mode(process: number): NativeMode
+  stamp(process: number): ModeStamp
   echoOrder(order: EchoOrder): void
   touchAfterReply(): void
 }
@@ -170,17 +171,18 @@ export function createFakeNative(log: SharedLog): FakeNative {
   let failing: FakeFailure | null = null
   let touchAt: number | null = null
   let scripted: GoldenStep | null = null
-  const modes = new Map<number, NativeMode>()
-  const listeners = new Map<number, Set<(event: { mode: string }) => void>>()
+  const stamps = new Map<number, ModeStamp>()
+  const listeners = new Map<number, Set<(event: ModeChangeEvent) => void>>()
   let modeFailing: ModeFailure | null = null
   let echo: EchoOrder = 'before_reply'
   let pending: PendingEvent[] = []
   let touchArmed = false
 
-  const modeOf = (process: number): NativeMode => modes.get(process) ?? 'agent'
+  const stampOf = (process: number): ModeStamp => stamps.get(process) ?? { mode: 'agent', gen: 0 }
+  const modeOf = (process: number): NativeMode => stampOf(process).mode
 
-  const emit = (process: number, mode: NativeMode) => {
-    for (const listener of [...(listeners.get(process) ?? [])]) listener({ mode })
+  const emit = (process: number, stamp: ModeStamp) => {
+    for (const listener of [...(listeners.get(process) ?? [])]) listener({ mode: stamp.mode, gen: stamp.gen })
   }
 
   const later = (fire: () => void) => {
@@ -205,9 +207,10 @@ export function createFakeNative(log: SharedLog): FakeNative {
 
   const setMode = (process: number, mode: NativeMode, order: EchoOrder) => {
     if (modeOf(process) === mode) return
-    modes.set(process, mode)
-    if (order === 'before_reply') return emit(process, mode)
-    later(() => emit(process, mode))
+    const stamp: ModeStamp = { mode, gen: stampOf(process).gen + 1 }
+    stamps.set(process, stamp)
+    if (order === 'before_reply') return emit(process, stamp)
+    later(() => emit(process, stamp))
   }
 
   const touchPage = (process: number) => {
@@ -227,7 +230,7 @@ export function createFakeNative(log: SharedLog): FakeNative {
       touchArmed = false
       later(() => touchPage(process))
     }
-    return Promise.resolve(envelope(modeOf(process)))
+    return Promise.resolve(envelope(stampOf(process)))
   }
 
   const bump = (counts: Map<string, number>, id: string | null) => {
@@ -293,7 +296,7 @@ export function createFakeNative(log: SharedLog): FakeNative {
       step: (json) => hold(process, 'step', json),
       cancel: (json) => quick(process, null, json, CANCEL_REPLY),
       clearTask: (json) => quick(process, 'clearTask', json, CLEARED),
-      getMode: () => quick(process, null, '', modeOf(process)),
+      getMode: () => quick(process, null, '', stampOf(process)),
     }),
     modeFor: (process) => ({
       takeOver: () => modeCall(process, 'takeOver', 'user'),
@@ -315,6 +318,7 @@ export function createFakeNative(log: SharedLog): FakeNative {
       modeFailing = code
     },
     mode: modeOf,
+    stamp: stampOf,
     echoOrder: (order) => {
       echo = order
     },

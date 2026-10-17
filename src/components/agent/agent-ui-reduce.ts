@@ -1,5 +1,5 @@
 import type { ActionStatus, NativeMode } from '../../agent/agent-contracts'
-import type { ModeReply } from '../../agent/browser/agentBrowser'
+import type { ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
 import {
   EMPTY_SLICE,
@@ -147,7 +147,7 @@ function modeIs(reply: ModeReply, mode: NativeMode): boolean {
   return reply.kind === 'mode' && reply.mode === mode
 }
 
-function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly kind: 'ask' }>, reply: ModeReply, at: number): Reduced {
+function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly kind: 'ask' }>, reply: ModeReply, confirmed: boolean, at: number): Reduced {
   const ask = state.asks.find((candidate) => candidate.key === owner.key)
   const rule = ask === undefined ? null : ruleOf(ask.family, owner.choice)
   if (ask === undefined || rule === null) {
@@ -155,7 +155,7 @@ function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly ki
     return unchanged(late ? withHold(state, { kind: 'stopped', chatId: owner.chatId }) : state)
   }
   if (rule.kind === 'answer') {
-    if (modeIs(reply, 'agent')) return answered(state, ask, rule.outcome, at)
+    if (confirmed && modeIs(reply, 'agent')) return answered(state, ask, rule.outcome, at)
     return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
   }
   if (rule.call === 'take_over') {
@@ -166,13 +166,13 @@ function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly ki
   return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
 }
 
-function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, touched: boolean, at: number): Reduced {
+function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, newer: ModeStamp | null, at: number): Reduced {
   const owner = call.owner
   switch (owner.kind) {
     case 'mount':
       return unchanged(judged.kind === 'mode' ? state : withControl(state, { mode: 'unknown' }))
     case 'handback':
-      return unchanged(state.control.mode === 'agent' || touched ? state : withControl(state, { mode: 'unknown' }))
+      return unchanged(state.control.mode === 'agent' || newer?.mode === 'user' ? state : withControl(state, { mode: 'unknown' }))
     case 'start':
       return unchanged(modeIs(judged, 'agent') ? state : startNotReady(state, owner.key))
     case 'free':
@@ -180,31 +180,34 @@ function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, to
       if (call.call === 'resume') return unchanged(modeIs(judged, 'agent') ? { ...state, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
       return unchanged(state)
     case 'ask':
-      return askReplied(state, owner, judged, at)
+      return askReplied(state, owner, judged, newer === null, at)
   }
 }
 
 const CALL_TARGET = { read: null, take_over: 'user', resume: 'agent' } as const satisfies { readonly [C in ModeCall['call']]: NativeMode | null }
 
-function newerAction(call: ModeCall): NativeMode | null {
-  return call.event === undefined || call.event === CALL_TARGET[call.call] ? null : call.event
+function newerAction(call: ModeCall, reply: ModeReply): ModeStamp | null {
+  const event = call.event
+  if (event === undefined) return null
+  if (reply.kind === 'mode') return event.gen > reply.gen ? event : null
+  return event.mode === CALL_TARGET[call.call] ? null : event
 }
 
-function learnedMode(call: ModeCall, newer: NativeMode | null, reply: ModeReply): NativeMode | null {
+function learnedMode(call: ModeCall, newer: ModeStamp | null, reply: ModeReply): ModeStamp | null {
   if (newer !== null) return newer
-  if (reply.kind === 'mode') return reply.mode
+  if (reply.kind === 'mode') return { mode: reply.mode, gen: reply.gen }
   return call.event ?? null
 }
 
 function modeReplied(state: AgentUiState, seq: number, reply: ModeReply, at: number): Reduced {
   const call = state.modeCall
   if (call === null || call.seq !== seq) return unchanged(state)
-  const newer = newerAction(call)
-  const judged: ModeReply = newer === null ? reply : { kind: 'mode', mode: newer }
+  const newer = newerAction(call, reply)
+  const judged: ModeReply = newer === null ? reply : { kind: 'mode', ...newer }
   const learned = learnedMode(call, newer, reply)
-  const replied: AgentUiState = { ...state, modeCall: null }
-  const owned = ownerReplied(learned === null ? replied : withMode(replied, learned), call, judged, newer === 'user', at)
-  if (newer !== 'user' || holdsUser(owned.state)) return owned
+  const replied: AgentUiState = { ...state, modeCall: null, modeGen: learned?.gen ?? state.modeGen }
+  const owned = ownerReplied(learned === null ? replied : withMode(replied, learned.mode), call, judged, newer, at)
+  if (newer?.mode !== 'user' || holdsUser(owned.state)) return owned
   return { state: takenOver(owned.state, liveChat(owned.state)), effects: owned.effects }
 }
 
@@ -214,12 +217,18 @@ function takenOver(state: AgentUiState, chatId: string | null): AgentUiState {
   return withHold(state, chatId === null ? null : { kind: 'free', chatId })
 }
 
-function modeChanged(state: AgentUiState, mode: NativeMode): Reduced {
+function knownGen(state: AgentUiState): number {
+  return state.modeCall?.event?.gen ?? state.modeGen
+}
+
+function modeChanged(state: AgentUiState, stamp: ModeStamp): Reduced {
+  if (stamp.gen <= knownGen(state)) return unchanged(state)
   const call = state.modeCall
-  if (mode === (call?.event ?? state.control.mode)) return unchanged(state)
-  if (call !== null) return unchanged({ ...state, modeCall: { ...call, event: mode } })
-  if (mode === 'agent') return unchanged(withControl(state, { mode: 'agent' }))
-  return unchanged(takenOver(state, liveChat(state)))
+  if (call !== null) return unchanged({ ...state, modeCall: { ...call, event: stamp } })
+  const known: AgentUiState = { ...state, modeGen: stamp.gen }
+  if (stamp.mode === state.control.mode) return unchanged(known)
+  if (stamp.mode === 'agent') return unchanged(withControl(known, { mode: 'agent' }))
+  return unchanged(takenOver(known, liveChat(known)))
 }
 
 function freeTakeOver(state: AgentUiState): Reduced {
@@ -270,7 +279,7 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
     case 'mode_replied':
       return modeReplied(state, event.seq, event.reply, event.at)
     case 'mode_changed':
-      return modeChanged(state, event.mode)
+      return modeChanged(state, { mode: event.mode, gen: event.gen })
     case 'free_take_over':
       return freeTakeOver(state)
     case 'free_resume':

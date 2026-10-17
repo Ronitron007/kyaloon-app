@@ -27,14 +27,24 @@ export interface AgentBrowserNative {
   getMode(): Promise<string>
 }
 
+export interface ModeChangeEvent {
+  readonly mode: string
+  readonly gen: number
+}
+
 export interface AgentBrowserModeNative {
   takeOver(): Promise<string>
   resume(): Promise<string>
   getMode(): Promise<string>
-  addListener(event: 'onModeChange', listener: (event: { mode: string }) => void): { remove(): void }
+  addListener(event: 'onModeChange', listener: (event: ModeChangeEvent) => void): { remove(): void }
 }
 
-export type ModeReply = { readonly kind: 'mode'; readonly mode: NativeMode } | { readonly kind: 'no_view' } | { readonly kind: 'failed' }
+export interface ModeStamp {
+  readonly mode: NativeMode
+  readonly gen: number
+}
+
+export type ModeReply = ({ readonly kind: 'mode' } & ModeStamp) | { readonly kind: 'no_view' } | { readonly kind: 'failed' }
 
 export const NATIVE_ERROR_CODES = ['invalid_call', 'no_running_task', 'busy', 'no_view'] as const
 export type NativeErrorCode = (typeof NATIVE_ERROR_CODES)[number]
@@ -82,7 +92,7 @@ export function createAgentBrowser(native: AgentBrowserNative): AgentBrowser {
     step: (request) => call(exclusive((json) => native.step(json)), 'StepRequest', request, 'StepReply', request.deadline_ms + BACKSTOP_EXTRA_MS),
     cancel: (request) => call((json) => native.cancel(json), 'CancelRequest', request, 'CancelReply', quick),
     clearTask: (request) => call(exclusive((json) => native.clearTask(json)), 'ClearTaskRequest', request, 'ClearTaskReply', quick),
-    getMode: async () => unwrap('NativeMode', await withBackstop(native.getMode(), quick)),
+    getMode: async () => unwrapModeStamp(await withBackstop(native.getMode(), quick)).mode,
   }
 }
 
@@ -113,9 +123,23 @@ function withBackstop<T>(reply: Promise<T>, backstopMs: number): Promise<T> {
   })
 }
 
+export function readModeStamp(value: unknown): ModeStamp | null {
+  if (typeof value !== 'object' || value === null || !('mode' in value) || !('gen' in value)) return null
+  const mode = parseContract('NativeMode', value.mode)
+  const gen = value.gen
+  if (!mode.ok || typeof gen !== 'number' || !Number.isSafeInteger(gen) || gen < 0) return null
+  return { mode: mode.value, gen }
+}
+
+export function unwrapModeStamp(text: string): ModeStamp {
+  const stamp = readModeStamp(readEnvelope(text))
+  if (stamp === null) throw new AgentBrowserError('invalid_reply')
+  return stamp
+}
+
 export function readModeReply(text: string): ModeReply {
   try {
-    return { kind: 'mode', mode: unwrap('NativeMode', text) }
+    return { kind: 'mode', ...unwrapModeStamp(text) }
   } catch (error: unknown) {
     if (error instanceof AgentBrowserError && error.code === 'no_view') return { kind: 'no_view' }
     return { kind: 'failed' }
