@@ -332,43 +332,57 @@ export type CardBlock =
   | { readonly kind: 'heading'; readonly title: string; readonly body: string | null }
   | { readonly kind: 'note'; readonly text: string }
   | { readonly kind: 'listing'; readonly rows: ListingRows }
-  | { readonly kind: 'review'; readonly review: ReviewView }
+  | { readonly kind: 'review'; readonly lines: readonly ReviewLine[]; readonly rows: readonly FactRow[] }
   | { readonly kind: 'fact'; readonly text: string }
   | { readonly kind: 'agent_says'; readonly text: string }
   | { readonly kind: 'elsewhere'; readonly chatId: string }
+
+export type PinnedBlock = { readonly kind: 'total'; readonly row: FactRow } | { readonly kind: 'flag'; readonly text: string }
 
 export interface AskCardView {
   readonly key: AskKey
   readonly live: boolean
   readonly body: readonly CardBlock[]
+  readonly pinned: readonly PinnedBlock[]
   readonly footer: readonly ChoiceButton[]
 }
 
-function familyBlocks(ask: OpenAsk, task: TaskState | null): readonly CardBlock[] {
+interface FamilyParts {
+  readonly body: readonly CardBlock[]
+  readonly pinned: readonly PinnedBlock[]
+}
+
+function familyParts(ask: OpenAsk, task: TaskState | null): FamilyParts {
   switch (ask.family) {
     case 'listing':
-      return [{ kind: 'listing', rows: listingRowsOf(ask.input, task) }]
-    case 'payment':
-      return [{ kind: 'review', review: reviewOf(ask.input, task) }]
+      return { body: [{ kind: 'listing', rows: listingRowsOf(ask.input, task) }], pinned: [] }
+    case 'payment': {
+      const review = reviewOf(ask.input, task)
+      return {
+        body: [{ kind: 'review', lines: review.lines, rows: [...review.before, ...review.after] }],
+        pinned: [{ kind: 'total', row: review.total }, ...review.flags.map((text): PinnedBlock => ({ kind: 'flag', text }))],
+      }
+    }
     case 'resolve':
     case 'commit':
     case 'approve':
-      return []
+      return { body: [], pinned: [] }
   }
 }
 
 export function askCardOf(surface: AskSurface, live: boolean): AskCardView {
   const { ask, task } = surface
   const copy = askCopyOf(ask, task)
+  const family = familyParts(ask, task)
   const body: readonly CardBlock[] = [
     { kind: 'heading', title: copy.title, body: copy.body },
     ...copy.notes.map((text): CardBlock => ({ kind: 'note', text })),
-    ...familyBlocks(ask, task),
+    ...family.body,
     ...copy.facts.map((text): CardBlock => ({ kind: 'fact', text })),
     ...(copy.agentSays === null ? [] : [{ kind: 'agent_says', text: copy.agentSays } satisfies CardBlock]),
     ...(surface.elsewhere ? [{ kind: 'elsewhere', chatId: ask.chatId } satisfies CardBlock] : []),
   ]
-  return { key: ask.key, live, body, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
+  return { key: ask.key, live, body, pinned: family.pinned, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
 }
 
 export const SWAP_INERT_MS = 300

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseContract, type TaskState } from '../../agent/agent-contracts'
+import { parseContract, type StopAtPaymentInput, type TaskState } from '../../agent/agent-contracts'
 import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from '../../agent/client/testing/control-seeds'
@@ -609,7 +609,7 @@ describe('a tall ask card scrolls its body and keeps its buttons in a fixed foot
   function shapeOf(block: CardBlock): string {
     switch (block.kind) {
       case 'review':
-        return `review ${block.review.lines.length} lines ${block.review.flags.length} flags`
+        return `review ${block.lines.length} lines ${block.rows.length} rows`
       case 'listing':
         return `listing ${block.rows.chose.length} chose ${block.rows.onPage.length} on page`
       default:
@@ -634,22 +634,24 @@ describe('a tall ask card scrolls its body and keeps its buttons in a fixed foot
     }).toEqual({ pay: true, listing: true, lines: 10, sizes: ['120 60 80'], fields: [49, 150, 40, 40, 60], evidence: 300, observed: [200, 60, 60, 80] })
   })
 
-  it('the payment card at the contract maximum puts every choice button in the footer, and the body holds every line and every flag', () => {
+  it('the payment card at the contract maximum puts every choice button in the footer, every line and fact row in the body, and the total and every flag in the pinned part', () => {
     const shape = (event: SystemEvent) => {
       const card = askCardOf(surfaceFor(event), true)
-      return { body: card.body.map(shapeOf), footer: card.footer.map((button) => [button.label, button.disabled]) }
+      return { body: card.body.map(shapeOf), pinned: card.pinned.map((block) => block.kind), footer: card.footer.map((button) => [button.label, button.disabled]) }
     }
     const recovered: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: true, input: TALL_SEEDS.payment } }
     expect({ fresh: shape(tallPay), recovered: shape(recovered) }).toEqual({
       fresh: {
-        body: ['heading', 'review 10 lines 4 flags'],
+        body: ['heading', 'review 10 lines 5 rows'],
+        pinned: ['total', 'flag', 'flag', 'flag', 'flag'],
         footer: [
           ['I will pay', false],
           ['Do not buy', false],
         ],
       },
       recovered: {
-        body: ['heading', 'note', 'review 10 lines 4 flags'],
+        body: ['heading', 'note', 'review 10 lines 5 rows'],
+        pinned: ['total', 'flag', 'flag', 'flag', 'flag'],
         footer: [
           ['I paid', false],
           ['I did not pay', false],
@@ -666,6 +668,46 @@ describe('a tall ask card scrolls its body and keeps its buttons in a fixed foot
       footer: ['Use this listing', 'Find another listing', 'End task'],
       says: { kind: 'agent_says', text: TALL_SEEDS.listing.evidence },
     })
+  })
+
+  function payEvent(input: StopAtPaymentInput): SystemEvent {
+    return { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: false, input } }
+  }
+
+  function pinnedOf(input: StopAtPaymentInput) {
+    const card = askCardOf(surfaceFor(payEvent(input)), true)
+    const review = reviewOf(input, runningTask())
+    const body = JSON.stringify(card.body)
+    return { pinned: card.pinned, inBody: [review.total.label, review.total.value, ...review.flags].filter((text) => body.includes(JSON.stringify(text))) }
+  }
+
+  it('the payment card pins the total and every flag between the body and the footer, and the body holds neither, so they stay in view while the body scrolls (W1)', () => {
+    expect({ flagged: pinnedOf(PAYMENT_SEEDS.flagged), tall: pinnedOf(TALL_SEEDS.payment) }).toEqual({
+      flagged: {
+        pinned: [
+          { kind: 'total', row: { label: 'Total', value: '₹3,500', strong: true } },
+          { kind: 'flag', text: 'The total is above your limit of ₹3,000.' },
+          { kind: 'flag', text: 'The quantity is not 1.' },
+          { kind: 'flag', text: 'The total does not match the lines, fees and discount. Check the total on the page.' },
+        ],
+        inBody: [],
+      },
+      tall: {
+        pinned: [
+          { kind: 'total', row: { label: 'Total', value: '₹60,000', strong: true } },
+          { kind: 'flag', text: 'The total is above your limit of ₹3,000.' },
+          { kind: 'flag', text: 'A unit price is above ₹2,873.85.' },
+          { kind: 'flag', text: 'The quantity is not 1.' },
+          { kind: 'flag', text: 'The total does not match the lines, fees and discount. Check the total on the page.' },
+        ],
+        inBody: [],
+      },
+    })
+  })
+
+  it('a listing card and a handoff card have an empty pinned part (W1)', () => {
+    const login: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_login', recovered: false, input: HANDOFF_SEEDS.login } }
+    expect([askCardOf(surfaceFor(tallListing), true).pinned, askCardOf(surfaceFor(login), true).pinned]).toEqual([[], []])
   })
 
   it('the card of a sheet follows the settle rule, so a swapped tall card has every footer button off until it settles', () => {
