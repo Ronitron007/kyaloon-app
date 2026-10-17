@@ -268,6 +268,7 @@ public enum BrowserError: String, Error, Equatable {
   case noRunningTask = "no_running_task"
   case busy
   case noView = "no_view"
+  case noRuntime = "no_runtime"
 }
 
 public enum ContractCoding {

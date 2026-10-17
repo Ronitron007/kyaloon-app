@@ -199,6 +199,13 @@ public final class StepRunner {
     return SignalsTiming.summarize(count: request.count, notValues: notValues, sampleMs: sampleMs)
   }
 
+  public func readChore(_ presence: ChorePresence) throws -> ChoreRead {
+    guard case .value(let facts) = runtime.chore(ChoreCall(paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: settings.readCallMs) else {
+      throw BrowserError.noRuntime
+    }
+    return ChoreRead(facts: facts, presence: presence)
+  }
+
   private func perform(_ action: ActionPayload, rawAction: String, index: Int, scope: TaskScope, run: inout StepRun) -> ActionResult {
     guard let row = ActionRegistry.row(action.type) else {
       run.stop = .afterFailure

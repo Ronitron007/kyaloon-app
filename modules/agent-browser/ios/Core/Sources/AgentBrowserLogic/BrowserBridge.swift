@@ -39,6 +39,10 @@ public final class BrowserBridge {
     envelope { try runner.timeSignals(try ContractCoding.decode(SignalsTimingRequest.self, from: json)) }
   }
 
+  public func readChore(_ presence: ChorePresence) -> String {
+    envelope { try runner.readChore(presence) }
+  }
+
   public static func error(_ code: BrowserError) -> String {
     ContractCoding.encode(ErrorEnvelope(ok: false, error: code.rawValue))
   }
