@@ -1067,18 +1067,18 @@ function seededStart(build: (d: Driver) => void): AgentUiState {
 const START_STATES: readonly AgentUiState[] = [
   seededStart((d) => {
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain, 'toolu_a') })
   }),
   seededStart((d) => {
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
   }),
   seededStart((d) => {
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.address, 'toolu_b'), CHAT_B) })
   }),
 ]
@@ -1222,7 +1222,7 @@ describe('M2: properties over random event sequences', () => {
     d.send({ type: 'route_focused', chatId: CHAT })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     const loginKey = askKey(CHAT_B, 'toolu_b')
     d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.login, 'toolu_b'), CHAT_B) })
@@ -1243,12 +1243,12 @@ describe('M2: properties over random event sequences', () => {
     d.send({ type: 'route_focused', chatId: CHAT })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     const payKey = askKey(CHAT_B, 'toolu_b')
     d.send({ type: 'ask_opened', request: inChat(payment(PAYMENT_SEEDS.plain, 'toolu_b'), CHAT_B) })
     const pay = d.send({ type: 'choose', key: payKey, choice: 'pay' })
-    d.send({ type: 'mode_replied', seq: 2, reply: USER })
+    d.send({ type: 'mode_replied', seq: 2, reply: user(1) })
     const paying = { control: d.state.control, phase: d.state.asks.map((ask) => ask.phase), presentation: presentationOf(d.state).kind }
     const paid = d.send({ type: 'choose', key: payKey, choice: 'paid' })
     expect({ pay: pay.map((effect) => effect.type), paying, paid: paid.map((effect) => effect.type), control: d.state.control, presentation: presentationOf(d.state), banner: bannerOf(d.state) }).toEqual({
@@ -1901,7 +1901,7 @@ describe('M5: the selectors and the layer frame', () => {
     for (const { event, before, after, native } of nativeRunOf(commands).steps) {
       if (event.type === 'mode_changed') window = false
       const call = before.modeCall
-      if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event === 'user') window = true
+      if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event?.mode === 'user') window = true
       if (window) continue
       for (const hidden of PLACEMENTS) {
         if (frame(presentationOf(after), hidden).full) expect({ event: event.type, native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ event: event.type, native: 'user', modelSaysAgent: false })
