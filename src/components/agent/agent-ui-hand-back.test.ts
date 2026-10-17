@@ -204,9 +204,10 @@ describe('H: the hand-back rows', () => {
     expect(resumeEffects(d.effects())).toEqual([{ type: 'resume', seq: d.modeSeq(), quietMs: 2_500 }])
   })
 
-  it('a keyboard that stays up for 8 s with no touch does not block, because a field can keep focus after a submit', () => {
+  it.each([8_000, 9_000, 60_000])('a keyboard that is up blocks the return at an idle of %i ms, as the native quiet check does, so no resume goes out that the native must refuse', (idleMs) => {
     const d = settledLogin()
-    expect(resumeEffects(d.read(facts({}, { keyboard: true, idleMs: 8_000 }), 5_100))).toEqual([{ type: 'resume', seq: d.modeSeq(), quietMs: 2_500 }])
+    for (let offset = 5_100; offset <= 12_100; offset += 1_000) expect(resumeEffects(d.read(facts({}, { keyboard: true, idleMs: idleMs + offset }), offset))).toEqual([])
+    expect([d.state.chore?.step, d.state.modeCall, choreGuardOf(d.state.chore ?? fail(), d.state)]).toEqual([{ kind: 'watching' }, null, 'keyboard'])
   })
 
   it.each<TaskStatus>(['at_payment', 'user_paying'])('the task status %s of the ask chat blocks the return', (status) => {

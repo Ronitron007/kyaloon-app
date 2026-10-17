@@ -1428,7 +1428,7 @@ function expectedAutoResume(track: HoldTrack, event: AgentUiEvent, before: Agent
   }
   const blocked = blocks.some((fact) => read.facts[fact])
   const status = before.chats.get(ask.chatId)?.task?.status
-  const guarded = read.facts.payment_stage || status === 'at_payment' || status === 'user_paying' || !read.active || (read.keyboard && read.idleMs < 8_000)
+  const guarded = read.facts.payment_stage || status === 'at_payment' || status === 'user_paying' || !read.active || read.keyboard
   const done = track.witnessed && !blocked && !read.loading
   if (blocked) track.witnessed = true
   if (!done || guarded) {

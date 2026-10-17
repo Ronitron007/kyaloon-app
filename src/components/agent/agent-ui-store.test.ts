@@ -1228,6 +1228,7 @@ describe('the store hand-back of a chore handoff (HB-D1 to HB-D9)', () => {
 
   it.each<[string, ChorePage]>([
     ['the keyboard is up', { keyboard: true, idleMs: 3_000 }],
+    ['the keyboard is up with no touch for 9 s', { keyboard: true, idleMs: 9_000 }],
     ['the app is not active', { active: false, idleMs: 3_000 }],
     ['the page is at payment', { facts: { payment_stage: true }, idleMs: 3_000 }],
     ['the page still loads', { loading: true, idleMs: 3_000 }],

@@ -17,7 +17,7 @@ export const CHORE_RULES = {
   stuck: null,
 } as const satisfies { readonly [K in ResolveKind]: ChoreRule | null }
 
-export const HAND_BACK_MS = { read: 1_000, settle: 3_000, idle: 2_500, keyboard: 8_000 } as const
+export const HAND_BACK_MS = { read: 1_000, settle: 3_000, idle: 2_500 } as const
 
 export type ChoreStep =
   | { readonly kind: 'watching' }
@@ -53,7 +53,7 @@ const CHORE_GUARDS: readonly (readonly [ChoreGuard, (watch: ChoreWatch, status: 
   ['kept', (watch) => watch.step.kind === 'kept'],
   ['payment', (watch, status) => watch.last?.facts.payment_stage === true || (status !== null && PAYING_STATUSES.has(status))],
   ['away', (watch) => watch.last?.active === false],
-  ['keyboard', (watch) => watch.last !== null && watch.last.keyboard && watch.last.idleMs < HAND_BACK_MS.keyboard],
+  ['keyboard', (watch) => watch.last?.keyboard === true],
 ]
 
 function isResolveKind(kind: string): kind is ResolveKind {
