@@ -176,7 +176,7 @@ Accepted by the lead on 2026-10-17, after the build, the device run and the inde
 - Swift has a new error, `no_runtime`, when the page script does not answer. The TS parse maps it to `failed`.
 - Review item 1: the keyboard blocks with no time bound (HB-D8).
 - Review item 2: the banner keeps one line of fixed height while a watch exists, so the page does not move when the countdown shows.
-- Review item 3: a seventh fact, `modal_open`, blocks login and otp. A spinner between the phone step and the OTP step no longer reads as done.
+- Review item 3: a seventh fact, `modal_open`, blocks login and otp. A spinner between the phone step and the OTP step no longer reads as done. Because `modal_open` is a block fact, a visible modal alone also counts as the witness for a login or otp hold. So a login dialog that the reader does not name as a login wall still gets an automatic return after it closes.
 - Known gaps, accepted:
   - A hardware keyboard sends no keyboard notification. While the user types in a chore field, its block fact stays set, so no return happens.
   - A Keep control tap that comes after the read that opened the automatic resume does nothing. The log shows `accepted: false`.
