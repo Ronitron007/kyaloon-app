@@ -580,6 +580,23 @@ describe('the take-over banner between a free hold and an ask (B3-2)', () => {
     ])
   })
 
+  it('a banner view gives the trace its key and its live flag: free for the free banner, the ask key for an ask banner, and not live inside the window (N3)', () => {
+    const free = bannerOf(stateAfter(holding))
+    const shown = bannerSwapOf(NO_BANNER, free, T)
+    const ask = bannerOf(stateAfter([...holding, login]))
+    const swapped = bannerSwapOf(shown, ask, T + 40)
+    const traced = (banner: Banner | null, swap: BannerSwap, now: number) => {
+      if (banner === null) return null
+      const view = bannerViewOf(banner, null, swap, now)
+      return { key: view.key, live: view.live }
+    }
+    expect([traced(free, shown, T), traced(ask, swapped, T + 339), traced(ask, swapped, T + 340)]).toEqual([
+      { key: 'free', live: true },
+      { key: askKey(CHAT, 'toolu_login'), live: false },
+      { key: askKey(CHAT, 'toolu_login'), live: true },
+    ])
+  })
+
   it('a new banner object for the same key keeps the same swap state, so the render-phase update cannot loop', () => {
     const ask = bannerOf(stateAfter([...holding, login]))
     const shown = bannerSwapOf(bannerSwapOf(NO_BANNER, bannerOf(stateAfter(holding)), T), ask, T + 10)

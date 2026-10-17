@@ -84,4 +84,11 @@ describe('the take-over banner source', () => {
   it('the banner keys its button row by the banner key, so a press that starts on one ask cannot land on the next ask (N2)', () => {
     expect(layerSource).toMatch(/<View key=\{view\.key\} className="flex-row/)
   })
+
+  it('the banner surface carries the Debug touch trace and the free button carries the press trace (N3)', () => {
+    expect({
+      surface: /<Surface [^>]*\{\.\.\.bannerTouch\(view\.key, view\.live\)\}/.test(layerSource),
+      free: /\{\.\.\.pressHandlers\('banner', view\.key, 'free_resume', \(\) => dispatch\(\{ type: 'free_resume' \}\)\)\}/.test(layerSource),
+    }).toEqual({ surface: true, free: true })
+  })
 })

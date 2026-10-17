@@ -1,4 +1,5 @@
 import type { AskKey, Choice } from './agent-ui-model'
+import type { BannerKey } from './agent-ui-view'
 
 export interface PressHandlers {
   readonly onPress: () => void
@@ -10,7 +11,7 @@ export interface SheetMotion {
   readonly onChange?: (index: number) => void
 }
 
-export function pressHandlers(where: 'sheet' | 'banner', key: AskKey, choice: Choice, press: () => void): PressHandlers {
+export function pressHandlers(where: 'sheet' | 'banner', key: BannerKey, choice: Choice | 'free_resume', press: () => void): PressHandlers {
   if (typeof __DEV__ === 'undefined' || !__DEV__) return { onPress: press }
   return {
     onPressIn: () => console.info('agent_ui.press_in', { where, key, choice, at: Date.now() }),
@@ -29,13 +30,18 @@ export function sheetMotion(): SheetMotion {
   }
 }
 
-export interface SheetTouch {
+export interface TouchTrace {
   readonly onTouchStart?: () => void
 }
 
-export function sheetTouch(key: AskKey | null, live: boolean): SheetTouch {
+export function sheetTouch(key: AskKey | null, live: boolean): TouchTrace {
   if (typeof __DEV__ === 'undefined' || !__DEV__) return {}
   return { onTouchStart: () => console.info('agent_ui.sheet_touch', { key, live, at: Date.now() }) }
+}
+
+export function bannerTouch(key: BannerKey, live: boolean): TouchTrace {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return {}
+  return { onTouchStart: () => console.info('agent_ui.banner_touch', { key, live, at: Date.now() }) }
 }
 
 export function traceSheetState(open: boolean, live: boolean, key: AskKey | null): void {
