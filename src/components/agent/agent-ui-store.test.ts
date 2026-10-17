@@ -1093,6 +1093,7 @@ function startBatch(onStart: (chatId: string, store: AgentUiStore) => void = () 
     takeOver: async () => JSON.stringify({ ok: true, value: { mode: 'user', gen: 1 } }),
     resume: () => new Promise<string>((resolve) => resumes.push(resolve)),
     getMode: async () => JSON.stringify({ ok: true, value: { mode: 'agent', gen: 0 } }),
+    readChore: async () => JSON.stringify({ ok: false, error: 'no_view' }),
     addListener: () => ({ remove: () => undefined }),
   }
   const store = createAgentUiStore({ agent, native, consent: memoryConsent(true), debug: true, now: () => RIG_START_MS, openRun: (chatId) => calls.push(`open_run ${chatId}`), log: () => undefined })

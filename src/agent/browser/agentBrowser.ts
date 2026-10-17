@@ -1,3 +1,4 @@
+import { z } from 'zod/v4'
 import { parseContract } from '../agent-contracts'
 import type {
   CancelReply,
@@ -16,6 +17,7 @@ import type {
   StepReply,
   StepRequest,
 } from '../agent-contracts'
+import { CHORE_FACTS, type ChoreFacts } from '../runtime/chore-facts'
 
 export interface AgentBrowserNative {
   configureTask(json: string): Promise<string>
@@ -34,8 +36,9 @@ export interface ModeChangeEvent {
 
 export interface AgentBrowserModeNative {
   takeOver(): Promise<string>
-  resume(): Promise<string>
+  resume(json?: string): Promise<string>
   getMode(): Promise<string>
+  readChore(): Promise<string>
   addListener(event: 'onModeChange', listener: (event: ModeChangeEvent) => void): { remove(): void }
 }
 
@@ -45,6 +48,17 @@ export interface ModeStamp {
 }
 
 export type ModeReply = ({ readonly kind: 'mode' } & ModeStamp) | { readonly kind: 'no_view' } | { readonly kind: 'failed' }
+
+export interface ChoreFactsRead {
+  readonly kind: 'read'
+  readonly facts: ChoreFacts
+  readonly idleMs: number
+  readonly active: boolean
+  readonly keyboard: boolean
+  readonly loading: boolean
+}
+
+export type ChoreRead = ChoreFactsRead | { readonly kind: 'no_view' } | { readonly kind: 'failed' }
 
 export const NATIVE_ERROR_CODES = ['invalid_call', 'no_running_task', 'busy', 'no_view'] as const
 export type NativeErrorCode = (typeof NATIVE_ERROR_CODES)[number]
@@ -148,6 +162,31 @@ export function readModeReply(text: string): ModeReply {
 
 export function modeReplyOf(reply: Promise<string>, backstopMs: number = QUICK_CALL_BACKSTOP_MS): Promise<ModeReply> {
   return withBackstop(reply, backstopMs).then(readModeReply, (): ModeReply => ({ kind: 'failed' }))
+}
+
+const ChoreReadValue = z.strictObject({
+  facts: z.record(z.enum(CHORE_FACTS), z.boolean()),
+  idle_ms: z.number().int().nonnegative(),
+  active: z.boolean(),
+  keyboard: z.boolean(),
+  loading: z.boolean(),
+})
+
+export function readChoreReply(text: string): ChoreRead {
+  let value: unknown
+  try {
+    value = readEnvelope(text)
+  } catch (error: unknown) {
+    return error instanceof AgentBrowserError && error.code === 'no_view' ? { kind: 'no_view' } : { kind: 'failed' }
+  }
+  const parsed = ChoreReadValue.safeParse(value)
+  if (!parsed.success) return { kind: 'failed' }
+  const { facts, idle_ms: idleMs, active, keyboard, loading } = parsed.data
+  return { kind: 'read', facts, idleMs, active, keyboard, loading }
+}
+
+export function choreReadOf(call: Promise<string>, backstopMs: number = QUICK_CALL_BACKSTOP_MS): Promise<ChoreRead> {
+  return withBackstop(call, backstopMs).then(readChoreReply, (): ChoreRead => ({ kind: 'failed' }))
 }
 
 export function unwrap<R extends SchemaName>(schema: R, text: string): ContractType<R> {

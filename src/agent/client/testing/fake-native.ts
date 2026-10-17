@@ -75,6 +75,13 @@ const REFUSED_LOAD: LoadUrlReply = { ok: false, error: 'user_control', page: WIT
 const CONFIGURED = goldenValue('ConfigureTaskReply', 'ConfigureTaskReply.ok.json')
 const CLEARED = goldenValue('ClearTaskReply', 'ClearTaskReply.ok.json')
 const CANCEL_REPLY = goldenValue('CancelReply', 'CancelReply.not-running.json')
+const QUIET_PAGE = {
+  facts: { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false },
+  idle_ms: 0,
+  active: true,
+  keyboard: false,
+  loading: false,
+}
 const READ_KINDS: ReadonlySet<ActionType> = new Set(BROWSER_ACTION_CONTRACTS.filter((contract) => contract.read_kind !== null).map((contract) => contract.type))
 
 function envelope(value: unknown): string {
@@ -302,6 +309,7 @@ export function createFakeNative(log: SharedLog): FakeNative {
       takeOver: () => modeCall(process, 'takeOver', 'user'),
       resume: () => modeCall(process, 'resume', 'agent'),
       getMode: () => modeCall(process, null, null),
+      readChore: () => (dead.has(process) ? Promise.reject(new Error('killed')) : Promise.resolve(envelope(QUIET_PAGE))),
       addListener: (_event, listener) => {
         const set = listeners.get(process) ?? new Set()
         set.add(listener)
