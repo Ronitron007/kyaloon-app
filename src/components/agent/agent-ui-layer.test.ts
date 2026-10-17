@@ -75,8 +75,12 @@ describe('the Watch touch target (B2-1, B3-3)', () => {
     expect(layerSource).not.toMatch(/free_take_over/)
   })
 
-  it('the browser layer has no touch target of its own: it imports no gesture handler and uses no Pressable', () => {
-    expect({ gestures: /react-native-gesture-handler|\bGestureDetector\b|\bGesture\./.test(layerSource), pressable: /\bPressable\b/.test(layerSource) }).toEqual({ gestures: false, pressable: false })
+  it('the browser layer has no touch target of its own: it imports no gesture handler, uses no Pressable and uses no WatchTarget (N5)', () => {
+    expect({
+      gestures: /react-native-gesture-handler|\bGestureDetector\b|\bGesture\./.test(layerSource),
+      pressable: /\bPressable\b/.test(layerSource),
+      watchTarget: /\bWatchTarget\b|from '\.\/RunScreen'/.test(layerSource),
+    }).toEqual({ gestures: false, pressable: false, watchTarget: false })
   })
 })
 
