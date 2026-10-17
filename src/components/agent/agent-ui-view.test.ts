@@ -379,6 +379,18 @@ describe('the choice button rows', () => {
     })
   })
 
+  it('during the I will pay call, the card footer keeps every choice with its disabled flag, so no button vanishes and the footer keeps its height (N7)', () => {
+    const surface = surfaceOf(stateAfter([opened, tapPay]))
+    if (surface.kind !== 'ask') throw new Error(`expected an ask surface, got ${surface.kind}`)
+    expect({ pending: surface.pending, footer: askCardOf(surface, true).footer.map((button) => [button.label, button.disabled]) }).toEqual({
+      pending: true,
+      footer: [
+        ['I will pay', true],
+        ['Do not buy', false],
+      ],
+    })
+  })
+
   it('a closing card turns every button off, so a late tap answers nothing', () => {
     expect(rowOf(stateAfter([opened]), false)).toEqual([
       ['I will pay', true],
