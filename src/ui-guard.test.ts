@@ -64,6 +64,14 @@ describe('the ask sheet source', () => {
     expect(/\saccessible=\{false\}/.test(content.slice(0, content.indexOf('>\n')))).toBe(true)
   })
 
+  it('the ask sheet closes a React Native keyboard each time it opens, so the keyboard does not cover the footer (N1)', () => {
+    const askSheet = agentAskSurface.slice(agentAskSurface.indexOf('function AskSheet('), agentAskSurface.indexOf('function NoticeBlockView('))
+    expect({
+      imported: /import \{[^}]*\bKeyboard\b[^}]*\} from 'react-native'/.test(agentAskSurface),
+      onOpen: /useEffect\(\(\) => \{\s*if \(sheet\.open\) Keyboard\.dismiss\(\)\s*\}, \[sheet\.open\]\)/.test(askSheet),
+    }).toEqual({ imported: true, onOpen: true })
+  })
+
   it('the ask card renders the pinned part after the scroll body and flashes the scroll indicators when it mounts (W1)', () => {
     const scrollEnd = askCard.indexOf('</ScrollView>')
     expect({ pinnedAfterScroll: scrollEnd >= 0 && askCard.indexOf('card.pinned') > scrollEnd, flash: /\.flashScrollIndicators\(\)/.test(askCard) }).toEqual({ pinnedAfterScroll: true, flash: true })

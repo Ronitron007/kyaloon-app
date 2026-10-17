@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { Linking, ScrollView, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native'
+import { Keyboard, Linking, ScrollView, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native'
 import { BottomSheet, Button, LinkButton, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
@@ -179,6 +179,9 @@ function AskSheet({ surface, onOpenChat, dispatch }: AskSheetProps): ReactElemen
   const sheet = sheetOf(kept, surface, now)
   if (sheet !== kept) setKept(sheet)
   const wake = sheetWakeIn(sheet, now)
+  useEffect(() => {
+    if (sheet.open) Keyboard.dismiss()
+  }, [sheet.open])
   useEffect(() => {
     if (wake === null) return
     const timer = setTimeout(() => setTick((tick) => tick + 1), wake)
