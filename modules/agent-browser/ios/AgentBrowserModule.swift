@@ -35,7 +35,12 @@ public final class AgentBrowserModule: Module {
       .runOnQueue(Self.work)
     AsyncFunction("takeOver") { () -> String in DispatchQueue.main.sync { AgentBrowserController.modeReply { $0.takeOver() } } }
       .runOnQueue(Self.work)
-    AsyncFunction("resume") { () -> String in DispatchQueue.main.sync { AgentBrowserController.modeReply { $0.resume() } } }
+    AsyncFunction("resume") { (json: String?) -> String in DispatchQueue.main.sync { AgentBrowserController.resumeReply(json) } }
+      .runOnQueue(Self.work)
+    AsyncFunction("readChore") { () -> String in
+      guard let controller = DispatchQueue.main.sync(execute: { AgentBrowserController.current }) else { return BrowserBridge.error(.noView) }
+      return controller.readChore()
+    }
       .runOnQueue(Self.work)
 
     View(AgentBrowserView.self) {

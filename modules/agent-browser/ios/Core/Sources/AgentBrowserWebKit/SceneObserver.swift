@@ -6,6 +6,7 @@ import AgentBrowserLogic
 
 public final class SceneObserver {
   public let activity: AppActivity
+  public var onActivate: (() -> Void)?
   private var ownScene: () -> AnyObject? = { nil }
   private var tokens: [NSObjectProtocol] = []
 
@@ -38,6 +39,7 @@ public final class SceneObserver {
   private func apply(_ notification: Notification, active: Bool) {
     guard let scene = ownScene(), let object = notification.object as AnyObject?, object === scene else { return }
     activity.set(active: active)
+    if active { onActivate?() }
   }
 }
 #endif
