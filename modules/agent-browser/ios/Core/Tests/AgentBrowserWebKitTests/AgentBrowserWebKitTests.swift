@@ -15,6 +15,15 @@ final class AgentBrowserWebKitTests: XCTestCase {
     XCTAssertEqual(facts.tabCount, 1)
   }
 
+  func testTheUserAgentIsTheMobileSafariUserAgentOfTheDevicePlusTheAgentToken() {
+    let driver = WebKitPageDriver(dataStoreId: UUID())
+    loadHTMLWithHistory(driver, "<title>ua</title>", base: "https://blinkit.com/ua")
+    let agent = evaluate("navigator.userAgent", in: .page, on: driver.activeWebView)
+    let os = ProcessInfo.processInfo.operatingSystemVersion
+    let shape = #"^Mozilla/5\.0 \(iPhone; CPU iPhone OS \d+(_\d+)* like Mac OS X\) AppleWebKit/605\.1\.15 \(KHTML, like Gecko\) Version/\#(os.majorVersion)\.\#(os.minorVersion) Mobile/15E148 Safari/604\.1 Agent/Kyaloon$"#
+    XCTAssertNotNil(agent.range(of: shape, options: .regularExpression), agent)
+  }
+
   func testGoBackWithNoHistoryIsNoHistory() {
     let driver = WebKitPageDriver(dataStoreId: UUID())
     XCTAssertNil(offMainThread { driver.backURL() })
