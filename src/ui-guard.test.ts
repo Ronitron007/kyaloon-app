@@ -101,11 +101,15 @@ describe('the run screen source', () => {
 describe('the return bar source (CC-D7)', () => {
   it('the return bar sits in the KeyboardStickyView right above the composer, so it never scrolls away', () => {
     const sticky = chatScreen.slice(chatScreen.indexOf('<KeyboardStickyView'), chatScreen.indexOf('</KeyboardStickyView>'))
-    expect(/<PageReturnBar activeChatId=\{activeChatId\} \/>\s*<ChatComposer/.test(sticky)).toBe(true)
+    expect(/<PageReturnBar activeChatId=\{activeChatId\} onOpen=\{openRun\} \/>\s*<ChatComposer/.test(sticky)).toBe(true)
   })
 
-  it('the bar opens the page of its target chat with openRun and does not switch the chat', () => {
-    expect({ open: /onPress=\{\(\) => openRun\(target\.chatId\)\}/.test(pageReturnBar), switch: /switchConversation|openChat/.test(pageReturnBar) }).toEqual({ open: true, switch: false })
+  it('the bar opens the page of its target chat with the opener that the screen gives, openRun on the chat screen, and does not switch the chat', () => {
+    expect({
+      open: /onPress=\{\(\) => onOpen\(target\.chatId\)\}/.test(pageReturnBar),
+      chat: /import \{ openRun \} from '\.\.\/agent\/agent-routes'/.test(chatScreen),
+      switch: /switchConversation|openChat/.test(pageReturnBar),
+    }).toEqual({ open: true, chat: true, switch: false })
   })
 
   it('the closed Start card says Show the page, like the return bar', () => {
@@ -114,6 +118,11 @@ describe('the return bar source (CC-D7)', () => {
 })
 
 describe('the agent lab source (CC open question 3)', () => {
+  it('the lab panel shows the return bar, and the bar maps Show the page to route_focused, so a device check sees the bar when the lab route is chat (D3)', () => {
+    const panel = agentLab.slice(agentLab.indexOf('function LabNode22Panel('), agentLab.indexOf('function LabWatchTarget('))
+    expect(/<PageReturnBar activeChatId=\{LAB_CHAT_ID\} onOpen=\{\(chatId\) => dispatch\(\{ type: 'route_focused', chatId \}\)\} \/>/.test(panel)).toBe(true)
+  })
+
   it('the lab maps Back to chat to route_blurred, and puts its Watch target over the whole lab only while the page shows in Watch, so the lab controls stay reachable when the page hides', () => {
     const target = agentLab.slice(agentLab.indexOf('function LabWatchTarget('), agentLab.indexOf('export default function AgentLab('))
     expect({

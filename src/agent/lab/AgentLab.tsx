@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AgentBrowserModule, AgentBrowserView } from '../../../modules/agent-browser'
 import { AgentBrowserLayer } from '../../components/agent/AgentBrowserLayer'
 import { AgentUiProvider, useAgentUiDispatch, useAgentUiState } from '../../components/agent/AgentUiProvider'
+import { PageReturnBar } from '../../components/agent/PageReturnBar'
 import { StepFeed, WatchTarget } from '../../components/agent/RunScreen'
 import { StartCard } from '../../components/agent/StartCard'
 import { presentationOf, watchTargetOf } from '../../components/agent/agent-ui-model'
@@ -114,6 +115,7 @@ function LabNode22Panel(): ReactElement {
         <Button.Label>{routed ? 'Route: run screen' : 'Route: chat'}</Button.Label>
       </Button>
       {startId === null ? null : <StartCard chatId={LAB_CHAT_ID} toolUseId={startId} decoded={null} />}
+      <PageReturnBar activeChatId={LAB_CHAT_ID} onOpen={(chatId) => dispatch({ type: 'route_focused', chatId })} />
       <StepFeed chatId={LAB_CHAT_ID} />
     </View>
   )

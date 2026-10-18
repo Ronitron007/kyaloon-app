@@ -4,12 +4,16 @@ import { Button } from 'heroui-native'
 import { RETURN_COPY } from './agent-ui-copy'
 import { returnViewOf } from './agent-ui-dock'
 import { returnOf, type AgentUiState } from './agent-ui-model'
-import { openRun } from './agent-routes'
 import { DockMarkFace } from './AgentDock'
 import { useAgentUiSelector } from './AgentUiProvider'
 import { sameData } from './same-data'
 
-export function PageReturnBar({ activeChatId }: { readonly activeChatId: string | null }): ReactElement | null {
+interface PageReturnBarProps {
+  readonly activeChatId: string | null
+  readonly onOpen: (chatId: string) => void
+}
+
+export function PageReturnBar({ activeChatId, onOpen }: PageReturnBarProps): ReactElement | null {
   const select = useCallback((state: AgentUiState) => returnOf(state, activeChatId), [activeChatId])
   const target = useAgentUiSelector(select, sameData)
   if (target === null) return null
@@ -18,7 +22,7 @@ export function PageReturnBar({ activeChatId }: { readonly activeChatId: string 
     <View className="px-4 pb-3">
       <View>
         <View className="absolute -bottom-[3px] -right-[3px] left-[3px] top-[3px] rounded-lg bg-foreground" />
-        <Button variant="ghost" className="h-auto flex-wrap items-center justify-start gap-3 rounded-lg border-2 border-foreground bg-surface px-3 py-3" onPress={() => openRun(target.chatId)}>
+        <Button variant="ghost" className="h-auto flex-wrap items-center justify-start gap-3 rounded-lg border-2 border-foreground bg-surface px-3 py-3" onPress={() => onOpen(target.chatId)}>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" className="size-9">
             <DockMarkFace mark={view.mark} small />
           </View>
