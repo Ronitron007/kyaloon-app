@@ -1,0 +1,533 @@
+import { fc, test } from '@fast-check/vitest'
+import { describe, expect, it } from 'vitest'
+import type { TaskState } from '../../agent/agent-contracts'
+import { rigTask, rigUuid } from '../../agent/client/testing/client-rig'
+import { HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
+import { TAP_PAY, UPI_FALLBACK } from './agent-ui-copy'
+import {
+  DEFAULT_SPOT,
+  DOCK,
+  NO_SLOT,
+  bandOf,
+  circleAt,
+  dockLayoutOf,
+  dockPanOf,
+  dockTapOf,
+  dockViewOf,
+  dockWakeIn,
+  labelSlotOf,
+  returnViewOf,
+  slotSwapOf,
+  spotOf,
+  uiActionOf,
+  type DockGeometry,
+  type DockPanBuilder,
+  type DockPanEvent,
+  type DockShown,
+  type DockSpot,
+  type DockView,
+  type SlotSwap,
+} from './agent-ui-dock'
+import { askKey, dockOf, initialState, reduceAgentUi, type AgentUiState, type SystemEvent, type UiAction } from './agent-ui-model'
+import type { WatchTapBuilder } from './agent-ui-view'
+
+const CHAT = 'chat-a'
+const T = 1_760_000_000_000
+const LOGIN = askKey(CHAT, 'toolu_login')
+const PAY = askKey(CHAT, 'toolu_pay')
+const USER = { kind: 'mode', mode: 'user', gen: 1 } as const
+
+function task(status: TaskState['status']): TaskState {
+  return rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status })
+}
+
+function stateAfter(events: readonly (UiAction | SystemEvent)[], at = T): AgentUiState {
+  return events.reduce((state, event) => reduceAgentUi(state, { ...event, at }).state, initialState(true))
+}
+
+const WATCHING: readonly (UiAction | SystemEvent)[] = [
+  { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT },
+  { type: 'route_focused', chatId: CHAT },
+  { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('running'), step: null }] },
+]
+
+const FREE_HOLD: readonly (UiAction | SystemEvent)[] = [...WATCHING, { type: 'free_take_over' }, { type: 'mode_replied', seq: 1, reply: USER }]
+
+const LOGIN_OPENED: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_login', recovered: false, input: HANDOFF_SEEDS.login } }
+
+const LOGIN_HELD: readonly (UiAction | SystemEvent)[] = [...WATCHING, LOGIN_OPENED, { type: 'choose', key: LOGIN, choice: 'take_over' }, { type: 'mode_replied', seq: 1, reply: USER }]
+
+const PAYING: readonly (UiAction | SystemEvent)[] = [
+  ...WATCHING,
+  { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: false, input: PAYMENT_SEEDS.plain } },
+  { type: 'choose', key: PAY, choice: 'pay' },
+  { type: 'mode_replied', seq: 1, reply: USER },
+]
+
+function shown(state: AgentUiState): DockShown {
+  const dock = dockOf(state)
+  if (dock.kind !== 'dock') throw new Error('expected a dock')
+  return dock
+}
+
+function settled(dock: DockShown): SlotSwap {
+  return { key: labelSlotOf(dock), settleAt: null }
+}
+
+function viewOf(events: readonly (UiAction | SystemEvent)[], now = T + 1_000): DockView {
+  const dock = shown(stateAfter(events))
+  return dockViewOf(dock, settled(dock), now)
+}
+
+function labelOf(view: DockView) {
+  const label = view.label
+  return label === null ? null : { lines: label.lines, button: label.button === null ? null : { label: label.button.label, kind: label.button.action.kind, disabled: label.button.disabled } }
+}
+
+function panelButtonsOf(view: DockView) {
+  return view.panel?.buttons.map((button) => [button.label, button.disabled]) ?? null
+}
+
+describe('the dock label (CC label table)', () => {
+  it('Watch with nothing waiting shows the circle alone, with the agent mark and no label', () => {
+    const view = viewOf(WATCHING)
+    expect({ mark: view.mark, label: view.label, panel: view.panel, expanded: view.expanded, scrim: view.scrim }).toEqual({ mark: 'agent', label: null, panel: null, expanded: false, scrim: false })
+  })
+
+  it('Watch with a failed free take-over shows the notice with no button', () => {
+    expect(labelOf(viewOf([...WATCHING, { type: 'free_take_over' }, { type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } }]))).toEqual({ lines: ['The browser is not ready. Try again.'], button: null })
+  })
+
+  it('a free hold says that the user is in control and offers Resume agent, and a failed resume adds the notice', () => {
+    const failed = [...FREE_HOLD, { type: 'free_resume' } as const, { type: 'mode_replied', seq: 2, reply: { kind: 'failed' } } as const]
+    expect({ hold: labelOf(viewOf(FREE_HOLD)), mark: viewOf(FREE_HOLD).mark, failed: labelOf(viewOf(failed)) }).toEqual({
+      hold: { lines: ['You are in control.'], button: { label: 'Resume agent', kind: 'free_resume', disabled: false } },
+      mark: 'you',
+      failed: { lines: ['You are in control.', 'The browser is not ready. Try again.'], button: { label: 'Resume agent', kind: 'free_resume', disabled: false } },
+    })
+  })
+
+  it('a stopped hold says that the agent stopped and offers Close', () => {
+    expect(labelOf(viewOf([...FREE_HOLD, { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('expired'), step: null }] }]))).toEqual({
+      lines: ['The agent stopped.'],
+      button: { label: 'Close', kind: 'free_resume', disabled: false },
+    })
+  })
+
+  it('a held login shows the card title and Resume', () => {
+    expect(labelOf(viewOf(LOGIN_HELD))).toEqual({ lines: ['Log in to the store'], button: { label: 'Resume', kind: 'choose', disabled: false } })
+  })
+
+  it('a countdown shows the seconds with Keep control, and a kept hold shows You keep control with Resume', () => {
+    const dock = shown(stateAfter(LOGIN_HELD))
+    const countdown: DockShown = { ...dock, handBack: { kind: 'countdown', endsAt: T + 2_500 } }
+    const kept: DockShown = { ...dock, handBack: { kind: 'kept' } }
+    expect({ countdown: labelOf(dockViewOf(countdown, settled(countdown), T)), kept: labelOf(dockViewOf(kept, settled(kept), T)) }).toEqual({
+      countdown: { lines: ['The agent continues in 3 s.'], button: { label: 'Keep control', kind: 'keep_control', disabled: false } },
+      kept: { lines: ['You keep control.'], button: { label: 'Resume', kind: 'choose', disabled: false } },
+    })
+  })
+
+  it('a resume that failed shows the card title, the notice and Resume', () => {
+    expect(labelOf(viewOf([...LOGIN_HELD, { type: 'choose', key: LOGIN, choice: 'resume' }, { type: 'mode_replied', seq: 2, reply: { kind: 'no_view' } }]))).toEqual({
+      lines: ['Log in to the store', 'The browser is not ready. Try again.'],
+      button: { label: 'Resume', kind: 'choose', disabled: false },
+    })
+  })
+
+  it('while the page goes back to the agent, the label has one line and no button, and the mark is the agent', () => {
+    const view = viewOf([...LOGIN_HELD, { type: 'choose', key: LOGIN, choice: 'resume' }])
+    expect({ label: labelOf(view), mark: view.mark }).toEqual({ label: { lines: ['The page goes back to the agent.'], button: null }, mark: 'agent' })
+  })
+
+  it('the paying label holds Pay on the page and UPI_FALLBACK with I paid, with the panel closed and with the panel open (N22-D9)', () => {
+    const closed = viewOf(PAYING)
+    const open = viewOf([...PAYING, { type: 'dock_toggled' }])
+    expect({ closed: labelOf(closed), open: labelOf(open), panelLines: open.panel?.lines }).toEqual({
+      closed: { lines: ['Pay on the page.', UPI_FALLBACK], button: { label: 'I paid', kind: 'choose', disabled: false } },
+      open: { lines: ['Pay on the page.', UPI_FALLBACK], button: { label: 'I paid', kind: 'choose', disabled: false } },
+      panelLines: ['You are in control. Pay on the page.', TAP_PAY, UPI_FALLBACK],
+    })
+  })
+
+  it('an asking ask gives the needs-you mark, and the dock offers no answer to it', () => {
+    const view = viewOf([...WATCHING, { type: 'ask_opened', request: { tool: 'confirm_listing', chatId: CHAT, toolUseId: 'toolu_listing', recovered: false, input: LISTING_SEEDS.unsure } }, { type: 'dock_toggled' }])
+    expect({ mark: view.mark, label: view.label, buttons: panelButtonsOf(view) }).toEqual({
+      mark: 'needs_you',
+      label: null,
+      buttons: [
+        ['Take over', true],
+        ['Back to chat', false],
+      ],
+    })
+  })
+})
+
+describe('the dock panel', () => {
+  it('in Watch the panel holds the status, the now line, the last three steps, Take over and Back to chat', () => {
+    const steps = ['s0', 's1', 's2', 's3', 's4'].map((id): SystemEvent => ({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('running'), step: { toolUseId: id, statusLine: `step ${id}`, results: [{ index: 0, type: 'click', status: 'ok', ms: 10 }] } }] }))
+    const view = viewOf([...WATCHING, ...steps, { type: 'dock_toggled' }])
+    expect({ title: view.panel?.title, lines: view.panel?.lines, steps: view.panel?.steps.map((line) => line.statusLine), buttons: panelButtonsOf(view), expanded: view.expanded, scrim: view.scrim }).toEqual({
+      title: 'The agent works in the store.',
+      lines: ['Working in the store'],
+      steps: ['step s2', 'step s3', 'step s4'],
+      buttons: [
+        ['Take over', false],
+        ['Back to chat', false],
+      ],
+      expanded: true,
+      scrim: false,
+    })
+  })
+
+  it('every panel button is off for 300 ms after the panel opens, so a double tap on the circle cannot hit Take over', () => {
+    const state = stateAfter([...WATCHING, { type: 'dock_toggled' }])
+    const dock = shown(state)
+    expect([T, T + 299, T + 300].map((now) => panelButtonsOf(dockViewOf(dock, settled(dock), now)))).toEqual([
+      [
+        ['Take over', true],
+        ['Back to chat', true],
+      ],
+      [
+        ['Take over', true],
+        ['Back to chat', true],
+      ],
+      [
+        ['Take over', false],
+        ['Back to chat', false],
+      ],
+    ])
+  })
+
+  it('a held login panel holds every choice and Keep control, and no Back to chat, because a take-over shows on every route', () => {
+    const view = viewOf([...LOGIN_HELD, { type: 'dock_toggled' }])
+    expect({ title: view.panel?.title, lines: view.panel?.lines, buttons: panelButtonsOf(view), scrim: view.scrim }).toEqual({
+      title: 'Log in to the store',
+      lines: ['You are in control. The agent cannot see the page. Tap Resume when you finish.'],
+      buttons: [
+        ['Resume', false],
+        ['I cannot do this', false],
+        ['End task', false],
+        ['Keep control', false],
+      ],
+      scrim: true,
+    })
+  })
+
+  it('the paying panel holds I paid, I did not pay and Give control back, and never I will pay (N22-R25)', () => {
+    expect(panelButtonsOf(viewOf([...PAYING, { type: 'dock_toggled' }]))).toEqual([
+      ['I paid', false],
+      ['I did not pay', false],
+      ['Give control back', false],
+    ])
+  })
+
+  it('while a held ask resumes on the chat route, the panel keeps the exits on and Resume off (N22-R35)', () => {
+    const view = viewOf([...LOGIN_HELD, { type: 'route_blurred', chatId: CHAT }, { type: 'choose', key: LOGIN, choice: 'resume' }, { type: 'dock_toggled' }])
+    expect({ label: labelOf(view), buttons: panelButtonsOf(view) }).toEqual({
+      label: { lines: ['The page goes back to the agent.'], button: null },
+      buttons: [
+        ['Resume', true],
+        ['I cannot do this', false],
+        ['End task', false],
+      ],
+    })
+  })
+})
+
+describe('the label slot', () => {
+  it('a new label slot is off at 299 ms and on at 300 ms, also when it appears after none, and the same key keeps the same object', () => {
+    const free = shown(stateAfter(FREE_HOLD))
+    const appeared = slotSwapOf(NO_SLOT, labelSlotOf(free), T)
+    const login = shown(stateAfter([...FREE_HOLD, LOGIN_OPENED]))
+    const swapped = slotSwapOf(appeared, labelSlotOf(login), T + 1_000)
+    const button = (dock: DockShown, swap: SlotSwap, now: number) => {
+      const label = dockViewOf(dock, swap, now).label
+      return label?.button === null || label === null ? null : [label.button.label, label.button.disabled]
+    }
+    expect({
+      appeared: [button(free, appeared, T + 299), button(free, appeared, T + 300)],
+      swapped: [button(login, swapped, T + 1_299), button(login, swapped, T + 1_300)],
+      same: slotSwapOf(swapped, labelSlotOf(login), T + 5_000) === swapped,
+      gone: slotSwapOf(swapped, null, T + 6_000),
+    }).toEqual({
+      appeared: [
+        ['Resume agent', true],
+        ['Resume agent', false],
+      ],
+      swapped: [
+        ['Resume', true],
+        ['Resume', false],
+      ],
+      same: true,
+      gone: NO_SLOT,
+    })
+  })
+
+  it('the swap from Resume to Keep control changes the slot, so a Resume tap cannot land on Keep control', () => {
+    const dock = shown(stateAfter(LOGIN_HELD))
+    const countdown: DockShown = { ...dock, handBack: { kind: 'countdown', endsAt: T + 2_500 } }
+    expect({ resume: labelSlotOf(dock), keep: labelSlotOf(countdown) }).toEqual({ resume: `take_over:${CHAT}:${LOGIN}|choose`, keep: `take_over:${CHAT}:${LOGIN}|keep_control` })
+  })
+
+  it('a label with a stale swap keeps its button off', () => {
+    const dock = shown(stateAfter(LOGIN_HELD))
+    expect(dockViewOf(dock, { key: `take_over:${CHAT}:free|free_resume`, settleAt: null }, T + 10_000).label?.button?.disabled).toBe(true)
+  })
+
+  it('dockWakeIn gives the earliest of the label settle, the panel settle and the next countdown second', () => {
+    const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
+    const counting: DockShown = { ...open, handBack: { kind: 'countdown', endsAt: T + 2_500 } }
+    expect({
+      label: dockWakeIn(open, { key: labelSlotOf(open), settleAt: T + 120 }, T),
+      panel: dockWakeIn(open, settled(open), T + 100),
+      countdown: dockWakeIn(counting, settled(counting), T + 400),
+      none: dockWakeIn(open, settled(open), T + 400),
+    }).toEqual({ label: 120, panel: 200, countdown: 100, none: null })
+  })
+})
+
+const PHONES: readonly DockGeometry[] = [
+  { width: 390, height: 844, top: 47, bottom: 34, keyboard: 0 },
+  { width: 390, height: 844, top: 47, bottom: 34, keyboard: 336 },
+  { width: 375, height: 667, top: 20, bottom: 0, keyboard: 0 },
+  { width: 375, height: 667, top: 20, bottom: 0, keyboard: 260 },
+  { width: 430, height: 932, top: 59, bottom: 34, keyboard: 0 },
+]
+
+const arbGeometry = fc.record({
+  width: fc.integer({ min: 320, max: 1024 }),
+  height: fc.integer({ min: 568, max: 1366 }),
+  top: fc.integer({ min: 0, max: 62 }),
+  bottom: fc.integer({ min: 0, max: 40 }),
+  keyboard: fc.oneof(fc.constant(0), fc.integer({ min: 200, max: 420 })),
+})
+
+const arbSpot: fc.Arbitrary<DockSpot> = fc.record({ side: fc.constantFrom<'left' | 'right'>('left', 'right'), at: fc.double({ min: -1, max: 2, noNaN: true }) })
+
+function circleRules(spot: DockSpot, g: DockGeometry) {
+  const circle = circleAt(spot, g)
+  const floor = g.height - Math.max(g.bottom + DOCK.footBand, g.keyboard + DOCK.keyGap)
+  const room = floor - DOCK.size >= g.top + DOCK.headBand
+  return {
+    size: [circle.width, circle.height],
+    edges: circle.x >= DOCK.edge && circle.x + circle.width <= g.width - DOCK.edge,
+    head: circle.y >= g.top + DOCK.headBand,
+    foot: !room || circle.y + circle.height <= floor,
+  }
+}
+
+describe('the dock geometry (CC-D6)', () => {
+  it('the band clears the store header, the store bar and the keyboard', () => {
+    expect(PHONES.map(bandOf)).toEqual([
+      { top: 159, bottom: 662 },
+      { top: 159, bottom: 444 },
+      { top: 132, bottom: 519 },
+      { top: 132, bottom: 343 },
+      { top: 171, bottom: 750 },
+    ])
+  })
+
+  it('the circle stays out of the edge strips, both bands and the keyboard, also at 375 by 667', () => {
+    for (const g of PHONES) {
+      for (const spot of [DEFAULT_SPOT, { side: 'left', at: 0 }, { side: 'right', at: 1 }] as const) expect(circleRules(spot, g)).toEqual({ size: [52, 52], edges: true, head: true, foot: true })
+    }
+  })
+
+  test.prop([arbSpot, arbGeometry])('the circle stays out of the edge strips, both bands and the keyboard for any spot and phone', (spot, g) => {
+    expect(circleRules(spot, g)).toEqual({ size: [52, 52], edges: true, head: true, foot: true })
+  })
+
+  it('the default spot is the right edge at 30 percent of the band', () => {
+    expect(circleAt(DEFAULT_SPOT, PHONES[0] ?? PHONES[1]!)).toEqual({ x: 318, y: 310, width: 52, height: 52 })
+  })
+
+  it('spotOf snaps to the nearer edge after the 0.1 s fling, and keeps the place along the band', () => {
+    const g = PHONES[0]!
+    expect([
+      spotOf({ x: 100, y: 159, vx: 0 }, g),
+      spotOf({ x: 200, y: 662, vx: 0 }, g),
+      spotOf({ x: 100, y: 410, vx: 1_500 }, g),
+      spotOf({ x: 300, y: 0, vx: -2_000 }, g),
+      spotOf({ x: 300, y: 2_000, vx: 0 }, g),
+    ]).toEqual([
+      { side: 'left', at: 0 },
+      { side: 'right', at: 1 },
+      { side: 'right', at: (410 - 159) / 503 },
+      { side: 'left', at: 0 },
+      { side: 'right', at: 1 },
+    ])
+  })
+
+  test.prop([fc.record({ x: fc.integer({ min: -100, max: 500 }), y: fc.integer({ min: -100, max: 1_000 }), vx: fc.integer({ min: -3_000, max: 3_000 }) }), arbGeometry])('a dropped circle always lands on an edge inside the band', (drop, g) => {
+    const spot = spotOf(drop, g)
+    expect({ at: spot.at >= 0 && spot.at <= 1, rules: circleRules(spot, g) }).toEqual({ at: true, rules: { size: [52, 52], edges: true, head: true, foot: true } })
+  })
+})
+
+function extentOf(style: unknown, g: DockGeometry): readonly [number, number] {
+  if (typeof style !== 'object' || style === null) throw new Error('expected a style object')
+  const box = new Map(Object.entries(style))
+  const maxHeight = Number(box.get('maxHeight'))
+  const top = box.get('top')
+  const bottom = box.get('bottom')
+  if (typeof top === 'number') return [top, top + maxHeight]
+  if (typeof bottom === 'number') return [g.height - bottom - maxHeight, g.height - bottom]
+  throw new Error('expected top or bottom')
+}
+
+describe('the dock layout', () => {
+  const panelOpen = viewOf([...LOGIN_HELD, { type: 'dock_toggled' }])
+  const watchOpen = viewOf([...WATCHING, { type: 'dock_toggled' }])
+
+  const arbRoomy = arbGeometry.filter((g) => bandOf(g).bottom > bandOf(g).top)
+
+  test.prop([arbSpot, arbRoomy])('the label and an open panel never overlap, and both stay inside the safe area', (spot, g) => {
+    const layout = dockLayoutOf(panelOpen, spot, g)
+    if (layout.label === null || layout.panel === null) throw new Error('expected a label and a panel')
+    const label = extentOf(layout.label, g)
+    const panel = extentOf(layout.panel.style, g)
+    const safe = [g.top, g.height - Math.max(g.bottom, g.keyboard)]
+    expect({
+      apart: label[1] <= panel[0] || panel[1] <= label[0],
+      inside: [label, panel].every(([from, to]) => from >= (safe[0] ?? 0) && to <= (safe[1] ?? 0)),
+      maxHeight: layout.panel.maxHeight === panel[1] - panel[0],
+    }).toEqual({ apart: true, inside: true, maxHeight: true })
+  })
+
+  test.prop([arbSpot, arbGeometry])('Watch gets no scrim for any spot and phone, so the dock never takes the iOS 26 back swipe (N22-R54)', (spot, g) => {
+    expect([dockLayoutOf(watchOpen, spot, g).scrim, dockLayoutOf(viewOf(WATCHING), spot, g).scrim, dockLayoutOf(null, spot, g).scrim]).toEqual([false, false, false])
+  })
+
+  it('a take-over with the panel open gets the scrim, and a closed panel gets none', () => {
+    expect([dockLayoutOf(panelOpen, DEFAULT_SPOT, PHONES[0]!).scrim, dockLayoutOf(viewOf(LOGIN_HELD), DEFAULT_SPOT, PHONES[0]!).scrim]).toEqual([true, false])
+  })
+
+  it('the label sits beside the circle toward the middle, and the panel aligns with the circle side', () => {
+    const g = PHONES[0]!
+    const right = dockLayoutOf(panelOpen, DEFAULT_SPOT, g)
+    const left = dockLayoutOf(panelOpen, { side: 'left', at: 0.3 }, g)
+    expect({ right: [right.label, right.panel?.style], left: [left.label, left.panel?.style] }).toEqual({
+      right: [
+        { position: 'absolute', right: 80, maxWidth: 290, bottom: 482, maxHeight: 303 },
+        { position: 'absolute', right: 20, width: 350, top: 370, maxHeight: 428 },
+      ],
+      left: [
+        { position: 'absolute', left: 80, maxWidth: 290, bottom: 482, maxHeight: 303 },
+        { position: 'absolute', left: 20, width: 350, top: 370, maxHeight: 428 },
+      ],
+    })
+  })
+})
+
+interface RecordingPan extends DockPanBuilder<RecordingPan> {
+  readonly config: Map<string, unknown>
+  readonly handlers: Map<string, (event: DockPanEvent, success: boolean) => void>
+}
+
+function recordingPan(): RecordingPan {
+  const config = new Map<string, unknown>()
+  const handlers = new Map<string, (event: DockPanEvent, success: boolean) => void>()
+  const pan: RecordingPan = {
+    config,
+    handlers,
+    runOnJS: (value) => {
+      config.set('runOnJS', value)
+      return pan
+    },
+    minDistance: (value) => {
+      config.set('minDistance', value)
+      return pan
+    },
+    onStart: (callback) => {
+      handlers.set('start', () => callback(null))
+      return pan
+    },
+    onUpdate: (callback) => {
+      handlers.set('update', (event) => callback(event))
+      return pan
+    },
+    onEnd: (callback) => {
+      handlers.set('end', callback)
+      return pan
+    },
+  }
+  return pan
+}
+
+interface RecordingTap extends WatchTapBuilder<RecordingTap> {
+  readonly config: Map<string, unknown>
+  readonly ends: ((event: unknown, success: boolean) => void)[]
+}
+
+function recordingTap(): RecordingTap {
+  const config = new Map<string, unknown>()
+  const ends: ((event: unknown, success: boolean) => void)[] = []
+  const setting = (name: string) => (value: unknown) => {
+    config.set(name, value)
+    return tap
+  }
+  const tap: RecordingTap = {
+    config,
+    ends,
+    runOnJS: setting('runOnJS'),
+    enabled: setting('enabled'),
+    maxDistance: setting('maxDistance'),
+    maxDuration: setting('maxDuration'),
+    onEnd: (callback) => {
+      ends.push(callback)
+      return tap
+    },
+  }
+  return tap
+}
+
+describe('the circle gestures (CC-D6)', () => {
+  it('the pan starts at 10 pt and the tap fails at 10 pt, so a short move is a tap and a longer move is a drag', () => {
+    const pan = dockPanOf(recordingPan(), { start: () => undefined, move: () => undefined, drop: () => undefined })
+    const tap = dockTapOf(recordingTap(), () => undefined)
+    expect({ pan: Object.fromEntries(pan.config), tap: Object.fromEntries(tap.config) }).toEqual({
+      pan: { runOnJS: true, minDistance: 10 },
+      tap: { runOnJS: true, enabled: true, maxDistance: 10, maxDuration: 60_000 },
+    })
+  })
+
+  it('the pan reports the start, each move and the drop with the fling speed, and the tap toggles only at the end of a tap that succeeds', () => {
+    const seen: string[] = []
+    const pan = dockPanOf(recordingPan(), { start: () => seen.push('start'), move: (dx, dy) => seen.push(`move ${dx} ${dy}`), drop: (dx, dy, vx) => seen.push(`drop ${dx} ${dy} ${vx}`) })
+    const event: DockPanEvent = { translationX: -40, translationY: 12, velocityX: -900 }
+    pan.handlers.get('start')?.(event, true)
+    pan.handlers.get('update')?.(event, true)
+    pan.handlers.get('end')?.(event, false)
+    const tap = dockTapOf(recordingTap(), () => seen.push('toggle'))
+    for (const end of tap.ends) {
+      end(null, false)
+      end(null, true)
+    }
+    expect(seen).toEqual(['start', 'move -40 12', 'drop -40 12 -900', 'toggle'])
+  })
+})
+
+describe('the dock actions and the return bar', () => {
+  it('each dock action maps to one UI action, and Back to chat maps to none, because the route owns it', () => {
+    expect([
+      uiActionOf({ kind: 'choose', key: LOGIN, choice: 'resume' }),
+      uiActionOf({ kind: 'free_resume' }),
+      uiActionOf({ kind: 'keep_control', key: LOGIN }),
+      uiActionOf({ kind: 'take_over' }),
+      uiActionOf({ kind: 'back' }),
+    ]).toEqual([{ type: 'choose', key: LOGIN, choice: 'resume' }, { type: 'free_resume' }, { type: 'keep_control', key: LOGIN }, { type: 'free_take_over' }, null])
+  })
+
+  it('the return bar shows the status and the newest step, or that the agent needs you, or that the task is in another chat', () => {
+    expect([
+      returnViewOf({ chatId: CHAT, status: 'running', step: 'Added to cart', needsYou: false, elsewhere: false }),
+      returnViewOf({ chatId: CHAT, status: 'needs_user', step: null, needsYou: true, elsewhere: false }),
+      returnViewOf({ chatId: CHAT, status: 'at_payment', step: 'Opened checkout', needsYou: false, elsewhere: true }),
+    ]).toEqual([
+      { mark: 'agent', line: 'The agent works in the store.', sub: 'Added to cart' },
+      { mark: 'needs_you', line: 'The agent needs you.', sub: null },
+      { mark: 'agent', line: 'Ready to pay.', sub: 'In another chat.' },
+    ])
+  })
+})

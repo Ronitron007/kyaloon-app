@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as COPY from './agent-ui-copy'
-import { COMPOSER_LOCK_COPY, HANDOFF_COPY, PAYMENT_FLAG_COPY, UPI_FALLBACK, fill, startFailureCopy } from './agent-ui-copy'
+import { COMPOSER_LOCK_COPY, DOCK_COPY, DOCK_MARK_COPY, HANDOFF_COPY, PAYMENT_FLAG_COPY, RETURN_COPY, UPI_FALLBACK, fill, startFailureCopy } from './agent-ui-copy'
 import type { StartFailure } from './agent-ui-model'
 
 type UnavailableReason = Extract<StartFailure, { readonly kind: 'unavailable' }>['reason']
@@ -64,6 +64,18 @@ describe('M4: the fixed copy', () => {
       const failure = FAILURES.find((candidate) => candidate.kind === 'unavailable' && candidate.reason === reason)
       expect(failure === undefined ? null : startFailureCopy(failure)).toBe(line)
     }
+  })
+
+  it('the dock and the return bar use the copy of the control-circle spec, in sentence case', () => {
+    expect({ dock: DOCK_COPY, marks: DOCK_MARK_COPY, back: RETURN_COPY }).toEqual({
+      dock: { circle: 'Agent controls', you: 'You are in control.', stopped: 'The agent stopped.', kept: 'You keep control.', pay: 'Pay on the page.', steps: 'Last steps' },
+      marks: {
+        agent: { glyph: 'Agent', value: 'The agent works.' },
+        you: { glyph: 'You', value: 'You are in control.' },
+        needs_you: { glyph: '?', value: 'The agent needs you.' },
+      },
+      back: { open: 'Show the page', needs_you: 'The agent needs you.', elsewhere: 'In another chat.' },
+    })
   })
 
   it('COMPOSER_LOCK_COPY has a line for each lock', () => {

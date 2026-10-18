@@ -20,6 +20,7 @@ import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/test
 import { CHOICE_LABEL } from './agent-ui-copy'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { holdsUser } from './agent-ui-state'
+import { DEFAULT_SPOT, dockLayoutOf, dockViewOf, labelSlotOf, uiActionOf, type DockButton, type DockShown, type DockView } from './agent-ui-dock'
 import {
   ANSWER_TABLE,
   FEED_LIMIT,
@@ -2776,6 +2777,50 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
       if (event.type !== 'watch_tapped') continue
       if (panelOpenOf(before)) expect({ effects, after }).toEqual({ effects: [], after: { ...before, dock: { panel: null } } })
       else expect({ effects, after }).toEqual(((reduced) => ({ effects: reduced.effects, after: reduced.state }))(reduceAgentUi(before, { type: 'free_take_over', at: event.at })))
+    }
+  })
+
+  const PAY_CHOICE: ReadonlySet<Choice> = new Set(['pay'])
+
+  function openView(dock: DockShown): DockView {
+    const open: DockShown = { ...dock, panel: { openedAt: AT } }
+    return dockViewOf(open, { key: labelSlotOf(open), settleAt: null }, AT + 10_000)
+  }
+
+  function buttonsOf(view: DockView): readonly DockButton[] {
+    return [...(view.label?.button === null || view.label === null ? [] : [view.label.button]), ...(view.panel?.buttons ?? [])]
+  }
+
+  test.prop([arbScript], params(300))('no dock button answers an asking ask or carries pay, so "I will pay" stays on the review card (CC-D5, N22-R25)', (commands) => {
+    for (const { after } of traceOf(commands)) {
+      const dock = dockOf(after)
+      if (dock.kind !== 'dock') continue
+      for (const button of buttonsOf(openView(dock))) {
+        if (button.action.kind !== 'choose') continue
+        const { key, choice } = button.action
+        expect({ pay: PAY_CHOICE.has(choice) || button.label === CHOICE_LABEL.pay, phase: after.asks.find((ask) => ask.key === key)?.phase }).toEqual({ pay: false, phase: expect.stringMatching(/^(taken_over|paying)$/) })
+      }
+    }
+  })
+
+  test.prop([arbScript], params(300))('every dock button that shows on acts, and every dock button that shows off does nothing (C6 for the dock)', (commands) => {
+    for (const { after } of traceOf(commands)) {
+      const dock = dockOf(after)
+      if (dock.kind !== 'dock') continue
+      for (const button of buttonsOf(openView(dock))) {
+        const action = uiActionOf(button.action)
+        if (action === null) continue
+        expect({ button: button.label, on: !button.disabled }).toEqual({ button: button.label, on: reduceAgentUi(after, { ...action, at: AT }).state !== after })
+      }
+    }
+  }, 30_000)
+
+  test.prop([arbScript], params(300))('the dock gets a scrim only in a take-over with the panel open, never in Watch or hidden (N22-R54)', (commands) => {
+    for (const { after } of traceOf(commands)) {
+      const dock = dockOf(after)
+      if (dock.kind !== 'dock') continue
+      const g = { width: 390, height: 844, top: 47, bottom: 34, keyboard: 0 }
+      expect({ presentation: dock.presentation, scrim: dockLayoutOf(openView(dock), DEFAULT_SPOT, g).scrim }).toEqual({ presentation: dock.presentation, scrim: dock.presentation === 'take_over' || dock.presentation === 'paying' })
     }
   })
 })

@@ -34,6 +34,7 @@ export {
   type AgentUiEvent,
   type AgentUiEffect,
   type ComposerLock,
+  type FeedLine,
 } from './agent-ui-state'
 export {
   canChoose,

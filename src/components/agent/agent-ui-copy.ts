@@ -1,4 +1,5 @@
 import type { ActionStatus, ApprovalKind, HandoffKind, TaskStatus } from '../../agent/agent-contracts'
+import type { DockMark } from './agent-ui-dock'
 import type { AskFamily, AskNotice, Choice, ComposerLock, HandBackView, ListingVerdict, PaymentFlag, StartFailure } from './agent-ui-model'
 
 export interface CardCopy {
@@ -239,6 +240,27 @@ export const RUN_COPY: Readonly<Record<RunKey, string>> = {
   halted: 'The agent stopped. Restart the app to continue.',
   noTask: 'No task in this chat.',
 }
+
+export const DOCK_COPY = {
+  circle: 'Agent controls',
+  you: 'You are in control.',
+  stopped: 'The agent stopped.',
+  kept: 'You keep control.',
+  pay: 'Pay on the page.',
+  steps: 'Last steps',
+} as const satisfies Record<string, string>
+
+export const DOCK_MARK_COPY: { readonly [M in DockMark]: { readonly glyph: string; readonly value: string } } = {
+  agent: { glyph: 'Agent', value: 'The agent works.' },
+  you: { glyph: 'You', value: 'You are in control.' },
+  needs_you: { glyph: '?', value: 'The agent needs you.' },
+}
+
+export const RETURN_COPY = {
+  open: 'Show the page',
+  needs_you: 'The agent needs you.',
+  elsewhere: 'In another chat.',
+} as const satisfies Record<string, string>
 
 export const COMPOSER_LOCK_COPY: { readonly [L in ComposerLock]: string } = {
   start_open: 'Start or cancel the order above.',
