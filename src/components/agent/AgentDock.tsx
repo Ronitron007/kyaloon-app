@@ -285,7 +285,7 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
               <DockMarkFace mark={view.mark} small={false} />
             </Animated.View>
           </GestureDetector>
-          {view.panel === null || layout.panel === null ? null : <DockPanel key={view.panel.slot} panel={view.panel} style={layout.panel.style} dispatch={dispatch} onBack={onBack} close={close} />}
+          {view.panel === null || layout.panel === null ? null : <DockPanel key={view.panel.slot} panel={view.panel} style={layout.panel} dispatch={dispatch} onBack={onBack} close={close} />}
         </>
       )}
     </View>

@@ -23,6 +23,8 @@ export const DOCK = { size: 52, edge: 20, headBand: 112, footBand: 96, keyGap: 1
 
 const GAP = 8
 const PANEL_WIDTH = 360
+const BUTTON_HEIGHT = 40
+const PANEL_CHROME = 2 * 2 + 2 * 16 + 12 + 28
 const FLING_S = 0.1
 const STEP_COUNT = 3
 
@@ -94,7 +96,7 @@ export interface HandBackRow {
 export interface DockLayout {
   readonly circle: Rect
   readonly label: Style | null
-  readonly panel: { readonly style: Style; readonly maxHeight: number } | null
+  readonly panel: Style | null
   readonly scrim: boolean
 }
 
@@ -348,22 +350,29 @@ export function labelPlaceOf(spot: DockSpot, g: DockGeometry): LabelPlace {
   return `${spot.side}:${circle.y}:${labelGrowsDown(circle, limitsOf(g)) ? 'down' : 'up'}`
 }
 
-function panelVerticalOf(circle: Rect, limits: Span, height: number): Vertical {
+export function panelFloorOf(buttons: number): number {
+  return PANEL_CHROME + buttons * BUTTON_HEIGHT + Math.max(0, buttons - 1) * GAP
+}
+
+function panelVerticalOf(circle: Rect, limits: Span, height: number, floor: number): Vertical {
   const below = limits.bottom - (circle.y + DOCK.size + GAP)
   const above = circle.y - GAP - limits.top
-  if (below >= above) return { top: circle.y + DOCK.size + GAP, maxHeight: Math.max(DOCK.size, below) }
-  return { bottom: height - circle.y + GAP, maxHeight: Math.max(DOCK.size, above) }
+  if (Math.max(below, above) < floor) return { top: limits.top, maxHeight: limits.bottom - limits.top }
+  if (below >= above) return { top: circle.y + DOCK.size + GAP, maxHeight: below }
+  return { bottom: height - circle.y + GAP, maxHeight: above }
 }
 
 export function dockLayoutOf(view: DockView | null, spot: DockSpot, g: DockGeometry): DockLayout {
   const circle = circleAt(spot, g)
   if (view === null) return { circle, label: null, panel: null, scrim: false }
   const limits = limitsOf(g)
-  const panel = panelVerticalOf(circle, limits, g.height)
   return {
     circle,
     label: view.label === null ? null : { position: 'absolute', ...sideOf(spot.side, DOCK.edge + DOCK.size + GAP), maxWidth: g.width - 2 * DOCK.edge - DOCK.size - GAP, ...labelVerticalOf(circle, limits, g.height) },
-    panel: view.panel === null ? null : { style: { position: 'absolute', ...sideOf(spot.side, DOCK.edge), width: Math.min(g.width - 2 * DOCK.edge, PANEL_WIDTH), ...panel }, maxHeight: panel.maxHeight },
+    panel:
+      view.panel === null
+        ? null
+        : { position: 'absolute', ...sideOf(spot.side, DOCK.edge), width: Math.min(g.width - 2 * DOCK.edge, PANEL_WIDTH), ...panelVerticalOf(circle, limits, g.height, panelFloorOf(view.panel.buttons.length)) },
     scrim: view.scrim,
   }
 }

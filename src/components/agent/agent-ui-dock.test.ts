@@ -19,6 +19,7 @@ import {
   dockViewOf,
   dockWakeIn,
   labelPlaceOf,
+  panelFloorOf,
   returnViewOf,
   slotSwapOf,
   spotOf,
@@ -512,17 +513,37 @@ describe('the dock layout', () => {
 
   const arbRoomy = arbGeometry.filter((g) => bandOf(g).bottom > bandOf(g).top)
 
-  test.prop([arbSpot, arbRoomy])('the label and the panel each stay inside the safe area', (spot, g) => {
-    const labelStyle = dockLayoutOf(labelShown, spot, g).label
-    const panelLayout = dockLayoutOf(panelOpen, spot, g).panel
-    if (labelStyle === null || panelLayout === null) throw new Error('expected a label and a panel')
-    const label = extentOf(labelStyle, g)
-    const panel = extentOf(panelLayout.style, g)
-    const safe = [g.top, g.height - Math.max(g.bottom, g.keyboard)]
-    expect({
-      inside: [label, panel].every(([from, to]) => from >= (safe[0] ?? 0) && to <= (safe[1] ?? 0)),
-      maxHeight: panelLayout.maxHeight === panel[1] - panel[0],
-    }).toEqual({ inside: true, maxHeight: true })
+  function limitsOf(g: DockGeometry): readonly [number, number] {
+    return [g.top + DOCK.keyGap, g.height - Math.max(g.bottom, g.keyboard) - DOCK.keyGap]
+  }
+
+  function withButtons(count: number): DockView {
+    const panel = panelOpen.panel
+    const first = panel?.buttons[0]
+    if (panel === null || first === undefined) throw new Error('expected a panel button')
+    return { ...panelOpen, panel: { ...panel, buttons: Array.from({ length: count }, () => first) } }
+  }
+
+  test.prop([arbSpot, arbRoomy])('the label stays inside the limits', (spot, g) => {
+    const label = dockLayoutOf(labelShown, spot, g).label
+    if (label === null) throw new Error('expected a label')
+    const [from, to] = extentOf(label, g)
+    const [top, bottom] = limitsOf(g)
+    expect(from >= top && to <= bottom).toBe(true)
+  })
+
+  it('with the keyboard up on 390 by 844, a held login panel holds its four buttons, its chrome and its title inside the limits (M4)', () => {
+    const g = PHONES[1]!
+    const panel = dockLayoutOf(panelOpen, DEFAULT_SPOT, g).panel
+    const [from, to] = extentOf(panel, g)
+    expect({ buttons: panelOpen.panel?.buttons.length, floor: panelFloorOf(4), limits: limitsOf(g), box: [from, to], holds: to - from >= panelFloorOf(4) }).toEqual({ buttons: 4, floor: 260, limits: [59, 496], box: [59, 496], holds: true })
+  })
+
+  test.prop([arbSpot, arbGeometry, fc.integer({ min: 1, max: 6 })])('the panel box holds the footer, the chrome and the title inside the limits whenever the limits can (M4)', (spot, g, buttons) => {
+    const [top, bottom] = limitsOf(g)
+    fc.pre(bottom - top >= panelFloorOf(buttons))
+    const [from, to] = extentOf(dockLayoutOf(withButtons(buttons), spot, g).panel, g)
+    expect({ inside: from >= top && to <= bottom, holds: to - from >= panelFloorOf(buttons) }).toEqual({ inside: true, holds: true })
   })
 
   test.prop([arbSpot, arbGeometry])('Watch gets no scrim for any spot and phone, so the dock never takes the iOS 26 back swipe (N22-R54)', (spot, g) => {
@@ -535,7 +556,7 @@ describe('the dock layout', () => {
 
   it('the label sits beside the circle toward the middle and grows toward the larger room, and the panel aligns with the circle side', () => {
     const g = PHONES[0]!
-    const at = (spot: DockSpot) => [dockLayoutOf(labelShown, spot, g).label, dockLayoutOf(panelOpen, spot, g).panel?.style]
+    const at = (spot: DockSpot) => [dockLayoutOf(labelShown, spot, g).label, dockLayoutOf(panelOpen, spot, g).panel]
     expect({ right: at(DEFAULT_SPOT), left: at({ side: 'left', at: 0.3 }) }).toEqual({
       right: [
         { position: 'absolute', right: 80, maxWidth: 290, top: 310, maxHeight: 488 },
