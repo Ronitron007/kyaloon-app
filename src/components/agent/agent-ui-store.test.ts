@@ -873,26 +873,35 @@ describe.each(ECHO_ORDERS)('every control flow through the store and the rig, wi
     expect(rig.worker.dispositions(id)).toEqual(['accepted'])
   })
 
-  it('free take-over: a step in user mode refuses its actions, and free resume lets the next step run', async () => {
-    const rig = track(createRig())
-    const { store, process } = await wired(rig)
-    store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
-    store.dispatch({ type: 'free_take_over' })
-    await rig.heal()
-    const taken = [isFree(store.getState()), rig.native.mode(process.id)]
-    const refused = rig.issue('browser_step', STEP_CLICK.input)
-    await rig.heal()
-    store.dispatch({ type: 'free_resume' })
-    await rig.heal()
-    const resumed = [isFree(store.getState()), rig.native.mode(process.id)]
-    const ran = rig.issue('browser_step', STEP_CLICK.input)
-    await rig.heal()
-    expect([taken, resumed]).toEqual([
-      [true, 'user'],
-      [false, 'agent'],
-    ])
-    expect([stepStatuses(rig.results(refused)[0]?.text ?? ''), stepStatuses(rig.results(ran)[0]?.text ?? '')]).toEqual([[['refused_user_control', 'user_control']], [['ok', null]]])
-    expect([rig.worker.dispositions(refused), rig.worker.dispositions(ran)]).toEqual([['accepted'], ['accepted']])
+  it('free take-over: a step during the free hold waits, free resume lets it run ok, and the next step runs (CH-D7)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const { store, process } = await wired(rig)
+      store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
+      store.dispatch({ type: 'free_take_over' })
+      await rig.heal()
+      const taken = [isFree(store.getState()), rig.native.mode(process.id)]
+      const held = rig.issue('browser_step', STEP_CLICK.input)
+      await rig.heal()
+      await tick(rig, 2_000)
+      const waiting = [rig.native.steps(held), rig.results(held)]
+      store.dispatch({ type: 'free_resume' })
+      await rig.heal()
+      const resumed = [isFree(store.getState()), rig.native.mode(process.id)]
+      await tick(rig, 500)
+      const ran = rig.issue('browser_step', STEP_CLICK.input)
+      await rig.heal()
+      expect([taken, resumed]).toEqual([
+        [true, 'user'],
+        [false, 'agent'],
+      ])
+      expect(waiting).toEqual([0, []])
+      expect([rig.results(held).length, stepStatuses(rig.results(held)[0]?.text ?? ''), stepStatuses(rig.results(ran)[0]?.text ?? '')]).toEqual([1, [['ok', null]], [['ok', null]]])
+      expect([rig.worker.dispositions(held), rig.worker.dispositions(ran)]).toEqual([['accepted'], ['accepted']])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each(EVERY_SEED)('no request waits: %s gets one result with the outcome of the chosen rule, and the fake Worker accepts it (A8)', async (_name, tool, input) => {
