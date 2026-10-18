@@ -11,6 +11,7 @@ import {
   choreGuardOf,
   choreWakeAtOf,
   countdownSeconds,
+  dockOf,
   handBackOf,
   handBackWakeIn,
   initialState,
@@ -21,6 +22,7 @@ import {
   type SystemEvent,
   type UiAction,
 } from './agent-ui-model'
+import { NO_SWAPS, dockViewOf } from './agent-ui-dock'
 import { handBackTextOf } from './agent-ui-view'
 
 const CHAT = 'chat-a'
@@ -229,6 +231,26 @@ describe('H: the hand-back rows', () => {
       closed: { step: { kind: 'settling', doneSince: AT + 10_100 }, guard: null },
       early: [],
       due: [{ type: 'resume', seq: d.modeSeq(), quietMs: 2_500 }],
+    })
+  })
+
+  it('a panel that opens during the countdown shows the watching line at once and stops the return, also when it closes again before the next read (n2)', () => {
+    const row = (state: AgentUiState, now: number) => {
+      const dock = dockOf(state)
+      return dock.kind === 'dock' ? dockViewOf(dock, NO_SWAPS, null, now).panel?.handBack?.line : 'no dock'
+    }
+    const open = settledLogin()
+    const before = handBackOf(open.state, KEY)
+    open.send({ type: 'dock_toggled' }, 2_500)
+    const opened = { view: handBackOf(open.state, KEY), row: row(open.state, AT + 2_500), resumes: resumeEffects(open.read(facts(), 5_100)), step: open.state.chore?.step }
+    const brief = settledLogin()
+    brief.send({ type: 'dock_toggled' }, 2_500)
+    brief.send({ type: 'dock_closed' }, 2_800)
+    const closed = { view: handBackOf(brief.state, KEY), resumes: resumeEffects(brief.read(facts(), 5_100)), step: brief.state.chore?.step }
+    expect({ before, opened, closed }).toEqual({
+      before: { kind: 'countdown', endsAt: AT + 5_000 },
+      opened: { view: { kind: 'watching' }, row: null, resumes: [], step: { kind: 'watching' } },
+      closed: { view: { kind: 'watching' }, resumes: [], step: { kind: 'settling', doneSince: AT + 5_100 } },
     })
   })
 

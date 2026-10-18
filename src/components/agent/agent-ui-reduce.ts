@@ -40,7 +40,7 @@ import {
   type UserHold,
 } from './agent-ui-state'
 import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, dockKeyOf, panelOpenOf, presentationOf } from './agent-ui-select'
-import { HAND_BACK_MS, choreKeptBy, choreOpened, choreReplied, choreReturning, choreRuleOf, choreSeen, choreWakeAtOf, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
+import { HAND_BACK_MS, choreKeptBy, choreOpened, chorePanelOpened, choreReplied, choreReturning, choreRuleOf, choreSeen, choreWakeAtOf, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
 
 function unchanged(state: AgentUiState): Reduced {
   return { state, effects: [] }
@@ -301,7 +301,8 @@ function keepControl(state: AgentUiState, key: AskKey): Reduced {
 function dockToggled(state: AgentUiState, at: number): Reduced {
   const key = dockKeyOf(state)
   if (key === null) return unchanged(state)
-  return unchanged({ ...state, dock: { ...state.dock, panel: panelOpenOf(state) ? null : { key, openedAt: at } } })
+  if (panelOpenOf(state)) return unchanged({ ...state, dock: { ...state.dock, panel: null } })
+  return unchanged({ ...state, dock: { ...state.dock, panel: { key, openedAt: at } }, chore: state.chore === null ? null : chorePanelOpened(state.chore) })
 }
 
 function dockClosed(state: AgentUiState): Reduced {

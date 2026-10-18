@@ -120,6 +120,10 @@ export function choreReplied(watch: ChoreWatch, judged: ModeReply): ChoreWatch {
   return { ...watch, step: judged.kind === 'mode' && judged.mode === 'user' ? WATCHING : { kind: 'spent' } }
 }
 
+export function chorePanelOpened(watch: ChoreWatch): ChoreWatch {
+  return watch.step.kind === 'settling' ? { ...watch, step: WATCHING } : watch
+}
+
 export function choreKeptBy(watch: ChoreWatch, key: AskKey): ChoreWatch {
   return watch.key === key && watches(watch.step) ? { ...watch, step: { kind: 'kept' } } : watch
 }
