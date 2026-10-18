@@ -177,7 +177,7 @@ Accepted by the lead on 2026-10-17, after the build, the device run and the inde
 - The two log lines run in Release builds too. They carry only the ask key and the seq.
 - Swift has a new error, `no_runtime`, when the page script does not answer. The TS parse maps it to `failed`.
 - Review item 1: the keyboard blocks with no time bound (HB-D8).
-- Review item 2: the banner keeps one line of fixed height while a watch exists, so the page does not move when the countdown shows. Void since 2026-10-18: the dock sits over a page of one fixed rect, so no line can move the page, and `handBackLineOf` is gone.
+- Review item 2: the banner keeps one line of fixed height while a watch exists, so the page does not move when the countdown shows. Since 2026-10-18 the dock sits over a page of one fixed rect, so no line can move the page, and `handBackLineOf` is gone. The rule moves to the control panel: while a watch exists, the panel keeps one hand-back row of fixed height and keeps Keep control in its footer slot, so the footer does not move under the finger (control circle CC-R15).
 - Review item 3: a seventh fact, `modal_open`, blocks login and otp. A spinner between the phone step and the OTP step no longer reads as done. Because `modal_open` is a block fact, a visible modal alone also counts as the witness for a login or otp hold. So a login dialog that the reader does not name as a login wall still gets an automatic return after it closes.
 - Known gaps, accepted:
   - A hardware keyboard sends no keyboard notification. While the user types in a chore field, its block fact stays set, so no return happens.

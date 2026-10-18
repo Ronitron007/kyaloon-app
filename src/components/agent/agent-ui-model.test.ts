@@ -20,7 +20,7 @@ import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/test
 import { CHOICE_LABEL } from './agent-ui-copy'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { holdsUser } from './agent-ui-state'
-import { DEFAULT_SPOT, dockLayoutOf, dockViewOf, labelSlotOf, uiActionOf, type DockButton, type DockShown, type DockView } from './agent-ui-dock'
+import { DEFAULT_SPOT, dockKeysOf, dockLayoutOf, dockViewOf, uiActionOf, type DockButton, type DockShown, type DockView } from './agent-ui-dock'
 import {
   ANSWER_TABLE,
   FEED_LIMIT,
@@ -2784,7 +2784,8 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
 
   function openView(dock: DockShown): DockView {
     const open: DockShown = { ...dock, panel: { openedAt: AT } }
-    return dockViewOf(open, { key: labelSlotOf(open), settleAt: null }, AT + 10_000)
+    const keys = dockKeysOf(open)
+    return dockViewOf(open, { label: { key: keys.label, settleAt: null }, panel: { key: keys.panel, settleAt: null } }, AT + 10_000)
   }
 
   function buttonsOf(view: DockView): readonly DockButton[] {

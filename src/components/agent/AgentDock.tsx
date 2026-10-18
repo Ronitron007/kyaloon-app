@@ -9,15 +9,14 @@ import { ACTION_STATUS_COPY, DOCK_COPY, DOCK_MARK_COPY } from './agent-ui-copy'
 import {
   DEFAULT_SPOT,
   DOCK,
-  NO_SLOT,
+  NO_SWAPS,
   circleAt,
   dockLayoutOf,
   dockPanOf,
+  dockSwapsOf,
   dockTapOf,
   dockViewOf,
   dockWakeIn,
-  labelSlotOf,
-  slotSwapOf,
   spotOf,
   uiActionOf,
   type DockAction,
@@ -26,9 +25,10 @@ import {
   type DockMark,
   type DockMoves,
   type DockSpot,
+  type DockSwaps,
   type DockView,
+  type HandBackRow,
   type SlotKey,
-  type SlotSwap,
 } from './agent-ui-dock'
 import type { Style } from './agent-ui-layer'
 import { dockOf, type Choice, type FeedLine, type UiAction } from './agent-ui-model'
@@ -137,6 +137,17 @@ function DockLabel({ label, style, dispatch, onBack }: DockLabelProps): ReactEle
   )
 }
 
+function HandBackLine({ row }: { readonly row: HandBackRow }): ReactElement {
+  return (
+    <View>
+      <Text accessibilityElementsHidden importantForAccessibility="no-hide-descendants" className="text-base text-foreground opacity-0">
+        {row.room}
+      </Text>
+      {row.line === null ? null : <Text className="absolute inset-x-0 top-0 text-base text-foreground">{row.line}</Text>}
+    </View>
+  )
+}
+
 interface DockPanelProps {
   readonly panel: NonNullable<DockView['panel']>
   readonly style: Style
@@ -165,6 +176,7 @@ function DockPanel({ panel, style, dispatch, onBack, close }: DockPanelProps): R
               {line}
             </Text>
           ))}
+          {panel.handBack === null ? null : <HandBackLine row={panel.handBack} />}
           {panel.steps.length === 0 ? null : (
             <View className="gap-2 pt-1">
               <Text className="text-sm font-semibold text-muted">{DOCK_COPY.steps}</Text>
@@ -187,20 +199,20 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
   const dispatch = useAgentUiDispatch()
   const g = useDockGeometry()
   const [spot, setSpot] = useState<DockSpot>(DEFAULT_SPOT)
-  const [kept, setKept] = useState<SlotSwap>(NO_SLOT)
+  const [kept, setKept] = useState<DockSwaps>(NO_SWAPS)
   const [dragging, setDragging] = useState(false)
   const [tick, setTick] = useState(0)
   const now = Date.now()
   const shown = dock?.kind === 'dock' ? dock : null
-  const swap = slotSwapOf(kept, shown === null ? null : labelSlotOf(shown), now)
-  if (swap !== kept) setKept(swap)
-  const wake = shown === null ? null : dockWakeIn(shown, swap, now)
+  const swaps = dockSwapsOf(kept, shown, now)
+  if (swaps !== kept) setKept(swaps)
+  const wake = shown === null ? null : dockWakeIn(shown, swaps, now)
   useEffect(() => {
     if (wake === null) return
     const timer = setTimeout(() => setTick((value) => value + 1), wake)
     return () => clearTimeout(timer)
   }, [wake, tick])
-  const view = shown === null ? null : dockViewOf(shown, swap, now)
+  const view = shown === null ? null : dockViewOf(shown, swaps, now)
   const layout = dockLayoutOf(view, spot, g)
   const present = view !== null
   const x = useSharedValue(layout.circle.x)

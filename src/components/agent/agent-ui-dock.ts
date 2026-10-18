@@ -47,6 +47,8 @@ export type DockAction =
 
 export type SlotKey = `${DockKey}|${DockAction['kind'] | 'panel' | 'none'}`
 
+export type SwapKey = SlotKey | `${SlotKey}@${string}`
+
 export interface DockGeometry {
   readonly width: number
   readonly height: number
@@ -63,11 +65,28 @@ export interface DockButton {
 }
 
 export interface SlotSwap {
-  readonly key: SlotKey | null
+  readonly key: SwapKey | null
   readonly settleAt: number | null
 }
 
 export const NO_SLOT: SlotSwap = { key: null, settleAt: null }
+
+export interface DockSwaps {
+  readonly label: SlotSwap
+  readonly panel: SlotSwap
+}
+
+export const NO_SWAPS: DockSwaps = { label: NO_SLOT, panel: NO_SLOT }
+
+export interface DockKeys {
+  readonly label: SwapKey | null
+  readonly panel: SwapKey | null
+}
+
+export interface HandBackRow {
+  readonly line: string | null
+  readonly room: string
+}
 
 export interface DockLayout {
   readonly circle: Rect
@@ -81,7 +100,14 @@ export interface DockView {
   readonly expanded: boolean
   readonly scrim: boolean
   readonly label: { readonly slot: SlotKey; readonly lines: readonly string[]; readonly button: DockButton | null } | null
-  readonly panel: { readonly slot: SlotKey; readonly title: string; readonly lines: readonly string[]; readonly steps: readonly FeedLine[]; readonly buttons: readonly DockButton[] } | null
+  readonly panel: {
+    readonly slot: SlotKey
+    readonly title: string
+    readonly lines: readonly string[]
+    readonly handBack: HandBackRow | null
+    readonly steps: readonly FeedLine[]
+    readonly buttons: readonly DockButton[]
+  } | null
 }
 
 function clamp01(value: number): number {
@@ -112,7 +138,7 @@ function isModal(presentation: DockShown['presentation']): boolean {
 
 type AskBanner = Extract<Banner, { readonly kind: 'ask' }>
 
-interface LabelButton {
+interface PartButton {
   readonly action: DockAction
   readonly label: string
   readonly tone: ChoiceTone
@@ -121,19 +147,28 @@ interface LabelButton {
 
 interface LabelParts {
   readonly lines: readonly string[]
-  readonly button: LabelButton | null
+  readonly button: PartButton | null
+}
+
+interface PanelParts {
+  readonly slot: SlotKey
+  readonly title: string
+  readonly lines: readonly string[]
+  readonly handBack: HandBackRow | null
+  readonly steps: readonly FeedLine[]
+  readonly buttons: readonly PartButton[]
 }
 
 function noticeLines(notice: AskNotice | null): readonly string[] {
   return notice === null ? [] : [NOTICE_COPY[notice]]
 }
 
-function chooseButton(banner: AskBanner, choice: HeldChoice): LabelButton | null {
+function chooseButton(banner: AskBanner, choice: HeldChoice): PartButton | null {
   if (!banner.choices.includes(choice)) return null
   return { action: { kind: 'choose', key: banner.ask.key, choice }, label: CHOICE_LABEL[choice], tone: choiceTone(banner.choices, choice), enabled: banner.enabled.includes(choice) }
 }
 
-function keepButton(key: AskKey): LabelButton {
+function keepButton(key: AskKey): PartButton {
   return { action: { kind: 'keep_control', key }, label: KEEP_CONTROL, tone: 'secondary', enabled: true }
 }
 
@@ -161,12 +196,7 @@ function slotOf(dock: DockShown, parts: LabelParts): SlotKey {
   return `${dock.key}|${parts.button?.action.kind ?? 'none'}`
 }
 
-export function labelSlotOf(dock: DockShown): SlotKey | null {
-  const parts = labelPartsOf(dock, 0)
-  return parts === null ? null : slotOf(dock, parts)
-}
-
-export function slotSwapOf(swap: SlotSwap, key: SlotKey | null, now: number): SlotSwap {
+export function slotSwapOf(swap: SlotSwap, key: SwapKey | null, now: number): SlotSwap {
   if (key === swap.key) return swap
   return { key, settleAt: key === null ? null : now + SWAP_INERT_MS }
 }
@@ -184,38 +214,68 @@ function runTitleOf(run: RunView): string {
   return run.task === null ? RUN_COPY.noTask : STATUS_COPY[run.task.status]
 }
 
-function bannerButtons(dock: DockShown, banner: Banner, live: boolean): readonly DockButton[] {
-  if (banner.kind === 'free') return [{ action: { kind: 'free_resume' }, label: freeActionOf(banner), tone: 'primary', disabled: !live || !banner.canResume }]
+const STEADY_HAND_BACK = ['watching', 'kept', 'returning', 'spent'] as const
+
+const HAND_BACK_ROOM = STEADY_HAND_BACK.map((kind) => HAND_BACK_COPY[kind].line).reduce<string>((room, line) => (line !== null && line.length > room.length ? line : room), HAND_BACK_COPY.countdown.line(10))
+
+function bannerButtons(dock: DockShown, banner: Banner): readonly PartButton[] {
+  if (banner.kind === 'free') return [{ action: { kind: 'free_resume' }, label: freeActionOf(banner), tone: 'primary', enabled: banner.canResume }]
   const { ask } = banner
-  const choices = banner.choices.flatMap((choice): readonly DockButton[] =>
-    isHeldChoice(choice) ? [{ action: { kind: 'choose', key: ask.key, choice }, label: CHOICE_LABEL[choice], tone: choiceTone(banner.choices, choice), disabled: !live || !banner.enabled.includes(choice) }] : [],
+  const choices = banner.choices.flatMap((choice): readonly PartButton[] =>
+    isHeldChoice(choice) ? [{ action: { kind: 'choose', key: ask.key, choice }, label: CHOICE_LABEL[choice], tone: choiceTone(banner.choices, choice), enabled: banner.enabled.includes(choice) }] : [],
   )
-  const keep = !banner.handingBack && dock.handBack !== null && HAND_BACK_COPY[dock.handBack.kind].keep
-  return keep ? [...choices, { action: { kind: 'keep_control', key: ask.key }, label: KEEP_CONTROL, tone: 'secondary', disabled: !live }] : choices
+  if (banner.handingBack || dock.handBack === null) return choices
+  return [...choices, { ...keepButton(ask.key), enabled: HAND_BACK_COPY[dock.handBack.kind].keep }]
 }
 
-function watchButtons(dock: DockShown, live: boolean): readonly DockButton[] {
+function watchButtons(dock: DockShown): readonly PartButton[] {
   if (dock.presentation !== 'watch') return []
-  const back: DockButton = { action: { kind: 'back' }, label: RUN_COPY.back, tone: 'secondary', disabled: !live }
+  const back: PartButton = { action: { kind: 'back' }, label: RUN_COPY.back, tone: 'secondary', enabled: true }
   if (dock.banner !== null) return [back]
-  return [{ action: { kind: 'take_over' }, label: RUN_COPY.takeOver, tone: 'primary', disabled: !live || !dock.run.canTakeOver }, back]
+  return [{ action: { kind: 'take_over' }, label: RUN_COPY.takeOver, tone: 'primary', enabled: dock.run.canTakeOver }, back]
 }
 
-function panelOf(dock: DockShown, now: number): DockView['panel'] {
-  const panel = dock.panel
-  if (panel === null) return null
-  const live = now >= panel.openedAt + SWAP_INERT_MS
+function panelPartsOf(dock: DockShown, now: number): PanelParts | null {
+  if (dock.panel === null) return null
   const { banner, run } = dock
   const text = banner === null ? null : bannerTextOf(banner, run.task)
   const lines = text === null ? [...(run.nowLine === null ? [] : [run.nowLine]), ...noticeLines(dock.notice)] : [...text.lines, ...(text.notice === null ? [] : [text.notice])]
-  const back = handBackTextOf(dock.handBack, now).line
   return {
     slot: `${dock.key}|panel`,
     title: text?.title ?? runTitleOf(run),
-    lines: back === null ? lines : [...lines, back],
+    lines,
+    handBack: dock.handBack === null ? null : { line: handBackTextOf(dock.handBack, now).line, room: HAND_BACK_ROOM },
     steps: run.feed.slice(-STEP_COUNT),
-    buttons: [...(banner === null ? [] : bannerButtons(dock, banner, live)), ...watchButtons(dock, live)],
+    buttons: [...(banner === null ? [] : bannerButtons(dock, banner)), ...watchButtons(dock)],
   }
+}
+
+function buttonIdOf(button: PartButton): string {
+  return button.action.kind === 'choose' ? button.action.choice : button.action.kind
+}
+
+function panelKeyOf(panel: PanelParts): SwapKey {
+  const lines = panel.lines.length + (panel.handBack === null ? 0 : 1) + panel.steps.length
+  return `${panel.slot}@${panel.buttons.map(buttonIdOf).join(',')}#${lines}`
+}
+
+function keysOf(dock: DockShown, label: LabelParts | null, panel: PanelParts | null): DockKeys {
+  return { label: label === null ? null : slotOf(dock, label), panel: panel === null ? null : panelKeyOf(panel) }
+}
+
+export function dockKeysOf(dock: DockShown): DockKeys {
+  return keysOf(dock, labelPartsOf(dock, 0), panelPartsOf(dock, 0))
+}
+
+export function dockSwapsOf(swaps: DockSwaps, dock: DockShown | null, now: number): DockSwaps {
+  const keys = dock === null ? null : dockKeysOf(dock)
+  const label = slotSwapOf(swaps.label, keys?.label ?? null, now)
+  const panel = slotSwapOf(swaps.panel, keys?.panel ?? null, now)
+  return label === swaps.label && panel === swaps.panel ? swaps : { label, panel }
+}
+
+function dockButtonOf(button: PartButton, live: boolean): DockButton {
+  return { action: button.action, label: button.label, tone: button.tone, disabled: !live || !button.enabled }
 }
 
 function markOf(dock: DockShown): DockMark {
@@ -224,20 +284,25 @@ function markOf(dock: DockShown): DockMark {
   return banner !== null && !(banner.kind === 'ask' && banner.handingBack) ? 'you' : 'agent'
 }
 
-export function dockViewOf(dock: DockShown, slot: SlotSwap, now: number): DockView {
-  const parts = labelPartsOf(dock, now)
-  const labelSlot = parts === null ? null : slotOf(dock, parts)
-  const live = labelSlot !== null && slot.key === labelSlot && liveAt(slot.settleAt, now)
-  const button = parts?.button ?? null
+function swapLive(swap: SlotSwap, key: SwapKey | null, now: number): boolean {
+  return key !== null && swap.key === key && liveAt(swap.settleAt, now)
+}
+
+export function dockViewOf(dock: DockShown, swaps: DockSwaps, now: number): DockView {
+  const label = labelPartsOf(dock, now)
+  const panel = panelPartsOf(dock, now)
+  const keys = keysOf(dock, label, panel)
+  const labelLive = swapLive(swaps.label, keys.label, now)
+  const panelLive = dock.panel !== null && now >= dock.panel.openedAt + SWAP_INERT_MS && swapLive(swaps.panel, keys.panel, now)
   return {
     mark: markOf(dock),
     expanded: dock.panel !== null,
     scrim: isModal(dock.presentation) && dock.panel !== null,
-    label:
-      parts === null || labelSlot === null
+    label: label === null ? null : { slot: slotOf(dock, label), lines: label.lines, button: label.button === null ? null : dockButtonOf(label.button, labelLive) },
+    panel:
+      panel === null
         ? null
-        : { slot: labelSlot, lines: parts.lines, button: button === null ? null : { action: button.action, label: button.label, tone: button.tone, disabled: !live || !button.enabled } },
-    panel: panelOf(dock, now),
+        : { slot: panel.slot, title: panel.title, lines: panel.lines, handBack: panel.handBack, steps: panel.steps, buttons: panel.buttons.map((button) => dockButtonOf(button, panelLive)) },
   }
 }
 
@@ -245,9 +310,9 @@ function earliest(times: readonly (number | null)[]): number | null {
   return times.reduce<number | null>((first, time) => (time === null ? first : first === null ? time : Math.min(first, time)), null)
 }
 
-export function dockWakeIn(dock: DockShown, slot: SlotSwap, now: number): number | null {
-  const panel = dock.panel === null ? null : waitFor(dock.panel.openedAt + SWAP_INERT_MS, now)
-  return earliest([waitFor(slot.settleAt, now), panel, handBackWakeIn(dock.handBack, now)])
+export function dockWakeIn(dock: DockShown, swaps: DockSwaps, now: number): number | null {
+  const opened = dock.panel === null ? null : waitFor(dock.panel.openedAt + SWAP_INERT_MS, now)
+  return earliest([waitFor(swaps.label.settleAt, now), waitFor(swaps.panel.settleAt, now), opened, handBackWakeIn(dock.handBack, now)])
 }
 
 interface Span {
