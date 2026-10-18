@@ -13,6 +13,7 @@ import historyDrawer from './components/chat/HistoryDrawer.tsx?raw'
 import chatIcons from './components/icons/ChatIcons.tsx?raw'
 import agentAskSurface from './components/agent/AgentAskSurface.tsx?raw'
 import agentBrowserLayer from './components/agent/AgentBrowserLayer.tsx?raw'
+import agentDock from './components/agent/AgentDock.tsx?raw'
 import agentUiProvider from './components/agent/AgentUiProvider.tsx?raw'
 import runScreen from './components/agent/RunScreen.tsx?raw'
 import startCard from './components/agent/StartCard.tsx?raw'
@@ -37,6 +38,7 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'src/components/icons/ChatIcons.tsx', source: chatIcons, styles: 0 },
   { file: 'src/components/agent/AgentUiProvider.tsx', source: agentUiProvider, styles: 0 },
   { file: 'src/components/agent/AgentBrowserLayer.tsx', source: agentBrowserLayer, styles: 0 },
+  { file: 'src/components/agent/AgentDock.tsx', source: agentDock, styles: 0 },
   { file: 'src/components/agent/AgentAskSurface.tsx', source: agentAskSurface, styles: 0 },
   { file: 'src/components/agent/StartCard.tsx', source: startCard, styles: 0 },
   { file: 'src/components/agent/RunScreen.tsx', source: runScreen, styles: 0 },
@@ -79,7 +81,16 @@ describe('the ask sheet source', () => {
 })
 
 describe('the run screen source', () => {
-  it('the Watch target builds its tap with watchTapOf, so the tested tap rule is the rule on the screen (N6)', () => {
-    expect(runScreen).toMatch(/watchTapOf\(Gesture\.Tap\(\), canTakeOver, \(\) => dispatch\(\{ type: 'free_take_over' \}\)\)/)
+  it('the Watch target builds its tap with watchTapOf and sends watch_tapped, so the tested tap rule is the rule on the screen (N6, CC-D4)', () => {
+    expect(runScreen).toMatch(/watchTapOf\(Gesture\.Tap\(\), enabled, \(\) => dispatch\(\{ type: 'watch_tapped' \}\)\)/)
+  })
+
+  it('the run screen is bare: a full-screen Watch target while the page shows, and no status, step or button over the page (CC-D3)', () => {
+    const target = runScreen.slice(runScreen.indexOf('export function WatchTarget('), runScreen.indexOf('function RunStatus('))
+    const screen = runScreen.slice(runScreen.indexOf('export function RunScreen('))
+    expect({
+      fill: /<View collapsable=\{false\} accessible=\{false\} className="absolute inset-0" \/>/.test(target),
+      bare: /\{target\?\.shown \? <WatchTarget enabled=\{target\.enabled\} \/> : <RunEnd chatId=\{chatId\} \/>\}/.test(screen),
+    }).toEqual({ fill: true, bare: true })
   })
 })

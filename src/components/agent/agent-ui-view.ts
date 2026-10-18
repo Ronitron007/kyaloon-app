@@ -24,7 +24,6 @@ import {
 import {
   UNAVAILABLE_CARD,
   agentTargetOf,
-  bannerKeyOf,
   countdownSeconds,
   paymentFlagsOf,
   presentationOf,
@@ -36,7 +35,6 @@ import {
   type AskKey,
   type AskOf,
   type Banner,
-  type BannerKey,
   type Choice,
   type DecodedStart,
   type HandBackView,
@@ -454,34 +452,6 @@ export function sheetBoundsOf(screen: { readonly height: number }, insets: { rea
   return { sheet, content: sheet - SHEET_HANDLE_HEIGHT }
 }
 
-export interface BannerSwap {
-  readonly key: BannerKey | null
-  readonly settleAt: number | null
-}
-
-export const NO_BANNER: BannerSwap = { key: null, settleAt: null }
-
-export function bannerSwapOf(swap: BannerSwap, banner: Banner | null, now: number): BannerSwap {
-  const key = bannerKeyOf(banner)
-  if (key === swap.key) return swap
-  return { key, settleAt: key === null ? null : settleAfterSwap(swap.key, swap.settleAt, key, now) }
-}
-
-export function bannerWakeIn(swap: BannerSwap, now: number): number | null {
-  return wakeIn(swap.settleAt, now)
-}
-
-export type BannerView =
-  | { readonly kind: 'free'; readonly key: 'free'; readonly live: boolean; readonly text: BannerText; readonly label: string; readonly disabled: boolean }
-  | { readonly kind: 'ask'; readonly key: AskKey; readonly live: boolean; readonly text: BannerText; readonly buttons: readonly ChoiceButton[] }
-
-export function bannerViewOf(banner: Banner, task: TaskState | null, swap: BannerSwap, now: number): BannerView {
-  const live = liveAt(swap.settleAt, now)
-  const text = bannerTextOf(banner, task)
-  if (banner.kind === 'free') return { kind: 'free', key: 'free', live, text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
-  return { kind: 'ask', key: banner.ask.key, live, text, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
-}
-
 export interface HandBackText {
   readonly line: string | null
   readonly keep: string | null
@@ -492,14 +462,6 @@ export function handBackTextOf(view: HandBackView | null, now: number): HandBack
   const keep = HAND_BACK_COPY[view.kind].keep ? KEEP_CONTROL : null
   if (view.kind === 'countdown') return { line: HAND_BACK_COPY.countdown.line(countdownSeconds(view.endsAt, now)), keep }
   return { line: HAND_BACK_COPY[view.kind].line, keep }
-}
-
-export interface HandBackLine {
-  readonly text: string
-}
-
-export function handBackLineOf(view: HandBackView | null, now: number): HandBackLine | null {
-  return view === null ? null : { text: handBackTextOf(view, now).line ?? '' }
 }
 
 const WATCH_TAP_SLOP = 10

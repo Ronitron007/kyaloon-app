@@ -10,7 +10,7 @@ import { AgentBrowserLayer } from '../../components/agent/AgentBrowserLayer'
 import { AgentUiProvider, useAgentUiDispatch, useAgentUiState } from '../../components/agent/AgentUiProvider'
 import { StepFeed, WatchTarget } from '../../components/agent/RunScreen'
 import { StartCard } from '../../components/agent/StartCard'
-import { runViewOf } from '../../components/agent/agent-ui-model'
+import { watchTargetOf } from '../../components/agent/agent-ui-model'
 import { createAgentUiStore, type AgentUiStore } from '../../components/agent/agent-ui-store'
 import { consentStoreOf } from '../../components/agent/consent-notice'
 import { useChatContext } from '../../components/chat/ChatProvider'
@@ -121,8 +121,7 @@ function LabNode22Panel(): ReactElement {
 
 function LabWatchTarget(): ReactElement {
   const state = useAgentUiState()
-  const canTakeOver = state !== null && runViewOf(state, LAB_CHAT_ID).canTakeOver
-  return <WatchTarget canTakeOver={canTakeOver} />
+  return <WatchTarget enabled={state !== null && watchTargetOf(state, LAB_CHAT_ID).enabled} />
 }
 
 export default function AgentLab() {
@@ -270,6 +269,7 @@ export default function AgentLab() {
 
   const viewStore = labViewStore(productionAgent, dataStoreId)
   const openLabChat = useCallback((chatId: string) => write(`openChat ${chatId}`), [write])
+  const labBack = useCallback(() => store?.dispatch({ type: 'route_blurred', chatId: LAB_CHAT_ID }), [store])
 
   return (
     <View style={{ flex: 1 }}>
@@ -315,7 +315,7 @@ export default function AgentLab() {
             ))}
           </ScrollView>
         </View>
-        {node22 ? <AgentBrowserLayer userId={blocked ? null : LAB_USER_ID} /> : null}
+        {node22 ? <AgentBrowserLayer userId={blocked ? null : LAB_USER_ID} onBack={labBack} /> : null}
       </AgentUiProvider>
     </View>
   )

@@ -41,7 +41,3 @@ export function layerProps(frame: LayerFrame, page: Rect, panelOpen: boolean): L
     page: { style: rectStyle(page) },
   }
 }
-
-export function bannerSlotStyle(top: number): Style {
-  return { position: 'absolute', left: 0, right: 0, top }
-}

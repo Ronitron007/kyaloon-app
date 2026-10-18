@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { frameOf, pageRectOf, type HiddenPlacement, type Presentation } from './agent-ui-model'
 import { layerProps } from './agent-ui-layer'
 import layerSource from './AgentBrowserLayer.tsx?raw'
+import dockSource from './AgentDock.tsx?raw'
 
 const SCREEN = { width: 390, height: 844 }
 const INSETS = { top: 47, bottom: 34 }
@@ -96,15 +97,34 @@ describe('the Watch touch target (B2-1, B3-3)', () => {
   })
 })
 
-describe('the take-over banner source', () => {
-  it('the banner keys its button row by the banner key, so a press that starts on one ask cannot land on the next ask (N2)', () => {
-    expect(layerSource).toMatch(/<View key=\{view\.key\} className="flex-row/)
+describe('the dock source (CC-D2)', () => {
+  it('the dock renders inside the layer root after the clip, so it sits above the page and inside the modal root (N22-R45)', () => {
+    expect({
+      dockAfterClip: /<\/View>\s*<AgentDock onBack=\{onBack\} \/>\s*<\/View>/.test(layerSource),
+      banner: /TakeoverBanner|bannerOf|bannerSlotStyle/.test(layerSource),
+    }).toEqual({ dockAfterClip: true, banner: false })
   })
 
-  it('the banner surface carries the Debug touch trace and the free button carries the press trace (N3)', () => {
+  it('the dock host is static and lets touches through, and a scrim renders only under layout.scrim (N22-R54)', () => {
     expect({
-      surface: /<Surface [^>]*\{\.\.\.bannerTouch\(view\.key, view\.live\)\}/.test(layerSource),
-      free: /\{\.\.\.pressHandlers\('banner', view\.key, 'free_resume', \(\) => dispatch\(\{ type: 'free_resume' \}\)\)\}/.test(layerSource),
-    }).toEqual({ surface: true, free: true })
+      host: /<View pointerEvents="box-none" collapsable=\{false\} className="absolute inset-0">/.test(dockSource),
+      scrim: /\{layout\.scrim \? <Pressable accessible=\{false\} className="absolute inset-0" onPress=\{close\} \/> : null\}/.test(dockSource),
+      pressables: dockSource.match(/<Pressable\b/g)?.length ?? 0,
+    }).toEqual({ host: true, scrim: true, pressables: 1 })
+  })
+
+  it('the label and the panel are keyed by their slot, so a press that starts on one slot cannot land on the next one (N2, CC 300 ms rule)', () => {
+    expect({ label: /<DockLabel key=\{view\.label\.slot\}/.test(dockSource), panel: /<DockPanel key=\{view\.panel\.slot\}/.test(dockSource) }).toEqual({ label: true, panel: true })
+  })
+
+  it('the circle takes the tested pan and tap, in an exclusive pair with the pan first (CC-D6)', () => {
+    expect(dockSource).toMatch(/Gesture\.Exclusive\(dockPanOf\(Gesture\.Pan\(\), moves\), dockTapOf\(Gesture\.Tap\(\), toggle\)\)/)
+  })
+
+  it('the dock surfaces carry the Debug touch trace and every dock button carries the press trace (N3)', () => {
+    expect({
+      touch: dockSource.match(/\{\.\.\.dockTouch\(/g)?.length ?? 0,
+      press: /\{\.\.\.pressHandlers\('dock', slot, traceChoiceOf\(button\.action\), press\)\}/.test(dockSource),
+    }).toEqual({ touch: 2, press: true })
   })
 })
