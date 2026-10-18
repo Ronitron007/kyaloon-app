@@ -141,7 +141,7 @@ The store logs `agent_ui.auto_resume` with the ask key and the seq when the auto
 | HB-D8 | Guards: payment (read fact or task status), away (native scene), keyboard (up), Keep control. | Rule 5 of the owner direction. The model and the native `quiet_ms` check use the same keyboard rule (review item 1). |
 | HB-D9 | A refused or overtaken automatic resume goes back to `watching` with no notice. A failed one ends automatic return for the hold. | No loop, and no false error for a touch. |
 | HB-D10 | Rule 4 (a 4 s return after a stray touch) is not ported to the free hold. | Node 22 blocks stray touches in the Watch and hidden frames (`pointerEvents: 'none'`). Every free hold starts from a tap. |
-| HB-D11 | The 60 s call hold is not in this PR. | During a chore hold the client waits in `answer()`, so no step arrives. See the follow-up below. |
+| HB-D11 | The 60 s call hold is not in this PR. It follows in its own PR (`2026-10-18-call-hold-design.md`). | During a chore hold the client waits in `answer()`, so no step arrives. |
 | HB-D12 | Invariant 11 of the node 22 spec now reads: the UI reads no page content. It reads only the device-only booleans and presence facts of `readChore`, and nothing from that read leaves the phone. | D51 holds. The old wording forbade any read. |
 
 ## Synthesis decision
@@ -184,7 +184,7 @@ Accepted by the lead on 2026-10-17, after the build, the device run and the inde
 
 ## Out of scope and follow-ups
 
-- The 60 s call hold (owner rule 4, second half). If the owner wants it: after `active.claim` in `runStep`, outside `native()`, one time budget shared with `challengeWaitMs` (60 s, `RuntimeSettings.swift:27`), and a kill during the hold still recovers as `outcome_unknown`.
+- The 60 s call hold (owner rule 4, second half) follows in its own PR. Its spec, `2026-10-18-call-hold-design.md`, puts it after `active.claim` in `runStep`, outside `native()`. CH-D5 there explains why it shares no budget with `challengeWaitMs`.
 - A reader signal for `identity_check` and `agent_block`.
 - Rule 7 (do not repeat a step that worked) is a Worker prompt rule.
 - One tab only. Tabs arrive with the node 12 leftovers. A tab change during a countdown is not tested.

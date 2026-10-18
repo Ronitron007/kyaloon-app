@@ -47,6 +47,18 @@ Each task ends with its own check. Commit after each task. `npm run typecheck` a
 3. Update the node 22 store test for the free hold (CH-D7).
 4. Docs: one row in the hand-back spec (HB-D11 points here) and the decision log.
 
+## Implementation reconciliation
+
+Accepted by the lead on 2026-10-18.
+
+- `stopped` also ends the hold when the client is no longer running (`phase !== 'running'`). Without it, a stop or a sign-out during a hold reads the mode for up to 60 s.
+- `CALL_HOLD_MS` and `HOLD_POLL_MS` are module constants. The tests inject `now` and `sleep`, not the limits.
+- The store test change of CH-D7 is in the commit that wires the hold, because that commit fails the old test on purpose. The 60 s store test is in the next commit.
+- The log line goes out only when the hold slept at least once, so a step in agent mode logs nothing.
+- The 60 s limit is checked after each mode read. A read can take up to its 15 s backstop, so the longest hold is about 75 s. This stays far under the 30 min Worker device wait.
+- The step uses the task context read before the hold. A task keeps its spec and settings after Start, so the context is still current after the hold.
+- Device run on the iPhone 17e: a step during a free hold waited 17 s and ran `ok` after Resume agent. A step with no resume waited 60.6 s, and Swift refused it. Evidence: `docs/superpowers/trails/2026-10-18-call-hold/`.
+
 ## Verification
 
 - The tests above, the full suite, both comment linters.

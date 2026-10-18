@@ -1,0 +1,19 @@
+52: INFO  agent_ui.sheet_state {"at": 1792296746601, "key": null, "live": false, "open": false}
+53: INFO  [agent-lab] agent_ui.mode_reply {"seq":1,"reply":{"kind":"no_view"},"accepted":true,"at":1792296746759}
+63: INFO  [agent-lab] agent_ui.mode_reply {"seq":1,"reply":{"kind":"mode","mode":"agent","gen":0},"accepted":true,"at":1792296751016}
+84: INFO  [agent-lab] agent_ui.mode_reply {"seq":2,"reply":{"kind":"mode","mode":"user","gen":1},"accepted":true,"at":1792296779726}
+85: INFO  [agent-lab] agent_ui.mode_event {"mode":"user","gen":1,"accepted":false,"at":1792296779794}
+151: INFO  agent_ui.press_in {"at": 1792296802962, "choice": "free_resume", "key": "free", "where": "banner"}
+152: INFO  agent_ui.banner_touch {"at": 1792296802963, "key": "free", "live": true}
+153: INFO  agent_ui.press {"at": 1792296802963, "choice": "free_resume", "key": "free", "where": "banner"}
+154: INFO  [agent-lab] agent_ui.mode_reply {"seq":3,"reply":{"kind":"mode","mode":"agent","gen":2},"accepted":true,"at":1792296802989}
+155: INFO  [agent-lab] agent_ui.mode_event {"mode":"agent","gen":2,"accepted":false,"at":1792296803059}
+158: INFO  [agent-lab] agent.call_hold {"chat_id":"a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21","tool_use_id":"tu_3_0","end":"agent","held_ms":17007}
+167: INFO  [agent-lab] agent_ui.mode_reply {"seq":4,"reply":{"kind":"mode","mode":"user","gen":3},"accepted":true,"at":1792296817009}
+168: INFO  [agent-lab] agent_ui.mode_event {"mode":"user","gen":3,"accepted":false,"at":1792296817121}
+391: INFO  [agent-lab] agent.call_hold {"chat_id":"a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21","tool_use_id":"tu_5_0","end":"timed_out","held_ms":60556}
+402: INFO  agent_ui.press_in {"at": 1792296895925, "choice": "free_resume", "key": "free", "where": "banner"}
+403: INFO  agent_ui.banner_touch {"at": 1792296895926, "key": "free", "live": true}
+404: INFO  agent_ui.press {"at": 1792296895926, "choice": "free_resume", "key": "free", "where": "banner"}
+405: INFO  [agent-lab] agent_ui.mode_reply {"seq":5,"reply":{"kind":"mode","mode":"agent","gen":4},"accepted":true,"at":1792296895952}
+406: INFO  [agent-lab] agent_ui.mode_event {"mode":"agent","gen":4,"accepted":false,"at":1792296896032}
