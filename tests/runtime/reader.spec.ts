@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import type { ObserveParts } from '../../src/agent/runtime/bridge'
-import { act, contentItems, elements, fillCode, observe, open, refNamed, stubFrames, type ElementItem } from './support'
+import { act, contentItems, elements, fillCode, observe, open, refNamed, RUNTIME, stubFrames, type ElementItem } from './support'
 
 const FIELD_ROLES = new Set(['textbox', 'spinbutton', 'combobox'])
 
@@ -78,6 +78,46 @@ test.describe('cart-drawer.html', () => {
     const parts = await observe(page)
     expect(parts.stage).toBe('cart')
     expect(parts.signals.cart_count).toBe(2)
+  })
+})
+
+test.describe('cart-page.html', () => {
+  const ORIGIN = 'https://shop.test'
+
+  async function openAt(page: Page, path: string): Promise<void> {
+    await page.addInitScript({ path: RUNTIME })
+    await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ path: `${test.info().config.rootDir}/pages/cart-page.html` }))
+    await page.goto(`${ORIGIN}${path}`)
+  }
+
+  test('a cart page that shows an error and no count gives no cart_count: the cart is not verified, not empty', async ({ page }) => {
+    await openAt(page, '/cart')
+    const parts = await observe(page)
+    expect(parts.stage).toBe('cart')
+    expect(parts.signals).toEqual({})
+  })
+
+  test('a cart page that shows only its title gives no cart_count', async ({ page }) => {
+    await openAt(page, '/cart')
+    await page.evaluate(() => document.querySelector('.cart-body')?.remove())
+    expect((await observe(page)).signals).toEqual({})
+  })
+
+  test('a cart page that shows a count gives that cart_count', async ({ page }) => {
+    await openAt(page, '/cart')
+    await page.evaluate(() => {
+      const body = document.querySelector('.cart-body')
+      if (body === null) throw new Error('cart-page.html has no cart body')
+      body.innerHTML = '<div class="cart-shipment">Shipment of 2 items</div><div>₹540</div>'
+    })
+    expect((await observe(page)).signals.cart_count).toBe(2)
+  })
+
+  test('off the cart stage, a cart control with no count still gives cart_count 0', async ({ page }) => {
+    await openAt(page, '/account')
+    const parts = await observe(page)
+    expect(parts.stage).not.toBe('cart')
+    expect(parts.signals.cart_count).toBe(0)
   })
 })
 

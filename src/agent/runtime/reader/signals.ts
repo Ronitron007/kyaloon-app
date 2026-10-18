@@ -205,7 +205,7 @@ function readCartCount(): number | undefined {
     if (count !== undefined) return count
     found = true
   }
-  return found ? 0 : undefined
+  return found && readStage() !== 'cart' ? 0 : undefined
 }
 
 function cartLabel(control: Element): string | undefined {
