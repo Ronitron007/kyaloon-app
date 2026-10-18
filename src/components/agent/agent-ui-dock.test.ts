@@ -450,6 +450,42 @@ describe('the panel swap (B1)', () => {
     }).toEqual({ sameSlot: [true, true], keys: [true, true], lines: [true, false], buttons: [true, false] })
   })
 
+  it('a new step that replaces a shown step, or a shown step whose outcome changes in place, changes the panel key, so Take over and Back to chat are off at 100 ms and on at 300 ms (m2)', () => {
+    const stepped = (id: string): SystemEvent => ({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('running'), step: { toolUseId: id, statusLine: `step ${id}`, results: [{ index: 0, type: 'click', status: 'ok', ms: 10 }] } }] })
+    const three = shown(stateAfter([...WATCHING, ...['s0', 's1', 's2'].map(stepped), { type: 'dock_toggled' }]))
+    const four = shown(stateAfter([...WATCHING, ...['s0', 's1', 's2', 's3'].map(stepped), { type: 'dock_toggled' }]))
+    const timedOut: DockShown = { ...three, run: { ...three.run, feed: three.run.feed.map((line) => (line.toolUseId === 's2' ? { ...line, outcome: 'timeout' } : line)) } }
+    const before = settled(three)
+    const shownSteps = (dock: DockShown) => dockViewOf(dock, before, HERE, T + 2_000).panel?.steps.map((line) => `${line.toolUseId}:${line.outcome}`)
+    const after = (dock: DockShown) => {
+      const swaps = dockSwapsOf(before, dock, HERE, T + 2_000)
+      return [T + 2_100, T + 2_300].map((now) => panelButtonsOf(dockViewOf(dock, swaps, HERE, now)))
+    }
+    const off = [
+      ['Take over', true],
+      ['Back to chat', true],
+    ]
+    const on = [
+      ['Take over', false],
+      ['Back to chat', false],
+    ]
+    expect({
+      steps: [shownSteps(three), shownSteps(four), shownSteps(timedOut)],
+      newKey: [dockKeysOf(four, HERE).panel !== dockKeysOf(three, HERE).panel, dockKeysOf(timedOut, HERE).panel !== dockKeysOf(three, HERE).panel],
+      replaced: after(four),
+      outcome: after(timedOut),
+    }).toEqual({
+      steps: [
+        ['s0:ok', 's1:ok', 's2:ok'],
+        ['s1:ok', 's2:ok', 's3:ok'],
+        ['s0:ok', 's1:ok', 's2:timeout'],
+      ],
+      newKey: [true, true],
+      replaced: [off, on],
+      outcome: [off, on],
+    })
+  })
+
   it('the countdown seconds change the text of the reserved line but not the panel key, so the panel stays live while it counts', () => {
     const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
     const steps: readonly HandBackView[] = [{ kind: 'watching' }, { kind: 'countdown', endsAt: T + 2_500 }, { kind: 'countdown', endsAt: T + 9_000 }, { kind: 'kept' }]

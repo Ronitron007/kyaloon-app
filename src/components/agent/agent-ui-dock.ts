@@ -258,9 +258,13 @@ function buttonIdOf(button: PartButton): string {
   return button.action.kind === 'choose' ? button.action.choice : button.action.kind
 }
 
+function stepIdOf(step: FeedLine): string {
+  return `/${step.toolUseId}:${step.outcome}`
+}
+
 function panelKeyOf(panel: PanelParts): SwapKey {
-  const lines = panel.lines.length + (panel.handBack === null ? 0 : 1) + (panel.fallback === null ? 0 : 1) + panel.steps.length
-  return `${panel.slot}@${panel.buttons.map(buttonIdOf).join(',')}#${lines}`
+  const lines = panel.lines.length + (panel.handBack === null ? 0 : 1) + (panel.fallback === null ? 0 : 1)
+  return `${panel.slot}@${panel.buttons.map(buttonIdOf).join(',')}#${lines}${panel.steps.map(stepIdOf).join('')}`
 }
 
 function keysOf(dock: DockShown, label: LabelParts | null, panel: PanelParts | null, place: LabelPlace | null): DockKeys {
