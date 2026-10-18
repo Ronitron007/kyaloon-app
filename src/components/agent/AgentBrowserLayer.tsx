@@ -41,7 +41,7 @@ interface AgentBrowserLayerProps {
   readonly onBack: () => void
 }
 
-export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId, onBack }: AgentBrowserLayerProps): ReactElement | null {
+export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId, onBack }: AgentBrowserLayerProps): ReactElement {
   const state = useAgentUiState()
   const store = useAgentUiStore()
   const dataStoreId = useUserDataStoreId(userId)
@@ -52,14 +52,15 @@ export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId, onBac
     if (dataStoreId !== null) store?.viewMounted()
   }, [store, dataStoreId])
 
-  if (dataStoreId === null) return null
   const frame = frameOf(state === null ? HIDDEN : presentationOf(state), screen)
   const props = layerProps(frame, pageRectOf(screen, insets), state !== null && panelOpenOf(state))
   return (
     <View {...props.root}>
-      <View {...props.clip} className={frame.full ? 'bg-background' : undefined}>
-        <AgentBrowserView key={dataStoreId} dataStoreId={dataStoreId} style={props.page.style} />
-      </View>
+      {dataStoreId === null ? null : (
+        <View {...props.clip} className={frame.full ? 'bg-background' : undefined}>
+          <AgentBrowserView key={dataStoreId} dataStoreId={dataStoreId} style={props.page.style} />
+        </View>
+      )}
       <AgentDock onBack={onBack} />
     </View>
   )

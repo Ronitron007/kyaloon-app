@@ -202,12 +202,18 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
   }, [wake, tick])
   const view = shown === null ? null : dockViewOf(shown, swap, now)
   const layout = dockLayoutOf(view, spot, g)
+  const present = view !== null
   const x = useSharedValue(layout.circle.x)
   const y = useSharedValue(layout.circle.y)
   useEffect(() => {
+    if (!present) setDragging(false)
     x.value = withTiming(layout.circle.x, SNAP)
     y.value = withTiming(layout.circle.y, SNAP)
-  }, [x, y, layout.circle.x, layout.circle.y])
+  }, [x, y, layout.circle.x, layout.circle.y, present])
+  const geometry = useRef(g)
+  useEffect(() => {
+    geometry.current = g
+  }, [g])
   const origin = useRef({ x: 0, y: 0 })
   const toggle = useCallback(() => dispatch({ type: 'dock_toggled' }), [dispatch])
   const close = useCallback(() => dispatch({ type: 'dock_closed' }), [dispatch])
@@ -223,15 +229,15 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
         y.value = origin.current.y + dy
       },
       drop: (dx, dy, vx) => {
-        const next = spotOf({ x: origin.current.x + dx, y: origin.current.y + dy, vx }, g)
-        const rect = circleAt(next, g)
+        const next = spotOf({ x: origin.current.x + dx, y: origin.current.y + dy, vx }, geometry.current)
+        const rect = circleAt(next, geometry.current)
         x.value = withTiming(rect.x, SNAP)
         y.value = withTiming(rect.y, SNAP)
         setSpot(next)
-        setDragging(false)
       },
+      finish: () => setDragging(false),
     }),
-    [x, y, g, dispatch],
+    [x, y, dispatch],
   )
   const gesture = useMemo(() => Gesture.Exclusive(dockPanOf(Gesture.Pan(), moves), dockTapOf(Gesture.Tap(), toggle)), [moves, toggle])
   const circleStyle = useAnimatedStyle(() => ({ position: 'absolute', left: x.value, top: y.value, width: DOCK.size, height: DOCK.size }))

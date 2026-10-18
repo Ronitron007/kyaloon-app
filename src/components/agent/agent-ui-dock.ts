@@ -322,12 +322,14 @@ export interface DockPanBuilder<T> {
   onStart(callback: (event: unknown) => void): T
   onUpdate(callback: (event: DockPanEvent) => void): T
   onEnd(callback: (event: DockPanEvent, success: boolean) => void): T
+  onFinalize(callback: (event: DockPanEvent, success: boolean) => void): T
 }
 
 export interface DockMoves {
   start(): void
   move(dx: number, dy: number): void
   drop(dx: number, dy: number, vx: number): void
+  finish(): void
 }
 
 export function dockPanOf<T extends DockPanBuilder<T>>(pan: T, moves: DockMoves): T {
@@ -337,6 +339,7 @@ export function dockPanOf<T extends DockPanBuilder<T>>(pan: T, moves: DockMoves)
     .onStart(() => moves.start())
     .onUpdate((event) => moves.move(event.translationX, event.translationY))
     .onEnd((event) => moves.drop(event.translationX, event.translationY, event.velocityX))
+    .onFinalize(() => moves.finish())
 }
 
 export function dockTapOf<T extends WatchTapBuilder<T>>(tap: T, toggle: () => void): T {

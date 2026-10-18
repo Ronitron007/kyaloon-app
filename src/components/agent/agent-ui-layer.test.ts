@@ -100,9 +100,16 @@ describe('the Watch touch target (B2-1, B3-3)', () => {
 describe('the dock source (CC-D2)', () => {
   it('the dock renders inside the layer root after the clip, so it sits above the page and inside the modal root (N22-R45)', () => {
     expect({
-      dockAfterClip: /<\/View>\s*<AgentDock onBack=\{onBack\} \/>\s*<\/View>/.test(layerSource),
+      dockAfterClip: /<\/View>\s*\)\}\s*<AgentDock onBack=\{onBack\} \/>\s*<\/View>/.test(layerSource),
       banner: /TakeoverBanner|bannerOf|bannerSlotStyle/.test(layerSource),
     }).toEqual({ dockAfterClip: true, banner: false })
+  })
+
+  it('the root and the dock render before the page view mounts, so a watched task always has the panel and Back to chat over the bare run screen', () => {
+    expect({
+      early: /if \(dataStoreId === null\) return null/.test(layerSource),
+      clip: /\{dataStoreId === null \? null : \(\s*<View \{\.\.\.props\.clip\}/.test(layerSource),
+    }).toEqual({ early: false, clip: true })
   })
 
   it('the dock host is static and lets touches through, and a scrim renders only under layout.scrim (N22-R54)', () => {

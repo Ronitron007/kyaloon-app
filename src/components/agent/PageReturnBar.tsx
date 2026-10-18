@@ -19,7 +19,7 @@ export function PageReturnBar({ activeChatId }: { readonly activeChatId: string 
       <View>
         <View className="absolute -bottom-[3px] -right-[3px] left-[3px] top-[3px] rounded-lg bg-foreground" />
         <Button variant="ghost" className="h-auto flex-wrap items-center justify-start gap-3 rounded-lg border-2 border-foreground bg-surface px-3 py-3" onPress={() => openRun(target.chatId)}>
-          <View className="size-9">
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" className="size-9">
             <DockMarkFace mark={view.mark} small />
           </View>
           <View className="shrink grow gap-0.5">

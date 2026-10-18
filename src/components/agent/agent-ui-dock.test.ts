@@ -451,6 +451,10 @@ function recordingPan(): RecordingPan {
       handlers.set('end', callback)
       return pan
     },
+    onFinalize: (callback) => {
+      handlers.set('finalize', callback)
+      return pan
+    },
   }
   return pan
 }
@@ -484,7 +488,7 @@ function recordingTap(): RecordingTap {
 
 describe('the circle gestures (CC-D6)', () => {
   it('the pan starts at 10 pt and the tap fails at 10 pt, so a short move is a tap and a longer move is a drag', () => {
-    const pan = dockPanOf(recordingPan(), { start: () => undefined, move: () => undefined, drop: () => undefined })
+    const pan = dockPanOf(recordingPan(), { start: () => undefined, move: () => undefined, drop: () => undefined, finish: () => undefined })
     const tap = dockTapOf(recordingTap(), () => undefined)
     expect({ pan: Object.fromEntries(pan.config), tap: Object.fromEntries(tap.config) }).toEqual({
       pan: { runOnJS: true, minDistance: 10 },
@@ -492,19 +496,32 @@ describe('the circle gestures (CC-D6)', () => {
     })
   })
 
-  it('the pan reports the start, each move and the drop with the fling speed, and the tap toggles only at the end of a tap that succeeds', () => {
+  it('the pan reports the start, each move, the drop with the fling speed and the finish, and the tap toggles only at the end of a tap that succeeds', () => {
     const seen: string[] = []
-    const pan = dockPanOf(recordingPan(), { start: () => seen.push('start'), move: (dx, dy) => seen.push(`move ${dx} ${dy}`), drop: (dx, dy, vx) => seen.push(`drop ${dx} ${dy} ${vx}`) })
+    const pan = dockPanOf(recordingPan(), {
+      start: () => seen.push('start'),
+      move: (dx, dy) => seen.push(`move ${dx} ${dy}`),
+      drop: (dx, dy, vx) => seen.push(`drop ${dx} ${dy} ${vx}`),
+      finish: () => seen.push('finish'),
+    })
     const event: DockPanEvent = { translationX: -40, translationY: 12, velocityX: -900 }
     pan.handlers.get('start')?.(event, true)
     pan.handlers.get('update')?.(event, true)
     pan.handlers.get('end')?.(event, false)
+    pan.handlers.get('finalize')?.(event, false)
     const tap = dockTapOf(recordingTap(), () => seen.push('toggle'))
     for (const end of tap.ends) {
       end(null, false)
       end(null, true)
     }
-    expect(seen).toEqual(['start', 'move -40 12', 'drop -40 12 -900', 'toggle'])
+    expect(seen).toEqual(['start', 'move -40 12', 'drop -40 12 -900', 'finish', 'toggle'])
+  })
+
+  it('a pan that the system cancels before it starts still finishes, so a cancelled drag never hides the label for good', () => {
+    const seen: string[] = []
+    const pan = dockPanOf(recordingPan(), { start: () => seen.push('start'), move: () => seen.push('move'), drop: () => seen.push('drop'), finish: () => seen.push('finish') })
+    pan.handlers.get('finalize')?.({ translationX: 0, translationY: 0, velocityX: 0 }, false)
+    expect(seen).toEqual(['finish'])
   })
 })
 
