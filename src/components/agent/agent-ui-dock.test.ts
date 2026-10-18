@@ -526,11 +526,11 @@ describe('the panel swap (B1)', () => {
 })
 
 const PHONES: readonly DockGeometry[] = [
-  { width: 390, height: 844, top: 47, bottom: 34, keyboard: 0 },
-  { width: 390, height: 844, top: 47, bottom: 34, keyboard: 336 },
-  { width: 375, height: 667, top: 20, bottom: 0, keyboard: 0 },
-  { width: 375, height: 667, top: 20, bottom: 0, keyboard: 260 },
-  { width: 430, height: 932, top: 59, bottom: 34, keyboard: 0 },
+  { width: 390, height: 844, top: 47, bottom: 34, keyboard: 0, fontScale: 1 },
+  { width: 390, height: 844, top: 47, bottom: 34, keyboard: 336, fontScale: 1 },
+  { width: 375, height: 667, top: 20, bottom: 0, keyboard: 0, fontScale: 1 },
+  { width: 375, height: 667, top: 20, bottom: 0, keyboard: 260, fontScale: 1 },
+  { width: 430, height: 932, top: 59, bottom: 34, keyboard: 0, fontScale: 1 },
 ]
 
 const arbGeometry = fc.record({
@@ -539,6 +539,7 @@ const arbGeometry = fc.record({
   top: fc.integer({ min: 0, max: 62 }),
   bottom: fc.integer({ min: 0, max: 40 }),
   keyboard: fc.oneof(fc.constant(0), fc.integer({ min: 200, max: 420 })),
+  fontScale: fc.constantFrom(0.82, 1, 1.12, 1.35, 1.65, 2.35),
 })
 
 const arbSpot: fc.Arbitrary<DockSpot> = fc.record({ side: fc.constantFrom<'left' | 'right'>('left', 'right'), at: fc.double({ min: -1, max: 2, noNaN: true }) })
@@ -631,9 +632,9 @@ describe('the dock layout', () => {
     return { ...panelOpen, panel: { ...panel, fallback, buttons: Array.from({ length: count }, () => first) } }
   }
 
-  function floorOf(view: DockView): number {
+  function floorOf(view: DockView, fontScale = 1): number {
     if (view.panel === null) throw new Error('expected a panel')
-    return panelFloorOf(view.panel)
+    return panelFloorOf(view.panel, fontScale)
   }
 
   test.prop([arbSpot, arbRoomy])('the label stays inside the limits', (spot, g) => {
@@ -668,14 +669,31 @@ describe('the dock layout', () => {
     expect({ fallback: paying.panel?.fallback, floor: floorOf(paying), misses }).toEqual({ fallback: UPI_FALLBACK, floor: room, misses: [] })
   })
 
+  it('with larger text the paying panel floor grows with the font scale, so near the side threshold on 375 by 667 the panel takes the side or the span that holds the scaled fallback and footer (m3)', () => {
+    const paying = viewOf([...PAYING, { type: 'dock_toggled' }])
+    const phone = PHONES[2]!
+    const spots = (['left', 'right'] as const).flatMap((side) => Array.from({ length: 21 }, (_, step): DockSpot => ({ side, at: step / 20 })))
+    const misses = [1.35, 1.65].flatMap((fontScale) =>
+      spots.flatMap((spot) => {
+        const g = { ...phone, fontScale }
+        const floor = floorOf(paying, fontScale)
+        const [top, bottom] = limitsOf(g)
+        if (bottom - top < floor) return []
+        const [from, to] = extentOf(dockLayoutOf(paying, spot, g).panel, g)
+        return from >= top && to <= bottom && to - from >= floor ? [] : [`${fontScale} ${spot.side} ${spot.at}: ${to - from} < ${floor}`]
+      }),
+    )
+    expect({ grows: floorOf(paying, 1.35) > floorOf(paying, 1) && floorOf(paying, 1.65) > floorOf(paying, 1.35), misses }).toEqual({ grows: true, misses: [] })
+  })
+
   test.prop([arbSpot, arbGeometry, fc.integer({ min: 1, max: 6 }), fc.constantFrom(null, UPI_FALLBACK)])(
     'the panel box holds the footer, the chrome, the title and a pinned fallback inside the limits whenever the limits can (M4, m1)',
     (spot, g, buttons, fallback) => {
       const view = withButtons(buttons, fallback)
       const [top, bottom] = limitsOf(g)
-      fc.pre(bottom - top >= floorOf(view))
+      fc.pre(bottom - top >= floorOf(view, g.fontScale))
       const [from, to] = extentOf(dockLayoutOf(view, spot, g).panel, g)
-      expect({ inside: from >= top && to <= bottom, holds: to - from >= floorOf(view) }).toEqual({ inside: true, holds: true })
+      expect({ inside: from >= top && to <= bottom, holds: to - from >= floorOf(view, g.fontScale) }).toEqual({ inside: true, holds: true })
     },
   )
 

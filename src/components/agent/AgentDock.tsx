@@ -81,7 +81,10 @@ function useDockGeometry(): DockGeometry {
   const screen = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const keyboard = useKeyboardState((state) => state.height)
-  return useMemo(() => ({ width: screen.width, height: screen.height, top: insets.top, bottom: insets.bottom, keyboard }), [screen.width, screen.height, insets.top, insets.bottom, keyboard])
+  return useMemo(
+    () => ({ width: screen.width, height: screen.height, top: insets.top, bottom: insets.bottom, keyboard, fontScale: screen.fontScale }),
+    [screen.width, screen.height, insets.top, insets.bottom, keyboard, screen.fontScale],
+  )
 }
 
 function traceChoiceOf(action: DockAction): Choice | 'free_resume' | 'keep_control' | 'back' {

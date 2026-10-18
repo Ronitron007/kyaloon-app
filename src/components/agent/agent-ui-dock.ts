@@ -30,8 +30,7 @@ const FOOTER_GAP = 12
 const TITLE_LINE = 28
 const BODY_LINE = 24
 const FALLBACK_LINES = 2
-const PANEL_CHROME = 2 * PANEL_BORDER + 2 * PANEL_PADDING + FOOTER_GAP + TITLE_LINE
-const FALLBACK_ROOM = FOOTER_GAP + FALLBACK_LINES * BODY_LINE
+const PANEL_FRAME = 2 * PANEL_BORDER + 2 * PANEL_PADDING + FOOTER_GAP
 const FLING_S = 0.1
 const STEP_COUNT = 3
 
@@ -67,6 +66,7 @@ export interface DockGeometry {
   readonly top: number
   readonly bottom: number
   readonly keyboard: number
+  readonly fontScale: number
 }
 
 export interface DockButton {
@@ -354,9 +354,11 @@ export function circlePlaceOf(spot: DockSpot, g: DockGeometry): CirclePlace {
   return `${spot.side}:${circle.y}:${labelGrowsDown(circle, limits) ? 'down' : 'up'}:${limits.top}:${limits.bottom}`
 }
 
-export function panelFloorOf(panel: Pick<NonNullable<DockView['panel']>, 'fallback' | 'buttons'>): number {
+export function panelFloorOf(panel: Pick<NonNullable<DockView['panel']>, 'fallback' | 'buttons'>, fontScale: number): number {
+  const scale = Math.max(1, fontScale)
   const buttons = panel.buttons.length
-  return PANEL_CHROME + (panel.fallback === null ? 0 : FALLBACK_ROOM) + buttons * BUTTON_HEIGHT + Math.max(0, buttons - 1) * GAP
+  const fallback = panel.fallback === null ? 0 : FOOTER_GAP + Math.ceil(FALLBACK_LINES * scale) * BODY_LINE * scale
+  return PANEL_FRAME + TITLE_LINE * scale + fallback + buttons * BUTTON_HEIGHT * scale + Math.max(0, buttons - 1) * GAP
 }
 
 function panelVerticalOf(circle: Rect, limits: Span, height: number, floor: number): Vertical {
@@ -377,7 +379,7 @@ export function dockLayoutOf(view: DockView | null, spot: DockSpot, g: DockGeome
     panel:
       view.panel === null
         ? null
-        : { position: 'absolute', ...sideOf(spot.side, DOCK.edge), width: Math.min(g.width - 2 * DOCK.edge, PANEL_WIDTH), ...panelVerticalOf(circle, limits, g.height, panelFloorOf(view.panel)) },
+        : { position: 'absolute', ...sideOf(spot.side, DOCK.edge), width: Math.min(g.width - 2 * DOCK.edge, PANEL_WIDTH), ...panelVerticalOf(circle, limits, g.height, panelFloorOf(view.panel, g.fontScale)) },
   }
 }
 
