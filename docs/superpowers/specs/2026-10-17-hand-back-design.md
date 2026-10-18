@@ -16,7 +16,7 @@ The demo did this in JS with a 1 s loop: `resume()`, then `observe`. That loop c
 
 ## Usage (caller's view)
 
-> A resolve ask of kind login, otp, captcha or location returns the page by itself. The user taps Take over as today and does the chore. While the ask is `taken_over`, the store reads chore facts on the phone each second. The read gives seven booleans and presence facts, never page text. The phone first sees the block, then sees it clear. After 3 s of clear reads, with the user idle for 2.5 s and the keyboard down, the model taps Resume for the user. The banner counts "The agent continues in N s" and offers Keep control. Payment, another app, and Keep control stop the return. Nothing from the read leaves the phone.
+> A resolve ask of kind login, otp, captcha or location returns the page by itself. The user taps Take over as today and does the chore. While the ask is `taken_over`, the store reads chore facts on the phone each second. The read gives seven booleans and presence facts, never page text. The phone first sees the block, then sees it clear. After 3 s of clear reads, with the user idle for 2.5 s and the keyboard down, the model taps Resume for the user. The banner counts "The agent continues in N s" and offers Keep control. Payment, another app, Keep control and an open control panel stop the return. Nothing from the read leaves the phone.
 
 The model test reads like this:
 
@@ -140,7 +140,7 @@ The store logs `agent_ui.auto_resume` with the ask key and the seq when the auto
 | HB-D5 | `CHORE_FACTS` in one runtime leaf is the only list of fact names. Swift passes `facts` through. | No hand-synced list across TS, the runtime and Swift. |
 | HB-D6 | Witness, then clear. `identity_check`, `cart_cta` and `stuck` have no rule. Captcha reads `challenge` only. | The reader sets no `agent_block` and no `identity_check`. "Cannot verify" is not "done". |
 | HB-D7 | Settle 3 s, idle 2.5 s, read every 1 s. | The owner text is "Agent resumes in 3 s". The idle rule is from the owner direction. |
-| HB-D8 | Guards: payment (read fact or task status), away (native scene), keyboard (up), Keep control. | Rule 5 of the owner direction. The model and the native `quiet_ms` check use the same keyboard rule (review item 1). |
+| HB-D8 | Guards: payment (read fact or task status), away (native scene), keyboard (up), Keep control. Changed on 2026-10-18 by `2026-10-18-control-circle-design.md` (CC-R18): a fifth guard, `panel`, holds while the control panel is open. Its close starts the settle again. | Rule 5 of the owner direction. The model and the native `quiet_ms` check use the same keyboard rule (review item 1). |
 | HB-D9 | A refused or overtaken automatic resume goes back to `watching` with no notice. A failed one ends automatic return for the hold. | No loop, and no false error for a touch. |
 | HB-D10 | Rule 4 (a 4 s return after a stray touch) is not ported to the free hold. | Node 22 blocks stray touches in the Watch and hidden frames (`pointerEvents: 'none'`). Every free hold starts from a tap. |
 | HB-D11 | The 60 s call hold is not in this PR. It follows in its own PR (`2026-10-18-call-hold-design.md`). | During a chore hold the client waits in `answer()`, so no step arrives. |

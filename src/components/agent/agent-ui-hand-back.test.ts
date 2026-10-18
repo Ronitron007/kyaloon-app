@@ -215,6 +215,23 @@ describe('H: the hand-back rows', () => {
     expect(resumeEffects(d.effects())).toEqual([{ type: 'resume', seq: d.modeSeq(), quietMs: 2_500 }])
   })
 
+  it('an open control panel holds the return: no countdown and no automatic resume while it is open, and its close starts the settle again (M7)', () => {
+    const d = settledLogin()
+    d.send({ type: 'dock_toggled' }, 2_500)
+    const open = { resumes: resumeEffects(d.read(facts(), 5_100)), step: d.state.chore?.step, guard: choreGuardOf(d.state.chore ?? fail(), d.state), view: handBackOf(d.state, KEY) }
+    const held = resumeEffects(d.read(facts(), 9_100))
+    d.send({ type: 'dock_closed' }, 9_200)
+    d.read(facts(), 10_100)
+    const closed = { step: d.state.chore?.step, guard: choreGuardOf(d.state.chore ?? fail(), d.state) }
+    expect({ open, held, closed, early: resumeEffects(d.read(facts(), 12_100)), due: resumeEffects(d.read(facts(), 13_100)) }).toEqual({
+      open: { resumes: [], step: { kind: 'watching' }, guard: 'panel', view: { kind: 'watching' } },
+      held: [],
+      closed: { step: { kind: 'settling', doneSince: AT + 10_100 }, guard: null },
+      early: [],
+      due: [{ type: 'resume', seq: d.modeSeq(), quietMs: 2_500 }],
+    })
+  })
+
   it.each([8_000, 9_000, 60_000])('a keyboard that is up blocks the return at an idle of %i ms, as the native quiet check does, so no resume goes out that the native must refuse', (idleMs) => {
     const d = settledLogin()
     for (let offset = 5_100; offset <= 12_100; offset += 1_000) expect(resumeEffects(d.read(facts({}, { keyboard: true, idleMs: idleMs + offset }), offset))).toEqual([])

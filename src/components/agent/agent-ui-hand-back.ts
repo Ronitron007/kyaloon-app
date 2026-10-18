@@ -36,7 +36,7 @@ export interface ChoreWatch {
   readonly last: ChoreFactsRead | null
 }
 
-export type ChoreGuard = 'payment' | 'away' | 'keyboard' | 'kept'
+export type ChoreGuard = 'payment' | 'away' | 'keyboard' | 'kept' | 'panel'
 
 export type HandBackView =
   | { readonly kind: 'watching' }
@@ -49,11 +49,17 @@ const WATCHING: ChoreStep = { kind: 'watching' }
 
 const PAYING_STATUSES: ReadonlySet<TaskStatus> = new Set(['at_payment', 'user_paying'])
 
-const CHORE_GUARDS: readonly (readonly [ChoreGuard, (watch: ChoreWatch, status: TaskStatus | null) => boolean])[] = [
+interface GuardFacts {
+  readonly status: TaskStatus | null
+  readonly panelOpen: boolean
+}
+
+const CHORE_GUARDS: readonly (readonly [ChoreGuard, (watch: ChoreWatch, facts: GuardFacts) => boolean])[] = [
   ['kept', (watch) => watch.step.kind === 'kept'],
-  ['payment', (watch, status) => watch.last?.facts.payment_stage === true || (status !== null && PAYING_STATUSES.has(status))],
+  ['payment', (watch, facts) => watch.last?.facts.payment_stage === true || (facts.status !== null && PAYING_STATUSES.has(facts.status))],
   ['away', (watch) => watch.last?.active === false],
   ['keyboard', (watch) => watch.last?.keyboard === true],
+  ['panel', (_watch, facts) => facts.panelOpen],
 ]
 
 function isResolveKind(kind: string): kind is ResolveKind {
@@ -69,17 +75,17 @@ export function choreOpened(key: AskKey, rule: ChoreRule, at: number): ChoreWatc
   return { key, rule, step: WATCHING, witnessed: false, reading: null, readAt: at, last: null }
 }
 
-function statusOf(state: AgentUiState, key: AskKey): TaskStatus | null {
+function guardFactsOf(state: AgentUiState, key: AskKey): GuardFacts {
   const ask = state.asks.find((candidate) => candidate.key === key)
-  return ask === undefined ? null : (state.chats.get(ask.chatId)?.task?.status ?? null)
+  return { status: ask === undefined ? null : (state.chats.get(ask.chatId)?.task?.status ?? null), panelOpen: state.dock.panel !== null }
 }
 
-function guardOf(watch: ChoreWatch, status: TaskStatus | null): ChoreGuard | null {
-  return CHORE_GUARDS.find(([, holds]) => holds(watch, status))?.[0] ?? null
+function guardOf(watch: ChoreWatch, facts: GuardFacts): ChoreGuard | null {
+  return CHORE_GUARDS.find(([, holds]) => holds(watch, facts))?.[0] ?? null
 }
 
 export function choreGuardOf(watch: ChoreWatch, state: AgentUiState): ChoreGuard | null {
-  return guardOf(watch, statusOf(state, watch.key))
+  return guardOf(watch, guardFactsOf(state, watch.key))
 }
 
 function watches(step: ChoreStep): boolean {
@@ -97,7 +103,7 @@ export function choreSeen(watch: ChoreWatch, read: ChoreRead, at: number, state:
   const seen: ChoreWatch = { ...watch, reading: null, readAt: at, last, witnessed: watch.witnessed || blocked }
   if (!watches(watch.step)) return { watch: seen, returns: false }
   const done = last !== null && watch.witnessed && !blocked && !last.loading
-  if (!done || guardOf(seen, statusOf(state, watch.key)) !== null) return { watch: { ...seen, step: WATCHING }, returns: false }
+  if (!done || guardOf(seen, guardFactsOf(state, watch.key)) !== null) return { watch: { ...seen, step: WATCHING }, returns: false }
   const doneSince = watch.step.kind === 'settling' ? watch.step.doneSince : at
   return { watch: { ...seen, step: { kind: 'settling', doneSince } }, returns: at - doneSince >= HAND_BACK_MS.settle && last.idleMs >= HAND_BACK_MS.idle }
 }
