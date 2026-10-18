@@ -343,7 +343,7 @@ export function createFakeNative(log: SharedLog): FakeNative {
       step: (json) => hold(process, 'step', json),
       cancel: (json) => quick(process, null, json, CANCEL_REPLY),
       clearTask: (json) => quick(process, 'clearTask', json, CLEARED),
-      getMode: () => quick(process, null, '', stampOf(process)),
+      getMode: () => (dead.has(process) ? Promise.reject(new Error('killed')) : Promise.resolve(envelope(stampOf(process)))),
     }),
     modeFor: (process) => ({
       takeOver: () => modeCall(process, 'takeOver', 'user'),
