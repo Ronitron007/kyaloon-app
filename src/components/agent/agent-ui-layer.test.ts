@@ -124,6 +124,15 @@ describe('the dock source (CC-D2)', () => {
     expect({ label: /<DockLabel key=\{view\.label\.slot\}/.test(dockSource), panel: /<DockPanel key=\{view\.panel\.slot\}/.test(dockSource) }).toEqual({ label: true, panel: true })
   })
 
+  it('the label stays on screen during a drag with its place out of the key, and flashes its scroll indicators when it mounts (M3, M5)', () => {
+    const label = dockSource.slice(dockSource.indexOf('function DockLabel('), dockSource.indexOf('interface DockPanelProps'))
+    expect({
+      place: /const place = dragging \? null : labelPlaceOf\(spot, g\)/.test(dockSource),
+      shown: /\{view\.label === null \|\| layout\.label === null \? null : <DockLabel /.test(dockSource),
+      flash: /\.flashScrollIndicators\(\)/.test(label),
+    }).toEqual({ place: true, shown: true, flash: true })
+  })
+
   it('the circle takes the tested pan and tap, in an exclusive pair with the pan first (CC-D6)', () => {
     expect(dockSource).toMatch(/Gesture\.Exclusive\(dockPanOf\(Gesture\.Pan\(\), moves\), dockTapOf\(Gesture\.Tap\(\), toggle\)\)/)
   })

@@ -18,6 +18,7 @@ import {
   dockTapOf,
   dockViewOf,
   dockWakeIn,
+  labelPlaceOf,
   returnViewOf,
   slotSwapOf,
   spotOf,
@@ -29,6 +30,7 @@ import {
   type DockSpot,
   type DockSwaps,
   type DockView,
+  type LabelPlace,
   type SlotSwap,
 } from './agent-ui-dock'
 import { askKey, dockOf, initialState, reduceAgentUi, type AgentUiState, type HandBackView, type SystemEvent, type UiAction } from './agent-ui-model'
@@ -36,6 +38,7 @@ import type { WatchTapBuilder } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const T = 1_760_000_000_000
+const HERE: LabelPlace = 'right:310:down'
 const LOGIN = askKey(CHAT, 'toolu_login')
 const PAY = askKey(CHAT, 'toolu_pay')
 const USER = { kind: 'mode', mode: 'user', gen: 1 } as const
@@ -74,13 +77,13 @@ function shown(state: AgentUiState): DockShown {
 }
 
 function settled(dock: DockShown): DockSwaps {
-  const keys = dockKeysOf(dock)
+  const keys = dockKeysOf(dock, HERE)
   return { label: { key: keys.label, settleAt: null }, panel: { key: keys.panel, settleAt: null } }
 }
 
 function viewOf(events: readonly (UiAction | SystemEvent)[], now = T + 1_000): DockView {
   const dock = shown(stateAfter(events))
-  return dockViewOf(dock, settled(dock), now)
+  return dockViewOf(dock, settled(dock), HERE, now)
 }
 
 function labelOf(view: DockView) {
@@ -126,7 +129,7 @@ describe('the dock label (CC label table)', () => {
     const dock = shown(stateAfter(LOGIN_HELD))
     const countdown: DockShown = { ...dock, handBack: { kind: 'countdown', endsAt: T + 2_500 } }
     const kept: DockShown = { ...dock, handBack: { kind: 'kept' } }
-    expect({ countdown: labelOf(dockViewOf(countdown, settled(countdown), T)), kept: labelOf(dockViewOf(kept, settled(kept), T)) }).toEqual({
+    expect({ countdown: labelOf(dockViewOf(countdown, settled(countdown), HERE, T)), kept: labelOf(dockViewOf(kept, settled(kept), HERE, T)) }).toEqual({
       countdown: { lines: ['The agent continues in 3 s.'], button: { label: 'Keep control', kind: 'keep_control', disabled: false } },
       kept: { lines: ['You keep control.'], button: { label: 'Resume', kind: 'choose', disabled: false } },
     })
@@ -162,9 +165,9 @@ describe('the dock label (CC label table)', () => {
   it('a label that comes back when the panel closes is off for 300 ms, so a tap on the scrim cannot land on its button', () => {
     const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
     const closed = shown(stateAfter(LOGIN_HELD))
-    const before = dockSwapsOf(settled(closed), open, T)
-    const after = dockSwapsOf(before, closed, T + 1_000)
-    const button = (now: number) => dockViewOf(closed, after, now).label?.button?.disabled
+    const before = dockSwapsOf(settled(closed), open, HERE, T)
+    const after = dockSwapsOf(before, closed, HERE, T + 1_000)
+    const button = (now: number) => dockViewOf(closed, after, HERE, now).label?.button?.disabled
     expect({ hidden: before.label, off: button(T + 1_299), on: button(T + 1_300) }).toEqual({ hidden: NO_SLOT, off: true, on: false })
   })
 
@@ -201,7 +204,7 @@ describe('the dock panel', () => {
   it('every panel button is off for 300 ms after the panel opens, so a double tap on the circle cannot hit Take over', () => {
     const state = stateAfter([...WATCHING, { type: 'dock_toggled' }])
     const dock = shown(state)
-    expect([T, T + 299, T + 300].map((now) => panelButtonsOf(dockViewOf(dock, settled(dock), now)))).toEqual([
+    expect([T, T + 299, T + 300].map((now) => panelButtonsOf(dockViewOf(dock, settled(dock), HERE, now)))).toEqual([
       [
         ['Take over', true],
         ['Back to chat', true],
@@ -244,7 +247,7 @@ describe('the dock panel', () => {
     const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
     const shapes = (['watching', 'countdown', 'kept'] as const).map((kind) => {
       const dock: DockShown = { ...open, handBack: kind === 'countdown' ? { kind, endsAt: T + 2_500 } : { kind } }
-      const panel = dockViewOf(dock, settled(dock), T + 1_000).panel
+      const panel = dockViewOf(dock, settled(dock), HERE, T + 1_000).panel
       return { slot: panel?.slot, buttons: panel?.buttons.map((button) => [button.label, button.disabled]), lines: panel === null ? null : panel.lines.length + (panel.handBack === null ? 0 : 1) + panel.steps.length }
     })
     const slot = `take_over:${CHAT}:${LOGIN}|panel`
@@ -266,7 +269,7 @@ describe('the dock panel', () => {
     const kept = reduceAgentUi(open, { type: 'keep_control', key: LOGIN, at: T + 2_000 }).state
     const place = (state: AgentUiState, now: number) => {
       const dock = shown(state)
-      return dockViewOf(dock, settled(dock), now).panel?.buttons.map((button) => [button.label, button.disabled]) ?? []
+      return dockViewOf(dock, settled(dock), HERE, now).panel?.buttons.map((button) => [button.label, button.disabled]) ?? []
     }
     const second = reduceAgentUi(kept, { type: 'keep_control', key: LOGIN, at: T + 2_120 })
     expect({ before: place(open, T + 2_000)[3], after: place(kept, T + 2_120)[3], end: place(kept, T + 2_120)[2], second: { same: second.state === kept, effects: second.effects } }).toEqual({
@@ -293,18 +296,18 @@ describe('the dock panel', () => {
 describe('the label slot', () => {
   it('a new label slot is off at 299 ms and on at 300 ms, also when it appears after none, and the same key keeps the same object', () => {
     const free = shown(stateAfter(FREE_HOLD))
-    const appeared = dockSwapsOf(NO_SWAPS, free, T)
+    const appeared = dockSwapsOf(NO_SWAPS, free, HERE, T)
     const login = shown(stateAfter([...FREE_HOLD, LOGIN_OPENED]))
-    const swapped = dockSwapsOf(appeared, login, T + 1_000)
+    const swapped = dockSwapsOf(appeared, login, HERE, T + 1_000)
     const button = (dock: DockShown, swaps: DockSwaps, now: number) => {
-      const label = dockViewOf(dock, swaps, now).label
+      const label = dockViewOf(dock, swaps, HERE, now).label
       return label?.button === null || label === null ? null : [label.button.label, label.button.disabled]
     }
     expect({
       appeared: [button(free, appeared, T + 299), button(free, appeared, T + 300)],
       swapped: [button(login, swapped, T + 1_299), button(login, swapped, T + 1_300)],
-      same: dockSwapsOf(swapped, login, T + 5_000) === swapped,
-      gone: dockSwapsOf(swapped, null, T + 6_000),
+      same: dockSwapsOf(swapped, login, HERE, T + 5_000) === swapped,
+      gone: dockSwapsOf(swapped, null, HERE, T + 6_000),
     }).toEqual({
       appeared: [
         ['Resume agent', true],
@@ -322,12 +325,12 @@ describe('the label slot', () => {
   it('the swap from Resume to Keep control changes the slot, so a Resume tap cannot land on Keep control', () => {
     const dock = shown(stateAfter(LOGIN_HELD))
     const countdown: DockShown = { ...dock, handBack: { kind: 'countdown', endsAt: T + 2_500 } }
-    expect({ resume: dockKeysOf(dock).label, keep: dockKeysOf(countdown).label }).toEqual({ resume: `take_over:${CHAT}:${LOGIN}|choose`, keep: `take_over:${CHAT}:${LOGIN}|keep_control` })
+    expect({ resume: dockKeysOf(dock, HERE).label, keep: dockKeysOf(countdown, HERE).label }).toEqual({ resume: `take_over:${CHAT}:${LOGIN}|choose@${HERE}`, keep: `take_over:${CHAT}:${LOGIN}|keep_control@${HERE}` })
   })
 
   it('a label with a stale swap keeps its button off', () => {
     const dock = shown(stateAfter(LOGIN_HELD))
-    expect(dockViewOf(dock, { label: { key: `take_over:${CHAT}:free|free_resume`, settleAt: null }, panel: NO_SLOT }, T + 10_000).label?.button?.disabled).toBe(true)
+    expect(dockViewOf(dock, { label: { key: `take_over:${CHAT}:free|free_resume@${HERE}`, settleAt: null }, panel: NO_SLOT }, HERE, T + 10_000).label?.button?.disabled).toBe(true)
   })
 
   it('dockWakeIn gives the earliest of the label settle, the panel settles and the next countdown second', () => {
@@ -344,20 +347,61 @@ describe('the label slot', () => {
   })
 })
 
+describe('the label place (M1, M3, M5)', () => {
+  const g = PHONES[0]!
+  const paying = shown(stateAfter(PAYING))
+  const right = labelPlaceOf(DEFAULT_SPOT, g)
+  const button = (swaps: DockSwaps, place: LabelPlace | null, now: number) => dockViewOf(paying, swaps, place, now).label?.button?.disabled
+
+  it('a drop on the other edge and a keyboard that moves the band each give a new label key, so the label button is off for 300 ms at its new place (M1)', () => {
+    const left = labelPlaceOf({ side: 'left', at: 0.3 }, g)
+    const keyboard = labelPlaceOf(DEFAULT_SPOT, PHONES[1]!)
+    const before = dockSwapsOf(NO_SWAPS, paying, right, T)
+    const dropped = dockSwapsOf(dockSwapsOf(before, paying, null, T + 1_000), paying, left, T + 2_000)
+    const moved = dockSwapsOf(before, paying, keyboard, T + 3_000)
+    expect({
+      places: [right, left, keyboard],
+      keys: new Set([right, left, keyboard].map((place) => dockKeysOf(paying, place).label)).size,
+      settled: button(before, right, T + 999),
+      drop: [button(dropped, left, T + 2_299), button(dropped, left, T + 2_300)],
+      keyboard: [button(moved, keyboard, T + 3_299), button(moved, keyboard, T + 3_300)],
+    }).toEqual({ places: ['right:310:down', 'left:310:down', 'right:245:down'], keys: 3, settled: false, drop: [true, false], keyboard: [true, false] })
+  })
+
+  it('during a drag the paying label stays with the UPI fallback and its button stays off for the whole drag, and a drag that ends in place gives a fresh 300 ms (M3, M1)', () => {
+    const moving = dockSwapsOf(dockSwapsOf(NO_SWAPS, paying, right, T), paying, null, T + 1_000)
+    const finished = dockSwapsOf(moving, paying, right, T + 5_000)
+    expect({
+      lines: dockViewOf(paying, moving, null, T + 1_000).label?.lines,
+      off: [T + 1_000, T + 4_999].map((now) => button(moving, null, now)),
+      finish: [button(finished, right, T + 5_299), button(finished, right, T + 5_300)],
+    }).toEqual({ lines: ['Pay on the page.', UPI_FALLBACK], off: [true, true], finish: [true, false] })
+  })
+
+  it('with the panel closed the label grows toward the side with more room, so the paying label at the band top grows down and at the band bottom grows up (M5)', () => {
+    const label = (at: number) => dockLayoutOf(viewOf(PAYING), { side: 'right', at }, g).label
+    expect({ top: label(0), bottom: label(1), places: [labelPlaceOf({ side: 'right', at: 0 }, g), labelPlaceOf({ side: 'right', at: 1 }, g)] }).toEqual({
+      top: { position: 'absolute', right: 80, maxWidth: 290, top: 159, maxHeight: 639 },
+      bottom: { position: 'absolute', right: 80, maxWidth: 290, bottom: 130, maxHeight: 655 },
+      places: ['right:159:down', 'right:662:up'],
+    })
+  })
+})
+
 describe('the panel swap (B1)', () => {
   it('a change of the panel buttons or of its body line count in one panel slot keeps every panel button off at 299 ms and on at 300 ms', () => {
     const quiet = shown(stateAfter([...WATCHING, { type: 'dock_toggled' }]))
     const stepped = shown(stateAfter([...WATCHING, { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('running'), step: { toolUseId: 's0', statusLine: 'step s0', results: [{ index: 0, type: 'click', status: 'ok', ms: 10 }] } }] }, { type: 'dock_toggled' }]))
     const held = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
     const spent: DockShown = { ...held, banner: held.banner?.kind === 'ask' ? { ...held.banner, choices: held.banner.choices.filter((choice) => choice !== 'cannot') } : held.banner }
-    const shown0 = dockSwapsOf(NO_SWAPS, quiet, T)
-    const lines = dockSwapsOf(shown0, stepped, T + 1_000)
-    const heldShown = dockSwapsOf(NO_SWAPS, held, T)
-    const buttons = dockSwapsOf(heldShown, spent, T + 1_000)
-    const offs = (dock: DockShown, swaps: DockSwaps) => [T + 1_299, T + 1_300].map((now) => dockViewOf(dock, swaps, now).panel?.buttons.every((button) => button.disabled))
+    const shown0 = dockSwapsOf(NO_SWAPS, quiet, HERE, T)
+    const lines = dockSwapsOf(shown0, stepped, HERE, T + 1_000)
+    const heldShown = dockSwapsOf(NO_SWAPS, held, HERE, T)
+    const buttons = dockSwapsOf(heldShown, spent, HERE, T + 1_000)
+    const offs = (dock: DockShown, swaps: DockSwaps) => [T + 1_299, T + 1_300].map((now) => dockViewOf(dock, swaps, HERE, now).panel?.buttons.every((button) => button.disabled))
     expect({
-      sameSlot: [dockViewOf(quiet, shown0, T).panel?.slot === dockViewOf(stepped, lines, T).panel?.slot, dockViewOf(held, heldShown, T).panel?.slot === dockViewOf(spent, buttons, T).panel?.slot],
-      keys: [dockKeysOf(quiet).panel !== dockKeysOf(stepped).panel, dockKeysOf(held).panel !== dockKeysOf(spent).panel],
+      sameSlot: [dockViewOf(quiet, shown0, HERE, T).panel?.slot === dockViewOf(stepped, lines, HERE, T).panel?.slot, dockViewOf(held, heldShown, HERE, T).panel?.slot === dockViewOf(spent, buttons, HERE, T).panel?.slot],
+      keys: [dockKeysOf(quiet, HERE).panel !== dockKeysOf(stepped, HERE).panel, dockKeysOf(held, HERE).panel !== dockKeysOf(spent, HERE).panel],
       lines: offs(stepped, lines),
       buttons: offs(spent, buttons),
     }).toEqual({ sameSlot: [true, true], keys: [true, true], lines: [true, false], buttons: [true, false] })
@@ -366,7 +410,7 @@ describe('the panel swap (B1)', () => {
   it('the countdown seconds change the text of the reserved line but not the panel key, so the panel stays live while it counts', () => {
     const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
     const steps: readonly HandBackView[] = [{ kind: 'watching' }, { kind: 'countdown', endsAt: T + 2_500 }, { kind: 'countdown', endsAt: T + 9_000 }, { kind: 'kept' }]
-    expect(steps.map((handBack) => dockKeysOf({ ...open, handBack }).panel)).toEqual(
+    expect(steps.map((handBack) => dockKeysOf({ ...open, handBack }, HERE).panel)).toEqual(
       Array.from({ length: 4 }, () => `take_over:${CHAT}:${LOGIN}|panel@resume,cannot,end,keep_control#2`),
     )
   })
@@ -489,16 +533,16 @@ describe('the dock layout', () => {
     expect([dockLayoutOf(panelOpen, DEFAULT_SPOT, PHONES[0]!).scrim, dockLayoutOf(viewOf(LOGIN_HELD), DEFAULT_SPOT, PHONES[0]!).scrim]).toEqual([true, false])
   })
 
-  it('the label sits beside the circle toward the middle, and the panel aligns with the circle side', () => {
+  it('the label sits beside the circle toward the middle and grows toward the larger room, and the panel aligns with the circle side', () => {
     const g = PHONES[0]!
     const at = (spot: DockSpot) => [dockLayoutOf(labelShown, spot, g).label, dockLayoutOf(panelOpen, spot, g).panel?.style]
     expect({ right: at(DEFAULT_SPOT), left: at({ side: 'left', at: 0.3 }) }).toEqual({
       right: [
-        { position: 'absolute', right: 80, maxWidth: 290, bottom: 482, maxHeight: 303 },
+        { position: 'absolute', right: 80, maxWidth: 290, top: 310, maxHeight: 488 },
         { position: 'absolute', right: 20, width: 350, top: 370, maxHeight: 428 },
       ],
       left: [
-        { position: 'absolute', left: 80, maxWidth: 290, bottom: 482, maxHeight: 303 },
+        { position: 'absolute', left: 80, maxWidth: 290, top: 310, maxHeight: 488 },
         { position: 'absolute', left: 20, width: 350, top: 370, maxHeight: 428 },
       ],
     })

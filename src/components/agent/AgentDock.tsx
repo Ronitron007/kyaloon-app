@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { AccessibilityInfo, Pressable, ScrollView, Text, View, useWindowDimensions, type TextInstance } from 'react-native'
+import { AccessibilityInfo, Pressable, ScrollView, Text, View, useWindowDimensions, type ScrollViewInstance, type TextInstance } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
@@ -17,6 +17,7 @@ import {
   dockTapOf,
   dockViewOf,
   dockWakeIn,
+  labelPlaceOf,
   spotOf,
   uiActionOf,
   type DockAction,
@@ -115,12 +116,16 @@ interface DockLabelProps {
 }
 
 function DockLabel({ label, style, dispatch, onBack }: DockLabelProps): ReactElement {
+  const scroll = useRef<ScrollViewInstance>(null)
+  useEffect(() => {
+    scroll.current?.flashScrollIndicators()
+  }, [])
   const live = label.button === null || !label.button.disabled
   return (
     <View style={style}>
       <View className="absolute -bottom-[3px] -right-[3px] left-[3px] top-[3px] rounded-lg bg-foreground" />
       <View className="shrink gap-2 rounded-lg border-2 border-foreground bg-surface p-3" {...dockTouch(label.slot, live)}>
-        <ScrollView className="shrink grow-0" contentContainerClassName="gap-1">
+        <ScrollView ref={scroll} className="shrink grow-0" contentContainerClassName="gap-1">
           {label.lines.map((line, index) => (
             <Text key={`${index}:${line}`} className="text-base text-foreground">
               {line}
@@ -204,7 +209,8 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
   const [tick, setTick] = useState(0)
   const now = Date.now()
   const shown = dock?.kind === 'dock' ? dock : null
-  const swaps = dockSwapsOf(kept, shown, now)
+  const place = dragging ? null : labelPlaceOf(spot, g)
+  const swaps = dockSwapsOf(kept, shown, place, now)
   if (swaps !== kept) setKept(swaps)
   const wake = shown === null ? null : dockWakeIn(shown, swaps, now)
   useEffect(() => {
@@ -212,7 +218,7 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
     const timer = setTimeout(() => setTick((value) => value + 1), wake)
     return () => clearTimeout(timer)
   }, [wake, tick])
-  const view = shown === null ? null : dockViewOf(shown, swaps, now)
+  const view = shown === null ? null : dockViewOf(shown, swaps, place, now)
   const layout = dockLayoutOf(view, spot, g)
   const present = view !== null
   const x = useSharedValue(layout.circle.x)
@@ -262,7 +268,7 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
       {view === null ? null : (
         <>
           {layout.scrim ? <Pressable accessible={false} className="absolute inset-0" onPress={close} /> : null}
-          {view.label === null || layout.label === null || dragging ? null : <DockLabel key={view.label.slot} label={view.label} style={layout.label} dispatch={dispatch} onBack={onBack} />}
+          {view.label === null || layout.label === null ? null : <DockLabel key={view.label.slot} label={view.label} style={layout.label} dispatch={dispatch} onBack={onBack} />}
           <GestureDetector gesture={gesture}>
             <Animated.View
               collapsable={false}

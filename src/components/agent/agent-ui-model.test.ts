@@ -20,7 +20,7 @@ import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/test
 import { CHOICE_LABEL } from './agent-ui-copy'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { holdsUser } from './agent-ui-state'
-import { DEFAULT_SPOT, dockKeysOf, dockLayoutOf, dockViewOf, uiActionOf, type DockButton, type DockShown, type DockView } from './agent-ui-dock'
+import { DEFAULT_SPOT, dockKeysOf, dockLayoutOf, dockViewOf, uiActionOf, type DockButton, type DockShown, type DockView, type LabelPlace } from './agent-ui-dock'
 import {
   SWAP_INERT_MS,
   ANSWER_TABLE,
@@ -2800,10 +2800,11 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
   })
 
   const PAY_CHOICE: ReadonlySet<Choice> = new Set(['pay'])
+  const HERE: LabelPlace = 'right:310:down'
 
   function settledView(dock: DockShown): DockView {
-    const keys = dockKeysOf(dock)
-    return dockViewOf(dock, { label: { key: keys.label, settleAt: null }, panel: { key: keys.panel, settleAt: null } }, AT + 10_000)
+    const keys = dockKeysOf(dock, HERE)
+    return dockViewOf(dock, { label: { key: keys.label, settleAt: null }, panel: { key: keys.panel, settleAt: null } }, HERE, AT + 10_000)
   }
 
   function openView(dock: DockShown): DockView {

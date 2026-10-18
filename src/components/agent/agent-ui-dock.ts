@@ -48,7 +48,9 @@ export type DockAction =
 
 export type SlotKey = `${DockKey}|${DockAction['kind'] | 'panel' | 'none'}`
 
-export type SwapKey = SlotKey | `${SlotKey}@${string}`
+export type SwapKey = `${SlotKey}@${string}`
+
+export type LabelPlace = `${DockSide}:${number}:${'up' | 'down'}`
 
 export interface DockGeometry {
   readonly width: number
@@ -261,16 +263,16 @@ function panelKeyOf(panel: PanelParts): SwapKey {
   return `${panel.slot}@${panel.buttons.map(buttonIdOf).join(',')}#${lines}`
 }
 
-function keysOf(dock: DockShown, label: LabelParts | null, panel: PanelParts | null): DockKeys {
-  return { label: label === null ? null : slotOf(dock, label), panel: panel === null ? null : panelKeyOf(panel) }
+function keysOf(dock: DockShown, label: LabelParts | null, panel: PanelParts | null, place: LabelPlace | null): DockKeys {
+  return { label: label === null || place === null ? null : `${slotOf(dock, label)}@${place}`, panel: panel === null ? null : panelKeyOf(panel) }
 }
 
-export function dockKeysOf(dock: DockShown): DockKeys {
-  return keysOf(dock, labelPartsOf(dock, 0), panelPartsOf(dock, 0))
+export function dockKeysOf(dock: DockShown, place: LabelPlace | null): DockKeys {
+  return keysOf(dock, labelPartsOf(dock, 0), panelPartsOf(dock, 0), place)
 }
 
-export function dockSwapsOf(swaps: DockSwaps, dock: DockShown | null, now: number): DockSwaps {
-  const keys = dock === null ? null : dockKeysOf(dock)
+export function dockSwapsOf(swaps: DockSwaps, dock: DockShown | null, place: LabelPlace | null, now: number): DockSwaps {
+  const keys = dock === null ? null : dockKeysOf(dock, place)
   const label = slotSwapOf(swaps.label, keys?.label ?? null, now)
   const panel = slotSwapOf(swaps.panel, keys?.panel ?? null, now)
   return label === swaps.label && panel === swaps.panel ? swaps : { label, panel }
@@ -290,10 +292,10 @@ function swapLive(swap: SlotSwap, key: SwapKey | null, now: number): boolean {
   return key !== null && swap.key === key && liveAt(swap.settleAt, now)
 }
 
-export function dockViewOf(dock: DockShown, swaps: DockSwaps, now: number): DockView {
+export function dockViewOf(dock: DockShown, swaps: DockSwaps, place: LabelPlace | null, now: number): DockView {
   const label = labelPartsOf(dock, now)
   const panel = panelPartsOf(dock, now)
-  const keys = keysOf(dock, label, panel)
+  const keys = keysOf(dock, label, panel, place)
   const labelLive = swapLive(swaps.label, keys.label, now)
   const panelLive = dock.panel !== null && now >= dock.panel.openedAt + SWAP_INERT_MS && swapLive(swaps.panel, keys.panel, now)
   return {
@@ -328,21 +330,39 @@ function sideOf(side: DockSide, inset: number): { readonly left: number } | { re
   return side === 'left' ? { left: inset } : { right: inset }
 }
 
-function grow(down: boolean, anchor: number, limits: Span, height: number): Vertical {
-  if (down) return { top: anchor, maxHeight: Math.max(DOCK.size, limits.bottom - anchor) }
-  return { bottom: height - anchor, maxHeight: Math.max(DOCK.size, anchor - limits.top) }
+function limitsOf(g: DockGeometry): Span {
+  return { top: g.top + DOCK.keyGap, bottom: g.height - Math.max(g.bottom, g.keyboard) - DOCK.keyGap }
+}
+
+function labelGrowsDown(circle: Rect, limits: Span): boolean {
+  return limits.bottom - circle.y >= circle.y + DOCK.size - limits.top
+}
+
+function labelVerticalOf(circle: Rect, limits: Span, height: number): Vertical {
+  if (labelGrowsDown(circle, limits)) return { top: circle.y, maxHeight: limits.bottom - circle.y }
+  return { bottom: height - circle.y - DOCK.size, maxHeight: circle.y + DOCK.size - limits.top }
+}
+
+export function labelPlaceOf(spot: DockSpot, g: DockGeometry): LabelPlace {
+  const circle = circleAt(spot, g)
+  return `${spot.side}:${circle.y}:${labelGrowsDown(circle, limitsOf(g)) ? 'down' : 'up'}`
+}
+
+function panelVerticalOf(circle: Rect, limits: Span, height: number): Vertical {
+  const below = limits.bottom - (circle.y + DOCK.size + GAP)
+  const above = circle.y - GAP - limits.top
+  if (below >= above) return { top: circle.y + DOCK.size + GAP, maxHeight: Math.max(DOCK.size, below) }
+  return { bottom: height - circle.y + GAP, maxHeight: Math.max(DOCK.size, above) }
 }
 
 export function dockLayoutOf(view: DockView | null, spot: DockSpot, g: DockGeometry): DockLayout {
   const circle = circleAt(spot, g)
   if (view === null) return { circle, label: null, panel: null, scrim: false }
-  const limits: Span = { top: g.top + DOCK.keyGap, bottom: g.height - Math.max(g.bottom, g.keyboard) - DOCK.keyGap }
-  const below = limits.bottom - (circle.y + DOCK.size + GAP) >= circle.y - GAP - limits.top
-  const panel = grow(below, below ? circle.y + DOCK.size + GAP : circle.y - GAP, limits, g.height)
-  const label = grow(!below, below ? circle.y + DOCK.size : circle.y, limits, g.height)
+  const limits = limitsOf(g)
+  const panel = panelVerticalOf(circle, limits, g.height)
   return {
     circle,
-    label: view.label === null ? null : { position: 'absolute', ...sideOf(spot.side, DOCK.edge + DOCK.size + GAP), maxWidth: g.width - 2 * DOCK.edge - DOCK.size - GAP, ...label },
+    label: view.label === null ? null : { position: 'absolute', ...sideOf(spot.side, DOCK.edge + DOCK.size + GAP), maxWidth: g.width - 2 * DOCK.edge - DOCK.size - GAP, ...labelVerticalOf(circle, limits, g.height) },
     panel: view.panel === null ? null : { style: { position: 'absolute', ...sideOf(spot.side, DOCK.edge), width: Math.min(g.width - 2 * DOCK.edge, PANEL_WIDTH), ...panel }, maxHeight: panel.maxHeight },
     scrim: view.scrim,
   }
