@@ -98,7 +98,7 @@ The rows N22-D1 to N22-D15 restate the fixed decisions D1 to D15 of the brief. T
 | N22-D57 | One dock above the page hosts every page control: the control circle, the label beside it and the control panel. The take-over banner is gone (CC-D2). | Owner direction of 2026-10-18: the controls overlapped the page. | `2026-10-18-control-circle-design.md` |
 | N22-D58 | The circle can be dragged. On release it snaps to the nearer side edge, inside a band that keeps it off the store header, the store bar and the keyboard (CC-D6). | A fixed circle covers the same spot of every login or payment page. | `2026-10-18-control-circle-design.md` |
 | N22-D59 | An ask in the `asking` phase gets answers only on its sheet. A held ask or a hold gets answers only in the dock. Dock buttons carry only a `HeldChoice` (CC-D5). | "I will pay" stays on the review card. | `2026-10-18-control-circle-design.md` |
-| N22-D60 | The pure model owns the open panel (`DockState.panel`). A tap on the page while the panel is open only closes the panel (CC-D4). | A tap meant to close the panel must not pause the agent. | `2026-10-18-control-circle-design.md` |
+| N22-D60 | The pure model owns the open panel (`DockState.panel`). A tap on the page while the panel is open only closes the panel (CC-D4). A page tap within 300 ms of a page tap that closed the panel does nothing (CC-R17). | A tap meant to close the panel must not pause the agent. | `2026-10-18-control-circle-design.md` |
 | N22-D61 | A pinned return bar above the chat composer opens the page of a live task with `openRun`, in any chat (CC-D7). | Owner direction of 2026-10-18: after Back to chat no control led back to the page. | `2026-10-18-control-circle-design.md` |
 
 ## Usage (caller's view)

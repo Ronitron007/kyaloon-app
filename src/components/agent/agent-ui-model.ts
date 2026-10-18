@@ -6,6 +6,7 @@ export {
   MAX_USER_MS,
   FEED_LIMIT,
   initialState,
+  SWAP_INERT_MS,
   choicesOf,
   isHeldChoice,
   answerOf,

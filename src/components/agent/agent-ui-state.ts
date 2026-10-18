@@ -265,11 +265,14 @@ export interface UserHold {
 
 export type Control = { readonly mode: 'agent' } | { readonly mode: 'unknown' } | { readonly mode: 'user'; readonly hold: UserHold | null }
 
+export const SWAP_INERT_MS = 300
+
 export interface DockState {
   readonly panel: { readonly key: DockKey; readonly openedAt: number } | null
+  readonly closedAt: number | null
 }
 
-export const CLOSED_DOCK: DockState = { panel: null }
+const CLOSED_DOCK: DockState = { panel: null, closedAt: null }
 
 export interface AgentUiState {
   readonly agent: AgentPhase

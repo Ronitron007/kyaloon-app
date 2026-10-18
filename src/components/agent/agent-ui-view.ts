@@ -22,6 +22,7 @@ import {
   type CardCopy,
 } from './agent-ui-copy'
 import {
+  SWAP_INERT_MS,
   UNAVAILABLE_CARD,
   agentTargetOf,
   countdownSeconds,
@@ -388,8 +389,6 @@ export function askCardOf(surface: AskSurface, live: boolean): AskCardView {
   ]
   return { key: ask.key, live, body, pinned: family.pinned, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
 }
-
-export const SWAP_INERT_MS = 300
 
 const REOPEN_INERT_MS = 1000
 

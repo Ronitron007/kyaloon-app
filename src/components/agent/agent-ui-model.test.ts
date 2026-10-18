@@ -22,6 +22,7 @@ import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../
 import { holdsUser } from './agent-ui-state'
 import { DEFAULT_SPOT, dockKeysOf, dockLayoutOf, dockViewOf, uiActionOf, type DockButton, type DockShown, type DockView } from './agent-ui-dock'
 import {
+  SWAP_INERT_MS,
   ANSWER_TABLE,
   FEED_LIMIT,
   MAX_USER_MS,
@@ -1158,6 +1159,11 @@ function traceOf(commands: readonly { readonly command: Command; readonly at: nu
   return steps
 }
 
+function inCloseWindow(state: AgentUiState, at: number): boolean {
+  const closedAt = state.dock.closedAt
+  return closedAt !== null && Math.abs(at - closedAt) < SWAP_INERT_MS
+}
+
 const MODE_EFFECTS: ReadonlySet<AgentUiEffect['type']> = new Set(['take_over', 'resume', 'read_mode'])
 const USER_ACTIONS: { readonly [T in UiAction['type']]: true } = {
   choose: true,
@@ -1387,7 +1393,8 @@ describe('M2: properties over random event sequences', () => {
       }
       const route = after.route
       if (route !== null) expect({ button: 'take_over', on: runViewOf(after, route).canTakeOver }).toEqual({ button: 'take_over', on: acts({ type: 'free_take_over' }) && presentationOf(after).kind === 'watch' })
-      if (route !== null) expect({ target: 'watch', on: watchTargetOf(after, route).enabled }).toEqual({ target: 'watch', on: acts({ type: 'watch_tapped' }) })
+      const tapAt = inCloseWindow(after, AT) ? (after.dock.closedAt ?? AT) + SWAP_INERT_MS : AT
+      if (route !== null) expect({ target: 'watch', on: watchTargetOf(after, route).enabled }).toEqual({ target: 'watch', on: reduceAgentUi(after, { type: 'watch_tapped', at: tapAt }).state !== after })
       const banner = bannerOf(after)
       if (banner?.kind === 'free') expect({ button: 'free_resume', on: banner.canResume }).toEqual({ button: 'free_resume', on: acts({ type: 'free_resume' }) })
       const surface = surfaceOf(after)
@@ -2642,9 +2649,9 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     expect({ key, opened, open, closed, after: d.state.dock, panelOpen: panelOpenOf(d.state) }).toEqual({
       key: WATCH_KEY,
       opened: [],
-      open: { dock: { panel: { key: WATCH_KEY, openedAt: AT + 5 } }, panelOpen: true },
+      open: { dock: { panel: { key: WATCH_KEY, openedAt: AT + 5 }, closedAt: null }, panelOpen: true },
       closed: [],
-      after: { panel: null },
+      after: { panel: null, closedAt: null },
       panelOpen: false,
     })
   })
@@ -2663,7 +2670,7 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
   it('dock_closed closes an open panel and emits nothing', () => {
     const d = watching()
     d.send({ type: 'dock_toggled' })
-    expect({ effects: d.send({ type: 'dock_closed' }), dock: d.state.dock }).toEqual({ effects: [], dock: { panel: null } })
+    expect({ effects: d.send({ type: 'dock_closed' }), dock: d.state.dock }).toEqual({ effects: [], dock: { panel: null, closedAt: null } })
   })
 
   it('watch_tapped with the panel open only closes the panel: no effect and no other change, so a tap meant to close the panel never pauses the agent (CC-D4)', () => {
@@ -2671,7 +2678,18 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     d.send({ type: 'dock_toggled' })
     const before = d.state
     const effects = d.send({ type: 'watch_tapped' })
-    expect({ effects, state: d.state }).toEqual({ effects: [], state: { ...before, dock: { panel: null } } })
+    expect({ effects, state: d.state }).toEqual({ effects: [], state: { ...before, dock: { panel: null, closedAt: AT } } })
+  })
+
+  it('a double tap on the page that closes the panel never takes over: a second tap 120 ms later does nothing, and a tap 300 ms after the close takes over (M2)', () => {
+    const d = watching()
+    d.send({ type: 'dock_toggled' }, AT + 100)
+    const close = d.send({ type: 'watch_tapped' }, AT + 2_000)
+    const closed = d.state
+    const second = d.send({ type: 'watch_tapped' }, AT + 2_120)
+    const same = d.state === closed
+    const edge = d.send({ type: 'watch_tapped' }, AT + 2_299)
+    expect({ close, second, same, edge, late: d.send({ type: 'watch_tapped' }, AT + 2_300) }).toEqual({ close: [], second: [], same: true, edge: [], late: [{ type: 'take_over', seq: 1 }] })
   })
 
   it('watch_tapped with the panel closed starts the free take-over, as free_take_over does (CC-D8)', () => {
@@ -2691,9 +2709,9 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     d.send({ type: 'free_resume' })
     d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })
     expect({ during, held, after: d.state.dock, key: dockKeyOf(d.state) }).toEqual({
-      during: { panel: { key: WATCH_KEY, openedAt: AT } },
-      held: { dock: { panel: null }, key: `take_over:${CHAT}:free` },
-      after: { panel: null },
+      during: { panel: { key: WATCH_KEY, openedAt: AT }, closedAt: null },
+      held: { dock: { panel: null, closedAt: null }, key: `take_over:${CHAT}:free` },
+      after: { panel: null, closedAt: null },
       key: WATCH_KEY,
     })
   })
@@ -2771,11 +2789,12 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     }
   })
 
-  test.prop([arbScript], params(300))('dock_toggled and dock_closed emit nothing, and watch_tapped either only closes the panel or acts as free_take_over', (commands) => {
+  test.prop([arbScript], params(300))('dock_toggled and dock_closed emit nothing, and watch_tapped only closes the panel, does nothing within 300 ms of a page tap that closed it, or acts as free_take_over', (commands) => {
     for (const { event, before, after, effects } of traceOf(commands)) {
       if (event.type === 'dock_toggled' || event.type === 'dock_closed') expect({ event: event.type, effects }).toEqual({ event: event.type, effects: [] })
       if (event.type !== 'watch_tapped') continue
-      if (panelOpenOf(before)) expect({ effects, after }).toEqual({ effects: [], after: { ...before, dock: { panel: null } } })
+      if (panelOpenOf(before)) expect({ effects, after }).toEqual({ effects: [], after: { ...before, dock: { panel: null, closedAt: event.at } } })
+      else if (inCloseWindow(before, event.at)) expect({ effects, same: after === before }).toEqual({ effects: [], same: true })
       else expect({ effects, after }).toEqual(((reduced) => ({ effects: reduced.effects, after: reduced.state }))(reduceAgentUi(before, { type: 'free_take_over', at: event.at })))
     }
   })

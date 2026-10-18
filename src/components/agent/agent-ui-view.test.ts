@@ -4,7 +4,7 @@ import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
-import { askKey, bannerOf, choicesOf, initialState, askOrAnswerOf, presentationOf, reduceAgentUi, startKey, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
+import { SWAP_INERT_MS, askKey, bannerOf, choicesOf, initialState, askOrAnswerOf, presentationOf, reduceAgentUi, startKey, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
 import {
   CLOSED_SHEET,
   askCopyOf,
@@ -19,7 +19,6 @@ import {
   listingRowsOf,
   reviewOf,
   rupees,
-  SWAP_INERT_MS,
   agentUiCovers,
   askCardOf,
   sheetBoundsOf,

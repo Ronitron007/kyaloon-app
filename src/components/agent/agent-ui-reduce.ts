@@ -2,7 +2,7 @@ import type { ActionStatus, NativeMode } from '../../agent/agent-contracts'
 import type { ChoreRead, ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
 import {
-  CLOSED_DOCK,
+  SWAP_INERT_MS,
   EMPTY_SLICE,
   FEED_LIMIT,
   TAKES_USER_HOLD,
@@ -301,11 +301,18 @@ function keepControl(state: AgentUiState, key: AskKey): Reduced {
 function dockToggled(state: AgentUiState, at: number): Reduced {
   const key = dockKeyOf(state)
   if (key === null) return unchanged(state)
-  return unchanged({ ...state, dock: panelOpenOf(state) ? CLOSED_DOCK : { panel: { key, openedAt: at } } })
+  return unchanged({ ...state, dock: { ...state.dock, panel: panelOpenOf(state) ? null : { key, openedAt: at } } })
 }
 
 function dockClosed(state: AgentUiState): Reduced {
-  return state.dock.panel === null ? unchanged(state) : unchanged({ ...state, dock: CLOSED_DOCK })
+  return state.dock.panel === null ? unchanged(state) : unchanged({ ...state, dock: { ...state.dock, panel: null } })
+}
+
+function watchTapped(state: AgentUiState, at: number): Reduced {
+  if (panelOpenOf(state)) return unchanged({ ...state, dock: { panel: null, closedAt: at } })
+  const closedAt = state.dock.closedAt
+  if (closedAt !== null && Math.abs(at - closedAt) < SWAP_INERT_MS) return unchanged(state)
+  return freeTakeOver(state)
 }
 
 function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
@@ -359,7 +366,7 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
     case 'dock_closed':
       return dockClosed(state)
     case 'watch_tapped':
-      return panelOpenOf(state) ? dockClosed(state) : freeTakeOver(state)
+      return watchTapped(state, event.at)
     case 'clock':
       return unchanged(state)
   }
@@ -502,7 +509,7 @@ function handedBack(reduced: Reduced): Reduced {
 function dockKept(reduced: Reduced): Reduced {
   const panel = reduced.state.dock.panel
   if (panel === null || panel.key === dockKeyOf(reduced.state)) return reduced
-  return { state: { ...reduced.state, dock: CLOSED_DOCK }, effects: reduced.effects }
+  return { state: { ...reduced.state, dock: { ...reduced.state.dock, panel: null } }, effects: reduced.effects }
 }
 
 export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {

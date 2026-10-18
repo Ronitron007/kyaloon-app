@@ -1,6 +1,7 @@
 import { BANNER_COPY, CHOICE_LABEL, DOCK_COPY, HAND_BACK_COPY, KEEP_CONTROL, NOTICE_COPY, RETURN_COPY, RUN_COPY, STATUS_COPY, UPI_FALLBACK } from './agent-ui-copy'
 import type { Style } from './agent-ui-layer'
 import {
+  SWAP_INERT_MS,
   countdownSeconds,
   handBackWakeIn,
   isHeldChoice,
@@ -16,7 +17,7 @@ import {
   type RunView,
   type UiAction,
 } from './agent-ui-model'
-import { SWAP_INERT_MS, askCopyOf, bannerTextOf, choiceTone, freeActionOf, handBackTextOf, watchTapOf, type ChoiceTone, type WatchTapBuilder } from './agent-ui-view'
+import { askCopyOf, bannerTextOf, choiceTone, freeActionOf, handBackTextOf, watchTapOf, type ChoiceTone, type WatchTapBuilder } from './agent-ui-view'
 
 export const DOCK = { size: 52, edge: 20, headBand: 112, footBand: 96, keyGap: 12, slop: 10 } as const
 
