@@ -243,7 +243,7 @@ Only children of the dock host mount and unmount.
 
 | Row | New text |
 |---|---|
-| N22-D9 | The UPI fallback shows in the dock label on every payment take-over, with the panel open or closed. |
+| N22-D9 | The UPI fallback shows on every payment take-over, in the dock label, or in the panel while it is open (CC-R19). |
 | N22-D11 | The run route is bare behind the page, with an end view after the task. |
 | N22-D25 | The sheet keeps "Open chat". The return bar opens a live task in any chat with `openRun`. |
 | N22-D32 | The page view has one rect, `pageRectOf`, in every presentation. |
@@ -361,6 +361,7 @@ Built on 2026-10-18 on `abhay/node-22-control-circle`, from the plan `docs/super
 | CC-R16 | The dock keeps two swaps, `DockSwaps { label, panel }`. The panel swap key is the panel slot plus the button kinds and the body line count (`panelKeyOf`). A new key keeps every panel button off for 300 ms, on top of the 300 ms after `openedAt`. `dockKeysOf` replaces `labelSlotOf`, and `dockSwapsOf` replaces the single label swap. The countdown seconds change only the text, so the panel stays live while it counts. | Review B1, part two: any change of the buttons or of the lines in one panel slot can move the footer. One inert rule covers every such change, also a new step row or a notice in the Watch panel. |
 | CC-R17 | `DockState` has `closedAt`. `watch_tapped` that closes the panel stores its time. A `watch_tapped` within `SWAP_INERT_MS` (300 ms) of that time does nothing. `SWAP_INERT_MS` moves to `agent-ui-state.ts`, so the reducer and the views read one constant. The C6 property taps the Watch target after that window. | Review M2: a double tap on the page closed the panel with the first tap and started a take-over with the second, 120 ms later. |
 | CC-R18 | `CHORE_GUARDS` has a fifth guard, `panel`, that holds while the control panel is open. The guard reads `state.dock.panel`, which `dockKept` keeps equal to `panelOpenOf(state)` after every event (the CC-D4 property "an open panel always has the current dock key"). The hand-back module cannot import the selectors, because `agent-ui-select.ts` imports it. The native `quiet_ms` check needs no change, because the model opens no resume. This amends HB-D8. | Review M7: in a take-over the open panel has the scrim, so no touch reaches the page and the idle rule arms by construction. The return then answered `resolved` while the user read the panel to choose "I cannot do this" or "End task". |
+| CC-R19 | The label hides while the panel is open. The panel already holds every line and button, also `TAP_PAY` and the UPI fallback while paying, so N22-D9 stays met. The label key is null while the panel is open, so a label that comes back after a close is off for 300 ms. The label and the panel never show together, so the CC-R4 overlap rule has nothing left to keep apart. The copy has one source per sentence: "You are in control.", "Pay on the page.", "The agent stopped.", "You keep control." and "The agent needs you." are each one constant, and the longer strings build on them. | Device run 1, D1: the label repeated the primary button below the open panel ("Resume", "I paid"), which is the clutter the owner asked to remove. Review N1: the kept and paying lines showed twice with the panel open, and two constants held equal strings. |
 
 Tests that changed meaning, in the open:
 

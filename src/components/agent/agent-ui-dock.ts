@@ -184,6 +184,7 @@ function askLabel(dock: DockShown, banner: AskBanner, now: number): LabelParts {
 }
 
 function labelPartsOf(dock: DockShown, now: number): LabelParts | null {
+  if (dock.panel !== null) return null
   const { banner } = dock
   if (banner === null) return dock.notice === null ? null : { lines: noticeLines(dock.notice), button: null }
   if (banner.kind === 'ask') return askLabel(dock, banner, now)

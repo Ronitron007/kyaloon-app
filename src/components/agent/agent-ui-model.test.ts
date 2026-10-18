@@ -2801,21 +2801,25 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
 
   const PAY_CHOICE: ReadonlySet<Choice> = new Set(['pay'])
 
-  function openView(dock: DockShown): DockView {
-    const open: DockShown = { ...dock, panel: { openedAt: AT } }
-    const keys = dockKeysOf(open)
-    return dockViewOf(open, { label: { key: keys.label, settleAt: null }, panel: { key: keys.panel, settleAt: null } }, AT + 10_000)
+  function settledView(dock: DockShown): DockView {
+    const keys = dockKeysOf(dock)
+    return dockViewOf(dock, { label: { key: keys.label, settleAt: null }, panel: { key: keys.panel, settleAt: null } }, AT + 10_000)
   }
 
-  function buttonsOf(view: DockView): readonly DockButton[] {
-    return [...(view.label?.button === null || view.label === null ? [] : [view.label.button]), ...(view.panel?.buttons ?? [])]
+  function openView(dock: DockShown): DockView {
+    return settledView({ ...dock, panel: { openedAt: AT } })
+  }
+
+  function buttonsOf(dock: DockShown): readonly DockButton[] {
+    const label = settledView({ ...dock, panel: null }).label?.button
+    return [...(label === null || label === undefined ? [] : [label]), ...(openView(dock).panel?.buttons ?? [])]
   }
 
   test.prop([arbScript], params(300))('no dock button answers an asking ask or carries pay, so "I will pay" stays on the review card (CC-D5, N22-R25)', (commands) => {
     for (const { after } of traceOf(commands)) {
       const dock = dockOf(after)
       if (dock.kind !== 'dock') continue
-      for (const button of buttonsOf(openView(dock))) {
+      for (const button of buttonsOf(dock)) {
         if (button.action.kind !== 'choose') continue
         const { key, choice } = button.action
         expect({ pay: PAY_CHOICE.has(choice) || button.label === CHOICE_LABEL.pay, phase: after.asks.find((ask) => ask.key === key)?.phase }).toEqual({ pay: false, phase: expect.stringMatching(/^(taken_over|paying)$/) })
@@ -2827,7 +2831,7 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     for (const { after } of traceOf(commands)) {
       const dock = dockOf(after)
       if (dock.kind !== 'dock') continue
-      for (const button of buttonsOf(openView(dock))) {
+      for (const button of buttonsOf(dock)) {
         const action = uiActionOf(button.action)
         if (action === null) continue
         expect({ button: button.label, on: !button.disabled }).toEqual({ button: button.label, on: reduceAgentUi(after, { ...action, at: AT }).state !== after })

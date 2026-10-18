@@ -144,14 +144,28 @@ describe('the dock label (CC label table)', () => {
     expect({ label: labelOf(view), mark: view.mark }).toEqual({ label: { lines: ['The page goes back to the agent.'], button: null }, mark: 'agent' })
   })
 
-  it('the paying label holds Pay on the page and UPI_FALLBACK with I paid, with the panel closed and with the panel open (N22-D9)', () => {
+  it('the paying label holds Pay on the page and UPI_FALLBACK with I paid, and while the panel is open the label hides and the panel holds the UPI fallback (N22-D9, D1)', () => {
     const closed = viewOf(PAYING)
     const open = viewOf([...PAYING, { type: 'dock_toggled' }])
     expect({ closed: labelOf(closed), open: labelOf(open), panelLines: open.panel?.lines }).toEqual({
       closed: { lines: ['Pay on the page.', UPI_FALLBACK], button: { label: 'I paid', kind: 'choose', disabled: false } },
-      open: { lines: ['Pay on the page.', UPI_FALLBACK], button: { label: 'I paid', kind: 'choose', disabled: false } },
+      open: null,
       panelLines: ['You are in control. Pay on the page.', TAP_PAY, UPI_FALLBACK],
     })
+  })
+
+  it('every label hides while the panel is open, so no line or button shows twice (D1, N1)', () => {
+    const scripts = [FREE_HOLD, LOGIN_HELD, PAYING, [...WATCHING, { type: 'free_take_over' }, { type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } }]] as const
+    expect(scripts.map((events) => ({ closed: labelOf(viewOf(events)) === null, open: labelOf(viewOf([...events, { type: 'dock_toggled' }])) }))).toEqual(scripts.map(() => ({ closed: false, open: null })))
+  })
+
+  it('a label that comes back when the panel closes is off for 300 ms, so a tap on the scrim cannot land on its button', () => {
+    const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
+    const closed = shown(stateAfter(LOGIN_HELD))
+    const before = dockSwapsOf(settled(closed), open, T)
+    const after = dockSwapsOf(before, closed, T + 1_000)
+    const button = (now: number) => dockViewOf(closed, after, now).label?.button?.disabled
+    expect({ hidden: before.label, off: button(T + 1_299), on: button(T + 1_300) }).toEqual({ hidden: NO_SLOT, off: true, on: false })
   })
 
   it('an asking ask gives the needs-you mark, and the dock offers no answer to it', () => {
@@ -264,8 +278,8 @@ describe('the dock panel', () => {
   })
 
   it('while a held ask resumes on the chat route, the panel keeps the exits on and Resume off (N22-R35)', () => {
-    const view = viewOf([...LOGIN_HELD, { type: 'route_blurred', chatId: CHAT }, { type: 'choose', key: LOGIN, choice: 'resume' }, { type: 'dock_toggled' }])
-    expect({ label: labelOf(view), buttons: panelButtonsOf(view) }).toEqual({
+    const resuming = [...LOGIN_HELD, { type: 'route_blurred', chatId: CHAT }, { type: 'choose', key: LOGIN, choice: 'resume' }] as const
+    expect({ label: labelOf(viewOf(resuming)), buttons: panelButtonsOf(viewOf([...resuming, { type: 'dock_toggled' }])) }).toEqual({
       label: { lines: ['The page goes back to the agent.'], button: null },
       buttons: [
         ['Resume', true],
@@ -449,21 +463,22 @@ function extentOf(style: unknown, g: DockGeometry): readonly [number, number] {
 
 describe('the dock layout', () => {
   const panelOpen = viewOf([...LOGIN_HELD, { type: 'dock_toggled' }])
+  const labelShown = viewOf(LOGIN_HELD)
   const watchOpen = viewOf([...WATCHING, { type: 'dock_toggled' }])
 
   const arbRoomy = arbGeometry.filter((g) => bandOf(g).bottom > bandOf(g).top)
 
-  test.prop([arbSpot, arbRoomy])('the label and an open panel never overlap, and both stay inside the safe area', (spot, g) => {
-    const layout = dockLayoutOf(panelOpen, spot, g)
-    if (layout.label === null || layout.panel === null) throw new Error('expected a label and a panel')
-    const label = extentOf(layout.label, g)
-    const panel = extentOf(layout.panel.style, g)
+  test.prop([arbSpot, arbRoomy])('the label and the panel each stay inside the safe area', (spot, g) => {
+    const labelStyle = dockLayoutOf(labelShown, spot, g).label
+    const panelLayout = dockLayoutOf(panelOpen, spot, g).panel
+    if (labelStyle === null || panelLayout === null) throw new Error('expected a label and a panel')
+    const label = extentOf(labelStyle, g)
+    const panel = extentOf(panelLayout.style, g)
     const safe = [g.top, g.height - Math.max(g.bottom, g.keyboard)]
     expect({
-      apart: label[1] <= panel[0] || panel[1] <= label[0],
       inside: [label, panel].every(([from, to]) => from >= (safe[0] ?? 0) && to <= (safe[1] ?? 0)),
-      maxHeight: layout.panel.maxHeight === panel[1] - panel[0],
-    }).toEqual({ apart: true, inside: true, maxHeight: true })
+      maxHeight: panelLayout.maxHeight === panel[1] - panel[0],
+    }).toEqual({ inside: true, maxHeight: true })
   })
 
   test.prop([arbSpot, arbGeometry])('Watch gets no scrim for any spot and phone, so the dock never takes the iOS 26 back swipe (N22-R54)', (spot, g) => {
@@ -476,9 +491,8 @@ describe('the dock layout', () => {
 
   it('the label sits beside the circle toward the middle, and the panel aligns with the circle side', () => {
     const g = PHONES[0]!
-    const right = dockLayoutOf(panelOpen, DEFAULT_SPOT, g)
-    const left = dockLayoutOf(panelOpen, { side: 'left', at: 0.3 }, g)
-    expect({ right: [right.label, right.panel?.style], left: [left.label, left.panel?.style] }).toEqual({
+    const at = (spot: DockSpot) => [dockLayoutOf(labelShown, spot, g).label, dockLayoutOf(panelOpen, spot, g).panel?.style]
+    expect({ right: at(DEFAULT_SPOT), left: at({ side: 'left', at: 0.3 }) }).toEqual({
       right: [
         { position: 'absolute', right: 80, maxWidth: 290, bottom: 482, maxHeight: 303 },
         { position: 'absolute', right: 20, width: 350, top: 370, maxHeight: 428 },

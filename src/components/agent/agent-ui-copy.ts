@@ -80,12 +80,18 @@ export const CHOICE_LABEL: { readonly [C in Choice]: string } = {
   not_paid: 'I did not pay',
 }
 
+const IN_CONTROL = 'You are in control.'
+const PAY_ON_PAGE = 'Pay on the page.'
+const STOPPED = 'The agent stopped.'
+const KEPT = 'You keep control.'
+const NEEDS_YOU = 'The agent needs you.'
+
 export const BANNER_COPY = {
-  resolve: 'You are in control. The agent cannot see the page. Tap Resume when you finish.',
-  commit: 'You are in control. Change the payment method or tap Continue on the page. Then tap Resume.',
-  payment: 'You are in control. Pay on the page.',
-  free: 'You are in control. The agent waits.',
-  stopped: 'The agent stopped. The page stays open. Tap Close when you finish.',
+  resolve: `${IN_CONTROL} The agent cannot see the page. Tap Resume when you finish.`,
+  commit: `${IN_CONTROL} Change the payment method or tap Continue on the page. Then tap Resume.`,
+  payment: `${IN_CONTROL} ${PAY_ON_PAGE}`,
+  free: `${IN_CONTROL} The agent waits.`,
+  stopped: `${STOPPED} The page stays open. Tap Close when you finish.`,
   handingBack: 'The page goes back to the agent.',
 } as const satisfies Record<string, string>
 
@@ -96,7 +102,7 @@ type HandBackCopy = {
 export const HAND_BACK_COPY: HandBackCopy = {
   watching: { line: null, keep: true },
   countdown: { line: (seconds) => `The agent continues in ${seconds} s.`, keep: true },
-  kept: { line: 'You keep control. Tap Resume when you are done.', keep: false },
+  kept: { line: `${KEPT} Tap Resume when you are done.`, keep: false },
   returning: { line: null, keep: false },
   spent: { line: null, keep: false },
 }
@@ -241,22 +247,22 @@ export const RUN_COPY: Readonly<Record<RunKey, string>> = {
 
 export const DOCK_COPY = {
   circle: 'Agent controls',
-  you: 'You are in control.',
-  stopped: 'The agent stopped.',
-  kept: 'You keep control.',
-  pay: 'Pay on the page.',
+  you: IN_CONTROL,
+  stopped: STOPPED,
+  kept: KEPT,
+  pay: PAY_ON_PAGE,
   steps: 'Last steps',
 } as const satisfies Record<string, string>
 
 export const DOCK_MARK_COPY: { readonly [M in DockMark]: { readonly glyph: string; readonly value: string } } = {
   agent: { glyph: 'Agent', value: 'The agent works.' },
-  you: { glyph: 'You', value: 'You are in control.' },
-  needs_you: { glyph: '?', value: 'The agent needs you.' },
+  you: { glyph: 'You', value: IN_CONTROL },
+  needs_you: { glyph: '?', value: NEEDS_YOU },
 }
 
 export const RETURN_COPY = {
   open: 'Show the page',
-  needs_you: 'The agent needs you.',
+  needs_you: NEEDS_YOU,
   elsewhere: 'In another chat.',
 } as const satisfies Record<string, string>
 
