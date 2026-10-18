@@ -137,6 +137,14 @@ describe('the dock source (CC-D2)', () => {
     }).toEqual({ place: true, shown: true, flash: true })
   })
 
+  it('the panel pins the UPI fallback outside its scrolling body, right above the footer, and flashes its scroll indicators when it mounts (m1)', () => {
+    const panel = dockSource.slice(dockSource.indexOf('function DockPanel('), dockSource.indexOf('export const AgentDock'))
+    expect({
+      pinned: /<\/ScrollView>\s*\{panel\.fallback === null \? null : <Text className="text-base text-foreground">\{panel\.fallback\}<\/Text>\}\s*<View className="gap-2">\s*\{panel\.buttons\.map/.test(panel),
+      flash: /<ScrollView ref=\{scroll\}/.test(panel) && /scroll\.current\?\.flashScrollIndicators\(\)/.test(panel),
+    }).toEqual({ pinned: true, flash: true })
+  })
+
   it('the circle takes the tested pan and tap, in an exclusive pair with the pan first (CC-D6)', () => {
     expect(dockSource).toMatch(/Gesture\.Exclusive\(dockPanOf\(Gesture\.Pan\(\), moves\), dockTapOf\(Gesture\.Tap\(\), toggle\)\)/)
   })

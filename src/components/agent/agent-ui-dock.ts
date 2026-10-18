@@ -28,7 +28,10 @@ const PANEL_BORDER = 2
 const PANEL_PADDING = 16
 const FOOTER_GAP = 12
 const TITLE_LINE = 28
+const BODY_LINE = 24
+const FALLBACK_LINES = 2
 const PANEL_CHROME = 2 * PANEL_BORDER + 2 * PANEL_PADDING + FOOTER_GAP + TITLE_LINE
+const FALLBACK_ROOM = FOOTER_GAP + FALLBACK_LINES * BODY_LINE
 const FLING_S = 0.1
 const STEP_COUNT = 3
 
@@ -114,6 +117,7 @@ export interface DockView {
     readonly lines: readonly string[]
     readonly handBack: HandBackRow | null
     readonly steps: readonly FeedLine[]
+    readonly fallback: string | null
     readonly buttons: readonly DockButton[]
     readonly live: boolean
   } | null
@@ -161,6 +165,7 @@ interface PanelParts {
   readonly lines: readonly string[]
   readonly handBack: HandBackRow | null
   readonly steps: readonly FeedLine[]
+  readonly fallback: string | null
   readonly buttons: readonly PartButton[]
 }
 
@@ -244,6 +249,7 @@ function panelPartsOf(dock: DockShown, now: number): PanelParts | null {
     lines,
     handBack: dock.handBack === null ? null : { line: handBackTextOf(dock.handBack, now).line, room: HAND_BACK_ROOM },
     steps: dock.presentation === 'watch' ? run.feed.slice(-STEP_COUNT) : [],
+    fallback: text?.fallback ?? null,
     buttons: [...(banner === null ? [] : bannerButtons(dock, banner)), ...watchButtons(dock)],
   }
 }
@@ -253,7 +259,7 @@ function buttonIdOf(button: PartButton): string {
 }
 
 function panelKeyOf(panel: PanelParts): SwapKey {
-  const lines = panel.lines.length + (panel.handBack === null ? 0 : 1) + panel.steps.length
+  const lines = panel.lines.length + (panel.handBack === null ? 0 : 1) + (panel.fallback === null ? 0 : 1) + panel.steps.length
   return `${panel.slot}@${panel.buttons.map(buttonIdOf).join(',')}#${lines}`
 }
 
@@ -300,7 +306,7 @@ export function dockViewOf(dock: DockShown, swaps: DockSwaps, place: LabelPlace 
     panel:
       panel === null
         ? null
-        : { slot: panel.slot, title: panel.title, lines: panel.lines, handBack: panel.handBack, steps: panel.steps, buttons: panel.buttons.map((button) => dockButtonOf(button, panelLive)), live: panelLive },
+        : { slot: panel.slot, title: panel.title, lines: panel.lines, handBack: panel.handBack, steps: panel.steps, fallback: panel.fallback, buttons: panel.buttons.map((button) => dockButtonOf(button, panelLive)), live: panelLive },
   }
 }
 
@@ -342,8 +348,9 @@ export function labelPlaceOf(spot: DockSpot, g: DockGeometry): LabelPlace {
   return `${spot.side}:${circle.y}:${labelGrowsDown(circle, limitsOf(g)) ? 'down' : 'up'}`
 }
 
-export function panelFloorOf(buttons: number): number {
-  return PANEL_CHROME + buttons * BUTTON_HEIGHT + Math.max(0, buttons - 1) * GAP
+export function panelFloorOf(panel: Pick<NonNullable<DockView['panel']>, 'fallback' | 'buttons'>): number {
+  const buttons = panel.buttons.length
+  return PANEL_CHROME + (panel.fallback === null ? 0 : FALLBACK_ROOM) + buttons * BUTTON_HEIGHT + Math.max(0, buttons - 1) * GAP
 }
 
 function panelVerticalOf(circle: Rect, limits: Span, height: number, floor: number): Vertical {
@@ -364,7 +371,7 @@ export function dockLayoutOf(view: DockView | null, spot: DockSpot, g: DockGeome
     panel:
       view.panel === null
         ? null
-        : { position: 'absolute', ...sideOf(spot.side, DOCK.edge), width: Math.min(g.width - 2 * DOCK.edge, PANEL_WIDTH), ...panelVerticalOf(circle, limits, g.height, panelFloorOf(view.panel.buttons.length)) },
+        : { position: 'absolute', ...sideOf(spot.side, DOCK.edge), width: Math.min(g.width - 2 * DOCK.edge, PANEL_WIDTH), ...panelVerticalOf(circle, limits, g.height, panelFloorOf(view.panel)) },
   }
 }
 

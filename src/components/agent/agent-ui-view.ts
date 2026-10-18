@@ -82,6 +82,7 @@ export interface BannerText {
   readonly title: string | null
   readonly lines: readonly string[]
   readonly notice: string | null
+  readonly fallback: string | null
 }
 
 export type ChoiceTone = 'primary' | 'secondary' | 'danger-soft'
@@ -281,16 +282,17 @@ const BANNER_LINES: { readonly [F in AskFamily]: readonly string[] } = {
   approve: [],
   resolve: [BANNER_COPY.resolve],
   commit: [BANNER_COPY.commit],
-  payment: [BANNER_COPY.payment, TAP_PAY, UPI_FALLBACK],
+  payment: [BANNER_COPY.payment, TAP_PAY],
 }
 
 export function bannerTextOf(banner: Banner, task: TaskState | null): BannerText {
-  if (banner.kind === 'free') return { title: null, lines: [banner.stopped ? BANNER_COPY.stopped : BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice] }
+  if (banner.kind === 'free') return { title: null, lines: [banner.stopped ? BANNER_COPY.stopped : BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice], fallback: null }
   const { ask } = banner
   return {
     title: ask.family === 'payment' ? null : askCopyOf(ask, task).title,
     lines: banner.handingBack ? [BANNER_COPY.handingBack] : BANNER_LINES[ask.family],
     notice: banner.handingBack || ask.notice === null ? null : NOTICE_COPY[ask.notice],
+    fallback: banner.handingBack || ask.family !== 'payment' ? null : UPI_FALLBACK,
   }
 }
 

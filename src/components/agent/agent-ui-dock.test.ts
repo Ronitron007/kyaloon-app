@@ -147,13 +147,14 @@ describe('the dock label (CC label table)', () => {
     expect({ label: labelOf(view), mark: view.mark }).toEqual({ label: { lines: ['The page goes back to the agent.'], button: null }, mark: 'agent' })
   })
 
-  it('the paying label holds Pay on the page and UPI_FALLBACK with I paid, and while the panel is open the label hides and the panel holds the UPI fallback (N22-D9, D1)', () => {
+  it('the paying label holds Pay on the page and UPI_FALLBACK with I paid, and while the panel is open the label hides and the panel pins the UPI fallback below its body (N22-D9, D1, m1)', () => {
     const closed = viewOf(PAYING)
     const open = viewOf([...PAYING, { type: 'dock_toggled' }])
-    expect({ closed: labelOf(closed), open: labelOf(open), panelLines: open.panel?.lines }).toEqual({
+    expect({ closed: labelOf(closed), open: labelOf(open), panelLines: open.panel?.lines, panelFallback: open.panel?.fallback }).toEqual({
       closed: { lines: ['Pay on the page.', UPI_FALLBACK], button: { label: 'I paid', kind: 'choose', disabled: false } },
       open: null,
-      panelLines: ['You are in control. Pay on the page.', TAP_PAY, UPI_FALLBACK],
+      panelLines: ['You are in control. Pay on the page.', TAP_PAY],
+      panelFallback: UPI_FALLBACK,
     })
   })
 
@@ -557,11 +558,16 @@ describe('the dock layout', () => {
     return [g.top + DOCK.keyGap, g.height - Math.max(g.bottom, g.keyboard) - DOCK.keyGap]
   }
 
-  function withButtons(count: number): DockView {
+  function withButtons(count: number, fallback: string | null): DockView {
     const panel = panelOpen.panel
     const first = panel?.buttons[0]
     if (panel === null || first === undefined) throw new Error('expected a panel button')
-    return { ...panelOpen, panel: { ...panel, buttons: Array.from({ length: count }, () => first) } }
+    return { ...panelOpen, panel: { ...panel, fallback, buttons: Array.from({ length: count }, () => first) } }
+  }
+
+  function floorOf(view: DockView): number {
+    if (view.panel === null) throw new Error('expected a panel')
+    return panelFloorOf(view.panel)
   }
 
   test.prop([arbSpot, arbRoomy])('the label stays inside the limits', (spot, g) => {
@@ -576,15 +582,36 @@ describe('the dock layout', () => {
     const g = PHONES[1]!
     const panel = dockLayoutOf(panelOpen, DEFAULT_SPOT, g).panel
     const [from, to] = extentOf(panel, g)
-    expect({ buttons: panelOpen.panel?.buttons.length, floor: panelFloorOf(4), limits: limitsOf(g), box: [from, to], holds: to - from >= panelFloorOf(4) }).toEqual({ buttons: 4, floor: 260, limits: [59, 496], box: [59, 496], holds: true })
+    expect({ buttons: panelOpen.panel?.buttons.length, floor: floorOf(panelOpen), limits: limitsOf(g), box: [from, to], holds: to - from >= floorOf(panelOpen) }).toEqual({ buttons: 4, floor: 260, limits: [59, 496], box: [59, 496], holds: true })
   })
 
-  test.prop([arbSpot, arbGeometry, fc.integer({ min: 1, max: 6 })])('the panel box holds the footer, the chrome and the title inside the limits whenever the limits can (M4)', (spot, g, buttons) => {
-    const [top, bottom] = limitsOf(g)
-    fc.pre(bottom - top >= panelFloorOf(buttons))
-    const [from, to] = extentOf(dockLayoutOf(withButtons(buttons), spot, g).panel, g)
-    expect({ inside: from >= top && to <= bottom, holds: to - from >= panelFloorOf(buttons) }).toEqual({ inside: true, holds: true })
+  it('while paying, the panel box holds the chrome, the title, the two pinned lines of the UPI fallback and the three buttons at every spot, with the keyboard at 0, 291 and 336 pt, on 390 by 844 and 375 by 667 (m1, N22-D9)', () => {
+    const paying = viewOf([...PAYING, { type: 'dock_toggled' }])
+    const room = 2 * 2 + 2 * 16 + 12 + 28 + (12 + 2 * 24) + (3 * 40 + 2 * 8)
+    const spots = (['left', 'right'] as const).flatMap((side) => Array.from({ length: 11 }, (_, step): DockSpot => ({ side, at: step / 10 })))
+    const misses = [PHONES[0]!, PHONES[2]!].flatMap((phone) =>
+      [0, 291, 336].flatMap((keyboard) =>
+        spots.flatMap((spot) => {
+          const g = { ...phone, keyboard }
+          const [from, to] = extentOf(dockLayoutOf(paying, spot, g).panel, g)
+          const [top, bottom] = limitsOf(g)
+          return from >= top && to <= bottom && to - from >= room ? [] : [`${g.width}x${g.height} keyboard ${keyboard} ${spot.side} ${spot.at}: ${to - from} pt`]
+        }),
+      ),
+    )
+    expect({ fallback: paying.panel?.fallback, floor: floorOf(paying), misses }).toEqual({ fallback: UPI_FALLBACK, floor: room, misses: [] })
   })
+
+  test.prop([arbSpot, arbGeometry, fc.integer({ min: 1, max: 6 }), fc.constantFrom(null, UPI_FALLBACK)])(
+    'the panel box holds the footer, the chrome, the title and a pinned fallback inside the limits whenever the limits can (M4, m1)',
+    (spot, g, buttons, fallback) => {
+      const view = withButtons(buttons, fallback)
+      const [top, bottom] = limitsOf(g)
+      fc.pre(bottom - top >= floorOf(view))
+      const [from, to] = extentOf(dockLayoutOf(view, spot, g).panel, g)
+      expect({ inside: from >= top && to <= bottom, holds: to - from >= floorOf(view) }).toEqual({ inside: true, holds: true })
+    },
+  )
 
   it('the scrim shows only with the panel open outside Watch: in a take-over, while paying and on the chat route while a held ask resumes, so Watch never takes the iOS 26 back swipe (N22-R54, N7)', () => {
     const docks = {

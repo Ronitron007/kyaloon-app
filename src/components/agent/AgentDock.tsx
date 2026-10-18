@@ -162,15 +162,17 @@ interface DockPanelProps {
 
 function DockPanel({ panel, style, dispatch, onBack, close }: DockPanelProps): ReactElement {
   const title = useRef<TextInstance>(null)
+  const scroll = useRef<ScrollViewInstance>(null)
   useEffect(() => {
     const node = title.current
     if (node !== null) AccessibilityInfo.sendAccessibilityEvent(node, 'focus')
+    scroll.current?.flashScrollIndicators()
   }, [])
   return (
     <View style={style} onAccessibilityEscape={close}>
       <View className="absolute -bottom-[3px] -right-[3px] left-[3px] top-[3px] rounded-lg bg-foreground" />
       <View className="shrink gap-3 rounded-lg border-2 border-foreground bg-surface p-4" {...dockTouch(panel.slot, panel.live)}>
-        <ScrollView className="shrink grow-0" contentContainerClassName="gap-2">
+        <ScrollView ref={scroll} className="shrink grow-0" contentContainerClassName="gap-2">
           <Text ref={title} accessibilityRole="header" className="text-lg font-semibold text-foreground">
             {panel.title}
           </Text>
@@ -187,6 +189,7 @@ function DockPanel({ panel, style, dispatch, onBack, close }: DockPanelProps): R
             </View>
           )}
         </ScrollView>
+        {panel.fallback === null ? null : <Text className="text-base text-foreground">{panel.fallback}</Text>}
         <View className="gap-2">
           {panel.buttons.map((button) => (
             <DockActionButton key={`${button.action.kind}:${button.label}`} button={button} slot={panel.slot} dispatch={dispatch} onBack={onBack} />
