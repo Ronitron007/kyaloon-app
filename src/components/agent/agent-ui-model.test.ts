@@ -20,7 +20,7 @@ import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/test
 import { CHOICE_LABEL } from './agent-ui-copy'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from '../../agent/client/testing/control-seeds'
 import { holdsUser } from './agent-ui-state'
-import { DEFAULT_SPOT, dockKeysOf, dockLayoutOf, dockViewOf, uiActionOf, type DockButton, type DockShown, type DockView, type LabelPlace } from './agent-ui-dock'
+import { dockKeysOf, dockViewOf, uiActionOf, type DockButton, type DockShown, type DockView, type LabelPlace } from './agent-ui-dock'
 import {
   SWAP_INERT_MS,
   ANSWER_TABLE,
@@ -2840,12 +2840,11 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     }
   }, 30_000)
 
-  test.prop([arbScript], params(300))('the dock gets a scrim only in a take-over with the panel open, never in Watch or hidden (N22-R54)', (commands) => {
+  test.prop([arbScript], params(300))('the dock gets a scrim with the panel open in every presentation but Watch, so Watch never takes the back swipe (N22-R54, N7)', (commands) => {
     for (const { after } of traceOf(commands)) {
       const dock = dockOf(after)
       if (dock.kind !== 'dock') continue
-      const g = { width: 390, height: 844, top: 47, bottom: 34, keyboard: 0 }
-      expect({ presentation: dock.presentation, scrim: dockLayoutOf(openView(dock), DEFAULT_SPOT, g).scrim }).toEqual({ presentation: dock.presentation, scrim: dock.presentation === 'take_over' || dock.presentation === 'paying' })
+      expect({ presentation: dock.presentation, scrim: openView(dock).scrim }).toEqual({ presentation: dock.presentation, scrim: dock.presentation !== 'watch' })
     }
   })
 })

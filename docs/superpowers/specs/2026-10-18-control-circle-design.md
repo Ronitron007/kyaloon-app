@@ -228,7 +228,7 @@ Only children of the dock host mount and unmount.
 `PageReturnBar` sits in the `KeyboardStickyView` above the composer, so it never scrolls away. It is one full-width HeroUI `Button` in the dock frame, with a 36 pt copy of the mark.
 
 - Line: `STATUS_COPY[status]`, or "The agent needs you." when an answer waits.
-- Sub-line: the newest step, or "In another chat."
+- Sub-line: the newest step, or "The task is in another chat." (CC-R24)
 - Button text: "Show the page".
 - It calls `openRun(chatId)` and does not switch the chat.
 
@@ -301,7 +301,7 @@ Changed:
 | `DOCK_COPY.steps` | Last steps |
 | `RETURN_COPY.open` | Show the page |
 | `RETURN_COPY.needs_you` | The agent needs you. |
-| `RETURN_COPY.elsewhere` | In another chat. |
+| `RETURN_COPY.elsewhere` | The task is in another chat. (CC-R24) |
 
 Reused: `STATUS_COPY`, `RUN_COPY`, `HAND_BACK_COPY`, `KEEP_CONTROL`, `RESUME_AGENT`, `CLOSE_PAGE`, `CHOICE_LABEL`, `TAP_PAY`, `UPI_FALLBACK`, `NOTICE_COPY`, `BANNER_COPY`. The Start card label "Watch" becomes `RETURN_COPY.open`.
 
@@ -366,6 +366,7 @@ Built on 2026-10-18 on `abhay/node-22-control-circle`, from the plan `docs/super
 | CC-R21 | The label key holds the label place, `labelPlaceOf(spot, geometry)` (`side:y:up` or `side:y:down`). During a drag the place is null: the label stays on screen at its last place with every line, and its button stays off. A drop, a drag that ends in place, and a keyboard that moves the band each give a new key, so the button is off for 300 ms at the new place. The drag no longer hides the label. | Review M1: the label came back live at once at a new place after a drop, so a quick tap on the page could hit "I paid" or "Resume". Review M3: the drag hid the label, so no UPI fallback showed while the finger moved the circle in a payment take-over (N22-D9). |
 | CC-R22 | `dockLayoutOf` reads the button count of the open panel and asks for `panelFloorOf(buttons)`: the 2 pt borders, the 16 pt padding, the 12 pt footer gap, one 28 pt title line, and 40 pt per button with 8 pt between. The panel takes the side with more room when that room holds the floor. When neither side holds it, the panel takes the whole span inside the limits and covers the circle, which the scrim, a page tap or Escape still closes. `DockLayout.panel` is now the style alone, because `maxHeight` repeated `style.maxHeight` (review N3). The tests measure the floor against the limits, not the `maxHeight` box. | Review M4: with the keyboard up on 390 by 844, a held login panel got 191 pt below the circle, so the body shrank to zero and the four-button footer ran under the keyboard. The old property measured the `maxHeight` box, so it passed for the wrong reason. |
 | CC-R23 | Only the Watch panel shows "Last steps". A take-over, paying or resuming panel shows the title, the ask lines, the hand-back row and the buttons. | Device run 1, D2: in a take-over panel the "Last steps" heading showed with no visible step line under four buttons. The agent does not act during a take-over, so the steps add nothing there. |
+| CC-R24 | An open panel gets the scrim in every presentation but Watch: a take-over, paying, and `hidden`, where the dock shows only while a held ask resumes, mostly on the chat route. A tap on the scrim closes the panel. Watch keeps no scrim, so the back swipe stays free there (N22-R54). The scrim fact lives only in `DockView.scrim`, and `DockLayout.scrim` is gone. The scrim test now varies what the scrim reads, the presentation and the panel. `RETURN_COPY.elsewhere` is the sentence "The task is in another chat." | Review N7: on the chat route the open panel had no tap-out, so a tap on the transcript acted on the chat and the panel stayed open. "In another chat." was a fragment. Review N3 and N5: the view and the layout held the same scrim fact, and the old scrim test varied the spot and the phone, which the scrim does not read. |
 
 Tests that changed meaning, in the open:
 

@@ -267,7 +267,7 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
     <View pointerEvents="box-none" collapsable={false} className="absolute inset-0">
       {view === null ? null : (
         <>
-          {layout.scrim ? <Pressable accessible={false} className="absolute inset-0" onPress={close} /> : null}
+          {view.scrim ? <Pressable accessible={false} className="absolute inset-0" onPress={close} /> : null}
           {view.label === null || layout.label === null ? null : <DockLabel key={view.label.slot} label={view.label} style={layout.label} dispatch={dispatch} onBack={onBack} />}
           <GestureDetector gesture={gesture}>
             <Animated.View

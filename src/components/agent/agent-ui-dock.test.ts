@@ -515,7 +515,6 @@ function extentOf(style: unknown, g: DockGeometry): readonly [number, number] {
 describe('the dock layout', () => {
   const panelOpen = viewOf([...LOGIN_HELD, { type: 'dock_toggled' }])
   const labelShown = viewOf(LOGIN_HELD)
-  const watchOpen = viewOf([...WATCHING, { type: 'dock_toggled' }])
 
   const arbRoomy = arbGeometry.filter((g) => bandOf(g).bottom > bandOf(g).top)
 
@@ -552,12 +551,20 @@ describe('the dock layout', () => {
     expect({ inside: from >= top && to <= bottom, holds: to - from >= panelFloorOf(buttons) }).toEqual({ inside: true, holds: true })
   })
 
-  test.prop([arbSpot, arbGeometry])('Watch gets no scrim for any spot and phone, so the dock never takes the iOS 26 back swipe (N22-R54)', (spot, g) => {
-    expect([dockLayoutOf(watchOpen, spot, g).scrim, dockLayoutOf(viewOf(WATCHING), spot, g).scrim, dockLayoutOf(null, spot, g).scrim]).toEqual([false, false, false])
-  })
-
-  it('a take-over with the panel open gets the scrim, and a closed panel gets none', () => {
-    expect([dockLayoutOf(panelOpen, DEFAULT_SPOT, PHONES[0]!).scrim, dockLayoutOf(viewOf(LOGIN_HELD), DEFAULT_SPOT, PHONES[0]!).scrim]).toEqual([true, false])
+  it('the scrim shows only with the panel open outside Watch: in a take-over, while paying and on the chat route while a held ask resumes, so Watch never takes the iOS 26 back swipe (N22-R54, N7)', () => {
+    const docks = {
+      watch: shown(stateAfter(WATCHING)),
+      take_over: shown(stateAfter(LOGIN_HELD)),
+      paying: shown(stateAfter(PAYING)),
+      chat: shown(stateAfter([...LOGIN_HELD, { type: 'route_blurred', chatId: CHAT }, { type: 'choose', key: LOGIN, choice: 'resume' }])),
+    }
+    const scrims = (dock: DockShown) => [dock.presentation, ...[null, { openedAt: T }].map((panel) => dockViewOf({ ...dock, panel }, NO_SWAPS, HERE, T + 1_000).scrim)]
+    expect(Object.fromEntries(Object.entries(docks).map(([name, dock]) => [name, scrims(dock)]))).toEqual({
+      watch: ['watch', false, false],
+      take_over: ['take_over', false, true],
+      paying: ['paying', false, true],
+      chat: ['hidden', false, true],
+    })
   })
 
   it('the label sits beside the circle toward the middle and grows toward the larger room, and the panel aligns with the circle side', () => {
@@ -700,7 +707,7 @@ describe('the dock actions and the return bar', () => {
     ]).toEqual([
       { mark: 'agent', line: 'The agent works in the store.', sub: 'Added to cart' },
       { mark: 'needs_you', line: 'The agent needs you.', sub: null },
-      { mark: 'agent', line: 'Ready to pay.', sub: 'In another chat.' },
+      { mark: 'agent', line: 'Ready to pay.', sub: 'The task is in another chat.' },
     ])
   })
 })

@@ -112,10 +112,10 @@ describe('the dock source (CC-D2)', () => {
     }).toEqual({ early: false, clip: true })
   })
 
-  it('the dock host is static and lets touches through, and a scrim renders only under layout.scrim (N22-R54)', () => {
+  it('the dock host is static and lets touches through, and a scrim renders only under view.scrim (N22-R54)', () => {
     expect({
       host: /<View pointerEvents="box-none" collapsable=\{false\} className="absolute inset-0">/.test(dockSource),
-      scrim: /\{layout\.scrim \? <Pressable accessible=\{false\} className="absolute inset-0" onPress=\{close\} \/> : null\}/.test(dockSource),
+      scrim: /\{view\.scrim \? <Pressable accessible=\{false\} className="absolute inset-0" onPress=\{close\} \/> : null\}/.test(dockSource),
       pressables: dockSource.match(/<Pressable\b/g)?.length ?? 0,
     }).toEqual({ host: true, scrim: true, pressables: 1 })
   })

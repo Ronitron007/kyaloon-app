@@ -74,7 +74,7 @@ describe('M4: the fixed copy', () => {
         you: { glyph: 'You', value: 'You are in control.' },
         needs_you: { glyph: '?', value: 'The agent needs you.' },
       },
-      back: { open: 'Show the page', needs_you: 'The agent needs you.', elsewhere: 'In another chat.' },
+      back: { open: 'Show the page', needs_you: 'The agent needs you.', elsewhere: 'The task is in another chat.' },
     })
   })
 

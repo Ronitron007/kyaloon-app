@@ -97,7 +97,6 @@ export interface DockLayout {
   readonly circle: Rect
   readonly label: Style | null
   readonly panel: Style | null
-  readonly scrim: boolean
 }
 
 export interface DockView {
@@ -135,10 +134,6 @@ export function spotOf(drop: { readonly x: number; readonly y: number; readonly 
   const span = band.bottom - band.top
   const center = drop.x + DOCK.size / 2 + drop.vx * FLING_S
   return { side: center < g.width / 2 ? 'left' : 'right', at: span <= 0 ? 0 : clamp01((drop.y - band.top) / span) }
-}
-
-function isModal(presentation: DockShown['presentation']): boolean {
-  return presentation === 'take_over' || presentation === 'paying'
 }
 
 type AskBanner = Extract<Banner, { readonly kind: 'ask' }>
@@ -303,7 +298,7 @@ export function dockViewOf(dock: DockShown, swaps: DockSwaps, place: LabelPlace 
   return {
     mark: markOf(dock),
     expanded: dock.panel !== null,
-    scrim: isModal(dock.presentation) && dock.panel !== null,
+    scrim: dock.presentation !== 'watch' && dock.panel !== null,
     label: label === null ? null : { slot: slotOf(dock, label), lines: label.lines, button: label.button === null ? null : dockButtonOf(label.button, labelLive) },
     panel:
       panel === null
@@ -364,7 +359,7 @@ function panelVerticalOf(circle: Rect, limits: Span, height: number, floor: numb
 
 export function dockLayoutOf(view: DockView | null, spot: DockSpot, g: DockGeometry): DockLayout {
   const circle = circleAt(spot, g)
-  if (view === null) return { circle, label: null, panel: null, scrim: false }
+  if (view === null) return { circle, label: null, panel: null }
   const limits = limitsOf(g)
   return {
     circle,
@@ -373,7 +368,6 @@ export function dockLayoutOf(view: DockView | null, spot: DockSpot, g: DockGeome
       view.panel === null
         ? null
         : { position: 'absolute', ...sideOf(spot.side, DOCK.edge), width: Math.min(g.width - 2 * DOCK.edge, PANEL_WIDTH), ...panelVerticalOf(circle, limits, g.height, panelFloorOf(view.panel.buttons.length)) },
-    scrim: view.scrim,
   }
 }
 

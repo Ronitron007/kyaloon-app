@@ -263,7 +263,7 @@ export const DOCK_MARK_COPY: { readonly [M in DockMark]: { readonly glyph: strin
 export const RETURN_COPY = {
   open: 'Show the page',
   needs_you: NEEDS_YOU,
-  elsewhere: 'In another chat.',
+  elsewhere: 'The task is in another chat.',
 } as const satisfies Record<string, string>
 
 export const COMPOSER_LOCK_COPY: { readonly [L in ComposerLock]: string } = {
