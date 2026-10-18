@@ -904,6 +904,27 @@ describe.each(ECHO_ORDERS)('every control flow through the store and the rig, wi
     }
   })
 
+  it('free take-over: a step during a free hold with no resume runs at 60 s and refuses its actions, and the hold stays free (CH-D4, CH-D7)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      const rig = track(createRig())
+      const { store, process } = await wired(rig)
+      store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
+      store.dispatch({ type: 'free_take_over' })
+      await rig.heal()
+      const refused = rig.issue('browser_step', STEP_CLICK.input)
+      await rig.heal()
+      await tick(rig, 59_750)
+      const waiting = [rig.native.steps(refused), rig.results(refused)]
+      await tick(rig, 250)
+      expect(waiting).toEqual([0, []])
+      expect([rig.native.steps(refused), stepStatuses(rig.results(refused)[0]?.text ?? ''), rig.worker.dispositions(refused)]).toEqual([1, [['refused_user_control', 'user_control']], ['accepted']])
+      expect([isFree(store.getState()), rig.native.mode(process.id)]).toEqual([true, 'user'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each(EVERY_SEED)('no request waits: %s gets one result with the outcome of the chosen rule, and the fake Worker accepts it (A8)', async (_name, tool, input) => {
     const rig = track(createRig())
     const { store } = await wired(rig)
