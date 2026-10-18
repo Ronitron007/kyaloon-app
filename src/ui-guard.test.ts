@@ -20,6 +20,7 @@ import runScreen from './components/agent/RunScreen.tsx?raw'
 import startCard from './components/agent/StartCard.tsx?raw'
 import productSheet from './components/chat/ProductSheet.tsx?raw'
 import toolCards from './components/chat/ToolCards.tsx?raw'
+import agentLab from './agent/lab/AgentLab.tsx?raw'
 import userMessageText from './components/chat/UserMessageText.tsx?raw'
 
 const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
@@ -109,5 +110,16 @@ describe('the return bar source (CC-D7)', () => {
 
   it('the closed Start card says Show the page, like the return bar', () => {
     expect({ open: /RETURN_COPY\.open/.test(startCard), watch: /START_CARD_COPY\.watch/.test(startCard) }).toEqual({ open: true, watch: false })
+  })
+})
+
+describe('the agent lab source (CC open question 3)', () => {
+  it('the lab maps Back to chat to route_blurred, and puts its Watch target over the whole lab only while the page shows in Watch, so the lab controls stay reachable when the page hides', () => {
+    const target = agentLab.slice(agentLab.indexOf('function LabWatchTarget('), agentLab.indexOf('export default function AgentLab('))
+    expect({
+      back: /const labBack = useCallback\(\(\) => store\?\.dispatch\(\{ type: 'route_blurred', chatId: LAB_CHAT_ID \}\), \[store\]\)/.test(agentLab) && /<AgentBrowserLayer [^>]*onBack=\{labBack\}/.test(agentLab),
+      watchOnly: /presentationOf\(state\)\.kind !== 'watch'\) return null/.test(target),
+      afterControls: agentLab.indexOf('<LabWatchTarget />') > agentLab.indexOf('Ledger of'),
+    }).toEqual({ back: true, watchOnly: true, afterControls: true })
   })
 })

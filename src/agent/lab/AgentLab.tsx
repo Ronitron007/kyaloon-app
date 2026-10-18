@@ -10,7 +10,7 @@ import { AgentBrowserLayer } from '../../components/agent/AgentBrowserLayer'
 import { AgentUiProvider, useAgentUiDispatch, useAgentUiState } from '../../components/agent/AgentUiProvider'
 import { StepFeed, WatchTarget } from '../../components/agent/RunScreen'
 import { StartCard } from '../../components/agent/StartCard'
-import { watchTargetOf } from '../../components/agent/agent-ui-model'
+import { presentationOf, watchTargetOf } from '../../components/agent/agent-ui-model'
 import { createAgentUiStore, type AgentUiStore } from '../../components/agent/agent-ui-store'
 import { consentStoreOf } from '../../components/agent/consent-notice'
 import { useChatContext } from '../../components/chat/ChatProvider'
@@ -119,9 +119,10 @@ function LabNode22Panel(): ReactElement {
   )
 }
 
-function LabWatchTarget(): ReactElement {
+function LabWatchTarget(): ReactElement | null {
   const state = useAgentUiState()
-  return <WatchTarget enabled={state !== null && watchTargetOf(state, LAB_CHAT_ID).enabled} />
+  if (state === null || presentationOf(state).kind !== 'watch') return null
+  return <WatchTarget enabled={watchTargetOf(state, LAB_CHAT_ID).enabled} />
 }
 
 export default function AgentLab() {
@@ -277,7 +278,6 @@ export default function AgentLab() {
         <View style={{ height: insets.top + Math.round((screen.height - insets.top) * LAB_VIEW_FRACTION), paddingTop: insets.top }}>
           <Text style={{ padding: 12, fontSize: 17, fontWeight: '600' }}>{AGENT_LAB_TITLE}</Text>
           {node22 || viewStore === null ? null : <AgentBrowserView dataStoreId={viewStore} style={{ flex: 1 }} />}
-          {node22 ? <LabWatchTarget /> : null}
         </View>
         <View style={{ flex: 1, padding: 12, gap: 8 }}>
           {blocked ? <Text style={{ color: 'red' }}>{LAB_BLOCKED_TEXT}</Text> : null}
@@ -315,6 +315,7 @@ export default function AgentLab() {
             ))}
           </ScrollView>
         </View>
+        {node22 ? <LabWatchTarget /> : null}
         {node22 ? <AgentBrowserLayer userId={blocked ? null : LAB_USER_ID} onBack={labBack} /> : null}
       </AgentUiProvider>
     </View>
