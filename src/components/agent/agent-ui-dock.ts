@@ -24,7 +24,11 @@ export const DOCK = { size: 52, edge: 20, headBand: 112, footBand: 96, keyGap: 1
 const GAP = 8
 const PANEL_WIDTH = 360
 const BUTTON_HEIGHT = 40
-const PANEL_CHROME = 2 * 2 + 2 * 16 + 12 + 28
+const PANEL_BORDER = 2
+const PANEL_PADDING = 16
+const FOOTER_GAP = 12
+const TITLE_LINE = 28
+const PANEL_CHROME = 2 * PANEL_BORDER + 2 * PANEL_PADDING + FOOTER_GAP + TITLE_LINE
 const FLING_S = 0.1
 const STEP_COUNT = 3
 
@@ -198,7 +202,7 @@ function slotOf(dock: DockShown, parts: LabelParts): SlotKey {
   return `${dock.key}|${parts.button?.action.kind ?? 'none'}`
 }
 
-export function slotSwapOf(swap: SlotSwap, key: SwapKey | null, now: number): SlotSwap {
+function slotSwapOf(swap: SlotSwap, key: SwapKey | null, now: number): SlotSwap {
   if (key === swap.key) return swap
   return { key, settleAt: key === null ? null : now + SWAP_INERT_MS }
 }

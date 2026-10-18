@@ -21,7 +21,6 @@ import {
   labelPlaceOf,
   panelFloorOf,
   returnViewOf,
-  slotSwapOf,
   spotOf,
   uiActionOf,
   type DockGeometry,
