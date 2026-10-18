@@ -11,13 +11,13 @@ import {
   DOCK,
   NO_SWAPS,
   circleAt,
+  circlePlaceOf,
   dockLayoutOf,
   dockPanOf,
   dockSwapsOf,
   dockTapOf,
   dockViewOf,
   dockWakeIn,
-  labelPlaceOf,
   spotOf,
   uiActionOf,
   type DockAction,
@@ -210,7 +210,7 @@ export const AgentDock = memo(function AgentDock({ onBack }: { readonly onBack: 
   const [tick, setTick] = useState(0)
   const now = Date.now()
   const shown = dock?.kind === 'dock' ? dock : null
-  const place = dragging ? null : labelPlaceOf(spot, g)
+  const place = dragging ? null : circlePlaceOf(spot, g)
   const swaps = dockSwapsOf(kept, shown, place, now)
   if (swaps !== kept) setKept(swaps)
   const wake = shown === null ? null : dockWakeIn(shown, swaps, now)

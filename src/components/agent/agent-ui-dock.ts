@@ -59,7 +59,7 @@ export type SlotKey = `${DockKey}|${DockAction['kind'] | 'panel' | 'none'}`
 
 export type SwapKey = `${SlotKey}@${string}`
 
-export type LabelPlace = `${DockSide}:${number}:${'up' | 'down'}`
+export type CirclePlace = `${DockSide}:${number}:${'up' | 'down'}:${number}:${number}`
 
 export interface DockGeometry {
   readonly width: number
@@ -262,20 +262,21 @@ function stepIdOf(step: FeedLine): string {
   return `/${step.toolUseId}:${step.outcome}`
 }
 
-function panelKeyOf(panel: PanelParts): SwapKey {
+function panelKeyOf(panel: PanelParts, place: CirclePlace): SwapKey {
   const lines = panel.lines.length + (panel.handBack === null ? 0 : 1) + (panel.fallback === null ? 0 : 1)
-  return `${panel.slot}@${panel.buttons.map(buttonIdOf).join(',')}#${lines}${panel.steps.map(stepIdOf).join('')}`
+  return `${panel.slot}@${panel.buttons.map(buttonIdOf).join(',')}#${lines}${panel.steps.map(stepIdOf).join('')}@${place}`
 }
 
-function keysOf(dock: DockShown, label: LabelParts | null, panel: PanelParts | null, place: LabelPlace | null): DockKeys {
-  return { label: label === null || place === null ? null : `${slotOf(dock, label)}@${place}`, panel: panel === null ? null : panelKeyOf(panel) }
+function keysOf(dock: DockShown, label: LabelParts | null, panel: PanelParts | null, place: CirclePlace | null): DockKeys {
+  if (place === null) return { label: null, panel: null }
+  return { label: label === null ? null : `${slotOf(dock, label)}@${place}`, panel: panel === null ? null : panelKeyOf(panel, place) }
 }
 
-export function dockKeysOf(dock: DockShown, place: LabelPlace | null): DockKeys {
+export function dockKeysOf(dock: DockShown, place: CirclePlace | null): DockKeys {
   return keysOf(dock, labelPartsOf(dock, 0), panelPartsOf(dock, 0), place)
 }
 
-export function dockSwapsOf(swaps: DockSwaps, dock: DockShown | null, place: LabelPlace | null, now: number): DockSwaps {
+export function dockSwapsOf(swaps: DockSwaps, dock: DockShown | null, place: CirclePlace | null, now: number): DockSwaps {
   const keys = dock === null ? null : dockKeysOf(dock, place)
   const label = slotSwapOf(swaps.label, keys?.label ?? null, now)
   const panel = slotSwapOf(swaps.panel, keys?.panel ?? null, now)
@@ -296,7 +297,7 @@ function swapLive(swap: SlotSwap, key: SwapKey | null, now: number): boolean {
   return key !== null && swap.key === key && liveAt(swap.settleAt, now)
 }
 
-export function dockViewOf(dock: DockShown, swaps: DockSwaps, place: LabelPlace | null, now: number): DockView {
+export function dockViewOf(dock: DockShown, swaps: DockSwaps, place: CirclePlace | null, now: number): DockView {
   const label = labelPartsOf(dock, now)
   const panel = panelPartsOf(dock, now)
   const keys = keysOf(dock, label, panel, place)
@@ -347,9 +348,10 @@ function labelVerticalOf(circle: Rect, limits: Span, height: number): Vertical {
   return { bottom: height - circle.y - DOCK.size, maxHeight: circle.y + DOCK.size - limits.top }
 }
 
-export function labelPlaceOf(spot: DockSpot, g: DockGeometry): LabelPlace {
+export function circlePlaceOf(spot: DockSpot, g: DockGeometry): CirclePlace {
   const circle = circleAt(spot, g)
-  return `${spot.side}:${circle.y}:${labelGrowsDown(circle, limitsOf(g)) ? 'down' : 'up'}`
+  const limits = limitsOf(g)
+  return `${spot.side}:${circle.y}:${labelGrowsDown(circle, limits) ? 'down' : 'up'}:${limits.top}:${limits.bottom}`
 }
 
 export function panelFloorOf(panel: Pick<NonNullable<DockView['panel']>, 'fallback' | 'buttons'>): number {

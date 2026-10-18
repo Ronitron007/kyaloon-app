@@ -11,6 +11,7 @@ import {
   NO_SWAPS,
   bandOf,
   circleAt,
+  circlePlaceOf,
   dockKeysOf,
   dockLayoutOf,
   dockPanOf,
@@ -18,11 +19,11 @@ import {
   dockTapOf,
   dockViewOf,
   dockWakeIn,
-  labelPlaceOf,
   panelFloorOf,
   returnViewOf,
   spotOf,
   uiActionOf,
+  type CirclePlace,
   type DockGeometry,
   type DockPanBuilder,
   type DockPanEvent,
@@ -30,7 +31,6 @@ import {
   type DockSpot,
   type DockSwaps,
   type DockView,
-  type LabelPlace,
   type SlotSwap,
 } from './agent-ui-dock'
 import { askKey, dockOf, initialState, reduceAgentUi, type AgentUiState, type HandBackView, type SystemEvent, type UiAction } from './agent-ui-model'
@@ -38,7 +38,7 @@ import type { WatchTapBuilder } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const T = 1_760_000_000_000
-const HERE: LabelPlace = 'right:310:down'
+const HERE: CirclePlace = 'right:310:down:59:798'
 const LOGIN = askKey(CHAT, 'toolu_login')
 const PAY = askKey(CHAT, 'toolu_pay')
 const USER = { kind: 'mode', mode: 'user', gen: 1 } as const
@@ -390,15 +390,15 @@ describe('the label slot', () => {
   })
 })
 
-describe('the label place (M1, M3, M5)', () => {
+describe('the circle place (M1, M3, M5)', () => {
   const g = PHONES[0]!
   const paying = shown(stateAfter(PAYING))
-  const right = labelPlaceOf(DEFAULT_SPOT, g)
-  const button = (swaps: DockSwaps, place: LabelPlace | null, now: number) => dockViewOf(paying, swaps, place, now).label?.button?.disabled
+  const right = circlePlaceOf(DEFAULT_SPOT, g)
+  const button = (swaps: DockSwaps, place: CirclePlace | null, now: number) => dockViewOf(paying, swaps, place, now).label?.button?.disabled
 
   it('a drop on the other edge and a keyboard that moves the band each give a new label key, so the label button is off for 300 ms at its new place (M1)', () => {
-    const left = labelPlaceOf({ side: 'left', at: 0.3 }, g)
-    const keyboard = labelPlaceOf(DEFAULT_SPOT, PHONES[1]!)
+    const left = circlePlaceOf({ side: 'left', at: 0.3 }, g)
+    const keyboard = circlePlaceOf(DEFAULT_SPOT, PHONES[1]!)
     const before = dockSwapsOf(NO_SWAPS, paying, right, T)
     const dropped = dockSwapsOf(dockSwapsOf(before, paying, null, T + 1_000), paying, left, T + 2_000)
     const moved = dockSwapsOf(before, paying, keyboard, T + 3_000)
@@ -408,7 +408,7 @@ describe('the label place (M1, M3, M5)', () => {
       settled: button(before, right, T + 999),
       drop: [button(dropped, left, T + 2_299), button(dropped, left, T + 2_300)],
       keyboard: [button(moved, keyboard, T + 3_299), button(moved, keyboard, T + 3_300)],
-    }).toEqual({ places: ['right:310:down', 'left:310:down', 'right:245:down'], keys: 3, settled: false, drop: [true, false], keyboard: [true, false] })
+    }).toEqual({ places: ['right:310:down:59:798', 'left:310:down:59:798', 'right:245:down:59:496'], keys: 3, settled: false, drop: [true, false], keyboard: [true, false] })
   })
 
   it('during a drag the paying label stays with the UPI fallback and its button stays off for the whole drag, and a drag that ends in place gives a fresh 300 ms (M3, M1)', () => {
@@ -423,10 +423,10 @@ describe('the label place (M1, M3, M5)', () => {
 
   it('with the panel closed the label grows toward the side with more room, so the paying label at the band top grows down and at the band bottom grows up (M5)', () => {
     const label = (at: number) => dockLayoutOf(viewOf(PAYING), { side: 'right', at }, g).label
-    expect({ top: label(0), bottom: label(1), places: [labelPlaceOf({ side: 'right', at: 0 }, g), labelPlaceOf({ side: 'right', at: 1 }, g)] }).toEqual({
+    expect({ top: label(0), bottom: label(1), places: [circlePlaceOf({ side: 'right', at: 0 }, g), circlePlaceOf({ side: 'right', at: 1 }, g)] }).toEqual({
       top: { position: 'absolute', right: 80, maxWidth: 290, top: 159, maxHeight: 639 },
       bottom: { position: 'absolute', right: 80, maxWidth: 290, bottom: 130, maxHeight: 655 },
-      places: ['right:159:down', 'right:662:up'],
+      places: ['right:159:down:59:798', 'right:662:up:59:798'],
     })
   })
 })
@@ -486,11 +486,41 @@ describe('the panel swap (B1)', () => {
     })
   })
 
+  it('a keyboard change that moves an open panel gives a new panel key, so its buttons are off at 100 ms and on at 300 ms, also at the band top, where the circle stays and the panel jumps (n1)', () => {
+    const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
+    const moved = (spot: DockSpot, from: DockGeometry, to: DockGeometry) => {
+      const before = circlePlaceOf(spot, from)
+      const after = circlePlaceOf(spot, to)
+      const settledThere = dockSwapsOf(NO_SWAPS, open, before, T)
+      const swaps = dockSwapsOf(settledThere, open, after, T + 2_000)
+      return {
+        box: [extentOf(dockLayoutOf(dockViewOf(open, settledThere, before, T + 1_000), spot, from).panel, from), extentOf(dockLayoutOf(dockViewOf(open, swaps, after, T + 2_000), spot, to).panel, to)],
+        off: [T + 2_100, T + 2_300].map((now) => dockViewOf(open, swaps, after, now).panel?.buttons.every((button) => button.disabled)),
+      }
+    }
+    expect({ dropped: moved(DEFAULT_SPOT, PHONES[1]!, PHONES[0]!), bandTop: moved({ side: 'right', at: 0 }, PHONES[3]!, PHONES[2]!) }).toEqual({
+      dropped: {
+        box: [
+          [59, 496],
+          [370, 798],
+        ],
+        off: [true, false],
+      },
+      bandTop: {
+        box: [
+          [32, 395],
+          [192, 655],
+        ],
+        off: [true, false],
+      },
+    })
+  })
+
   it('the countdown seconds change the text of the reserved line but not the panel key, so the panel stays live while it counts', () => {
     const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
     const steps: readonly HandBackView[] = [{ kind: 'watching' }, { kind: 'countdown', endsAt: T + 2_500 }, { kind: 'countdown', endsAt: T + 9_000 }, { kind: 'kept' }]
     expect(steps.map((handBack) => dockKeysOf({ ...open, handBack }, HERE).panel)).toEqual(
-      Array.from({ length: 4 }, () => `take_over:${CHAT}:${LOGIN}|panel@resume,cannot,end,keep_control#2`),
+      Array.from({ length: 4 }, () => `take_over:${CHAT}:${LOGIN}|panel@resume,cannot,end,keep_control#2@${HERE}`),
     )
   })
 })
