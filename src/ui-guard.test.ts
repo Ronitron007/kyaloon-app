@@ -14,6 +14,7 @@ import chatIcons from './components/icons/ChatIcons.tsx?raw'
 import agentAskSurface from './components/agent/AgentAskSurface.tsx?raw'
 import agentBrowserLayer from './components/agent/AgentBrowserLayer.tsx?raw'
 import agentDock from './components/agent/AgentDock.tsx?raw'
+import pageReturnBar from './components/agent/PageReturnBar.tsx?raw'
 import agentUiProvider from './components/agent/AgentUiProvider.tsx?raw'
 import runScreen from './components/agent/RunScreen.tsx?raw'
 import startCard from './components/agent/StartCard.tsx?raw'
@@ -39,6 +40,7 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'src/components/agent/AgentUiProvider.tsx', source: agentUiProvider, styles: 0 },
   { file: 'src/components/agent/AgentBrowserLayer.tsx', source: agentBrowserLayer, styles: 0 },
   { file: 'src/components/agent/AgentDock.tsx', source: agentDock, styles: 0 },
+  { file: 'src/components/agent/PageReturnBar.tsx', source: pageReturnBar, styles: 0 },
   { file: 'src/components/agent/AgentAskSurface.tsx', source: agentAskSurface, styles: 0 },
   { file: 'src/components/agent/StartCard.tsx', source: startCard, styles: 0 },
   { file: 'src/components/agent/RunScreen.tsx', source: runScreen, styles: 0 },
@@ -92,5 +94,20 @@ describe('the run screen source', () => {
       fill: /<View collapsable=\{false\} accessible=\{false\} className="absolute inset-0" \/>/.test(target),
       bare: /\{target\?\.shown \? <WatchTarget enabled=\{target\.enabled\} \/> : <RunEnd chatId=\{chatId\} \/>\}/.test(screen),
     }).toEqual({ fill: true, bare: true })
+  })
+})
+
+describe('the return bar source (CC-D7)', () => {
+  it('the return bar sits in the KeyboardStickyView right above the composer, so it never scrolls away', () => {
+    const sticky = chatScreen.slice(chatScreen.indexOf('<KeyboardStickyView'), chatScreen.indexOf('</KeyboardStickyView>'))
+    expect(/<PageReturnBar activeChatId=\{activeChatId\} \/>\s*<ChatComposer/.test(sticky)).toBe(true)
+  })
+
+  it('the bar opens the page of its target chat with openRun and does not switch the chat', () => {
+    expect({ open: /onPress=\{\(\) => openRun\(target\.chatId\)\}/.test(pageReturnBar), switch: /switchConversation|openChat/.test(pageReturnBar) }).toEqual({ open: true, switch: false })
+  })
+
+  it('the closed Start card says Show the page, like the return bar', () => {
+    expect({ open: /RETURN_COPY\.open/.test(startCard), watch: /START_CARD_COPY\.watch/.test(startCard) }).toEqual({ open: true, watch: false })
   })
 })

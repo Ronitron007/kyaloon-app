@@ -173,7 +173,6 @@ export type StartCardKey =
   | 'waiting'
   | 'started'
   | 'cancelLate'
-  | 'watch'
   | 'cancelled'
   | 'gone'
   | 'noAgent'
@@ -198,7 +197,6 @@ export const START_CARD_COPY: Readonly<Record<StartCardKey, string>> = {
   waiting: 'The app waits for the order details.',
   started: 'The agent works in the store.',
   cancelLate: 'The cancel came too late. The agent works in the store.',
-  watch: 'Watch',
   cancelled: 'You cancelled this order.',
   gone: 'This order request is closed.',
   noAgent: 'The buying agent is not available on this connection.',
