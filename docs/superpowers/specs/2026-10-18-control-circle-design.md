@@ -339,7 +339,43 @@ Two Opus runners drew candidates. Both are in the trail folder.
 
 ## Implementation reconciliation
 
-Empty at the start. The build records each accepted deviation here.
+Built on 2026-10-18 on `abhay/node-22-control-circle`, from the plan `docs/superpowers/plans/2026-10-18-control-circle.md`. Each row is a deviation from the shape above, or a detail that the shape leaves out. No row changes invariants 7, 11, 14, 15 or 18, or the payment rules N22-R25, N22-D9, N22-D8 and N22-D5.
+
+| ID | Change | Why |
+|---|---|---|
+| CC-R1 | `Dock` carries `presentation: Presentation['kind']` in place of `modal: boolean`. | The panel needs Watch apart from hidden: Take over and Back to chat show only in Watch. One field cannot contradict itself, and two flags can. The dock derives `modal` from it. |
+| CC-R2 | `SlotKey` has a third tail, `'none'`, for a label with no button. `labelSlotOf(dock)` gives the label slot, and a slot whose key does not match the label keeps the button off. | A label with lines and no button (a notice, the hand-back line) still needs a key. When a button appears in it, the key changes, so the button is inert for 300 ms. |
+| CC-R3 | A label slot that appears after none is inert for 300 ms too. The old banner was live at once after none (N22-R74). | The accessibility section says "a label slot that appears or changes". The take-over label appears right after a tap on Take over. |
+| CC-R4 | The panel takes the side of the circle with more room inside the safe area. The label grows the other way from the circle, inside the safe area, not only inside the band. | The label shows with the panel open (N22-D9), so the two must not overlap. A label inside the band has only 52 pt when the circle is at the band top. The circle itself stays inside the band. A property checks that the label and an open panel never overlap. |
+| CC-R5 | `bannerViewOf`, `BannerView`, `BannerSwap`, `bannerSwapOf`, `bannerWakeIn`, `NO_BANNER`, `handBackLineOf`, `bannerTouch`, `bannerSlotStyle` and `watchHeight` are deleted. The dock reads `bannerOf` and `bannerTextOf`. `BannerKey` and `bannerKeyOf` move, unchanged, to `agent-ui-select.ts`. | No caller stays after the banner goes. `slotSwapOf` replaces `bannerSwapOf`. The names `Banner`, `bannerOf` and `bannerTextOf` stay, as the synthesis asks. |
+| CC-R6 | The marks are text glyphs in the system type: "Agent", "You" and "?". `DOCK_MARK_COPY` holds each glyph and its VoiceOver value. | `src/components/icons/ChatIcons.tsx` has no cart icon and no hand icon. The glyph does not scale with Dynamic Type, so it stays inside the 52 pt circle. Two SVG icons are a follow-up. |
+| CC-R7 | The panel shows no Keep control while a held ask hands back. | The resume is already in flight, so a tap changes nothing that the user sees. |
+| CC-R8 | The panel title is the banner title, else the run status. The Watch panel lines are the now line and the free notice. | The run screen is bare now, so the panel holds what its lower half held. |
+| CC-R9 | `dockTapOf` is `watchTapOf` with `enabled` true: 10 pt max distance and a 60 s max duration. | One tested tap rule. `DOCK.slop` and the Watch slop are both 10 pt. |
+| CC-R10 | The circle snaps to its spot with a 150 ms timing animation. The dock timer re-arms on each tick. | A snap with no animation jumps. A timer keyed only by the wake time does not re-arm when two wakes are equal. |
+| CC-R11 | The lab Watch target covers the whole lab, and only while the presentation is `watch`. The lab maps Back to chat to `route_blurred`. | The lab route can be blurred while the task is live. A target over a hidden page would block the lab controls. |
+| CC-R12 | `pressHandlers` takes `'dock'` in place of `'banner'`, and `dockTouch` logs `agent_ui.dock_touch`. `START_CARD_COPY.watch` is gone. | The banner is gone. The Start card uses `RETURN_COPY.open`. |
+| CC-R13 | The layer root and the dock render before the page view mounts. Only the clip waits for the data store ID. | The run screen is bare. Without the dock, a watched task whose data store loads late or fails showed a blank screen with no Back to chat (review finding 2). |
+| CC-R14 | `DockMoves` has `finish()`, which the pan calls in `onFinalize`. The dock also clears the drag when it hides, and the drop reads the geometry from a ref. | A drag that the system cancels, or a dock that hides mid-drag, left the drag flag set, and the flag hides the label, also the paying label with the UPI fallback (review finding 1). |
+
+Tests that changed meaning, in the open:
+
+- The frame tests: every clip covers the window. The `watchHeight` test is gone. New: the page rect does not depend on the presentation, and every clip starts at the top with the window height.
+- The banner swap tests (B3-2) became the label slot tests in `agent-ui-dock.test.ts`.
+- The hand-back line test (hand-back review item 2) is gone with `handBackLineOf`.
+- `arbScript` has three more commands: `dock_toggled`, `dock_closed` and `watch_tapped`. `USER_ACTIONS` names them. The C6 property also checks that the Watch target is on exactly when `watch_tapped` acts.
+- The trace tests use `dock` in place of `banner`.
+
+Test count: 2535 tests in 81 files before, 2592 tests in 82 files after.
+
+An independent Opus review ran on the code commits. It found no blocker. The two should-fix findings are CC-R13 and CC-R14. These findings stay open on purpose:
+
+- A stale "I paid" tap in the panel during a "Give control back" resume can still answer a recovered payment ask. The answer is the one that the user tapped, the old banner had the same path, and the panel unmounts when its key changes, so a press in flight ends there. A guard in `choose` would change an existing reducer row, which this change does not do.
+- A free hold that becomes a stopped hold turns "Resume agent" into "Close" in the same label slot, with no 300 ms window. Both send `free_resume`, and the old banner had the same rule. After a stop the agent cannot resume.
+- The circle catches up 10 pt with the finger when the pan starts. This keeps the finger on the same point of the circle.
+- An open panel does not hold the hand-back. The countdown can resume the agent while the panel is open, and the panel then closes. A panel guard would change the hand-back guards (HB-D8). This is a question for the owner.
+
+The iOS bundle builds with `npx expo export --platform ios`, so every import resolves and the Reanimated worklets compile. No device run happened. Device checks that stay open: the drag and the snap, a back swipe beside the circle, VoiceOver with the panel open, the largest Dynamic Type, the Blinkit cart bar in the new page rect, the page keyboard under the circle, and the `bg-foreground` shadow and `h-auto` button overrides under Uniwind.
 
 ## Next implementation step
 

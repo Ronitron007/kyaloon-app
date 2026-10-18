@@ -123,6 +123,8 @@ The model has no timer. Events carry `at`. A selector `choreWakeAtOf(state)` giv
 
 The countdown seconds come from `doneSince + 3000 - now`. The banner view already wakes on a timer (`bannerWakeIn`), so it adds the next whole second to that wake.
 
+Changed on 2026-10-18 by `2026-10-18-control-circle-design.md`: the banner is gone. The countdown shows in the dock label, whose button becomes Keep control. The kept line shows in the dock label as "You keep control." with Resume. The dock view wakes on `dockWakeIn`, which adds the next whole second of the countdown. The control panel keeps the long kept line and Keep control while a watch exists.
+
 ### Logging
 
 The store logs `agent_ui.auto_resume` with the ask key and the seq when the automatic return opens, and `agent_ui.keep_control` when the user taps it. These lines hold no fact from the read.
@@ -175,7 +177,7 @@ Accepted by the lead on 2026-10-17, after the build, the device run and the inde
 - The two log lines run in Release builds too. They carry only the ask key and the seq.
 - Swift has a new error, `no_runtime`, when the page script does not answer. The TS parse maps it to `failed`.
 - Review item 1: the keyboard blocks with no time bound (HB-D8).
-- Review item 2: the banner keeps one line of fixed height while a watch exists, so the page does not move when the countdown shows.
+- Review item 2: the banner keeps one line of fixed height while a watch exists, so the page does not move when the countdown shows. Void since 2026-10-18: the dock sits over a page of one fixed rect, so no line can move the page, and `handBackLineOf` is gone.
 - Review item 3: a seventh fact, `modal_open`, blocks login and otp. A spinner between the phone step and the OTP step no longer reads as done. Because `modal_open` is a block fact, a visible modal alone also counts as the witness for a login or otp hold. So a login dialog that the reader does not name as a login wall still gets an automatic return after it closes.
 - Known gaps, accepted:
   - A hardware keyboard sends no keyboard notification. While the user types in a chore field, its block fact stays set, so no return happens.
