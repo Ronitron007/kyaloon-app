@@ -251,7 +251,7 @@ function panelPartsOf(dock: DockShown, now: number): PanelParts | null {
     title: text?.title ?? runTitleOf(run),
     lines,
     handBack: dock.handBack === null ? null : { line: handBackTextOf(dock.handBack, now).line, room: HAND_BACK_ROOM },
-    steps: run.feed.slice(-STEP_COUNT),
+    steps: dock.presentation === 'watch' ? run.feed.slice(-STEP_COUNT) : [],
     buttons: [...(banner === null ? [] : bannerButtons(dock, banner)), ...watchButtons(dock)],
   }
 }

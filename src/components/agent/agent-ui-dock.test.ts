@@ -202,6 +202,12 @@ describe('the dock panel', () => {
     })
   })
 
+  it('only the Watch panel shows the last steps, and a take-over or paying panel shows the ask lines and the buttons only (D2)', () => {
+    const step: SystemEvent = { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('running'), step: { toolUseId: 's0', statusLine: 'step s0', results: [{ index: 0, type: 'click', status: 'ok', ms: 10 }] } }] }
+    const steps = (events: readonly (UiAction | SystemEvent)[]) => viewOf([...events, step, { type: 'dock_toggled' }]).panel?.steps.map((line) => line.statusLine)
+    expect({ watch: steps(WATCHING), held: steps(LOGIN_HELD), free: steps(FREE_HOLD), paying: steps(PAYING) }).toEqual({ watch: ['step s0'], held: [], free: [], paying: [] })
+  })
+
   it('every panel button is off for 300 ms after the panel opens, so a double tap on the circle cannot hit Take over', () => {
     const state = stateAfter([...WATCHING, { type: 'dock_toggled' }])
     const dock = shown(state)
