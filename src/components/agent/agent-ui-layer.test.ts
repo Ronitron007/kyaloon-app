@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { frameOf, type HiddenPlacement, type Presentation } from './agent-ui-model'
+import { frameOf, pageRectOf, type HiddenPlacement, type Presentation } from './agent-ui-model'
 import { layerProps } from './agent-ui-layer'
 import layerSource from './AgentBrowserLayer.tsx?raw'
 
 const SCREEN = { width: 390, height: 844 }
 const INSETS = { top: 47, bottom: 34 }
-const BANNER = 120
 const CHAT = 'chat-a'
 
 const PRESENTATIONS: { readonly [K in Presentation['kind']]: Presentation } = {
@@ -15,8 +14,8 @@ const PRESENTATIONS: { readonly [K in Presentation['kind']]: Presentation } = {
   paying: { kind: 'paying', chatId: CHAT, ask: `ask:${CHAT}:toolu_pay` },
 }
 
-function propsOf(kind: Presentation['kind'], hidden: HiddenPlacement = 'transparent') {
-  return layerProps(frameOf(PRESENTATIONS[kind], SCREEN, INSETS, BANNER, hidden))
+function propsOf(kind: Presentation['kind'], hidden: HiddenPlacement = 'transparent', panelOpen = false) {
+  return layerProps(frameOf(PRESENTATIONS[kind], SCREEN, hidden), pageRectOf(SCREEN, INSETS), panelOpen)
 }
 
 const KINDS: readonly Presentation['kind'][] = ['hidden', 'watch', 'take_over', 'paying']
@@ -31,20 +30,17 @@ describe('layerProps', () => {
     for (const kind of KINDS) expect(propsOf(kind).clip.style).toMatchObject({ overflow: 'hidden' })
   })
 
-  it('the root never takes a touch itself, so only the clip and the banner can', () => {
+  it('the root never takes a touch itself, so only the clip and the dock can', () => {
     expect(KINDS.map((kind) => propsOf(kind).root.pointerEvents)).toEqual(['box-none', 'box-none', 'box-none', 'box-none'])
   })
 
-  it('in hidden and Watch the page takes no touch and VoiceOver cannot reach it', () => {
-    const clips = (['hidden', 'watch'] as const).map((kind) => propsOf(kind).clip)
-    expect(clips.map((clip) => [clip.pointerEvents, clip.accessibilityElementsHidden, clip.importantForAccessibility])).toEqual([
-      ['none', true, 'no-hide-descendants'],
-      ['none', true, 'no-hide-descendants'],
-    ])
+  it('in hidden and Watch the page takes no touch and VoiceOver cannot reach it, with the panel open or closed', () => {
+    const clips = (['hidden', 'watch'] as const).flatMap((kind) => [false, true].map((open) => propsOf(kind, 'transparent', open).clip))
+    expect(clips.map((clip) => [clip.pointerEvents, clip.accessibilityElementsHidden, clip.importantForAccessibility])).toEqual(Array.from({ length: 4 }, () => ['none', true, 'no-hide-descendants']))
   })
 
   it('in a take-over the clip takes every touch, also in the status bar and home strips, so no tap reaches the screen below', () => {
-    expect((['take_over', 'paying'] as const).map((kind) => propsOf(kind).clip.pointerEvents)).toEqual(['auto', 'auto'])
+    expect((['take_over', 'paying'] as const).flatMap((kind) => [false, true].map((open) => propsOf(kind, 'transparent', open).clip.pointerEvents))).toEqual(['auto', 'auto', 'auto', 'auto'])
   })
 
   it('a take-over frame is modal for VoiceOver, and the other frames are not', () => {
@@ -56,17 +52,33 @@ describe('layerProps', () => {
     ])
   })
 
-  it('in a take-over VoiceOver reaches the page', () => {
-    const clip = propsOf('take_over').clip
-    expect([clip.accessibilityElementsHidden, clip.importantForAccessibility]).toEqual([false, 'auto'])
+  it('in a take-over VoiceOver reaches the page while the panel is closed, and not while it is open, to match the scrim (CC accessibility)', () => {
+    const reach = (open: boolean) => (['take_over', 'paying'] as const).map((kind) => [propsOf(kind, 'transparent', open).clip.accessibilityElementsHidden, propsOf(kind, 'transparent', open).clip.importantForAccessibility])
+    expect({ closed: reach(false), open: reach(true) }).toEqual({
+      closed: [
+        [false, 'auto'],
+        [false, 'auto'],
+      ],
+      open: [
+        [true, 'no-hide-descendants'],
+        [true, 'no-hide-descendants'],
+      ],
+    })
   })
 
-  it('places the clip and the page at the frame rects, with the frame opacity', () => {
+  it('places the clip over the whole window with the frame opacity, and the page below the status bar and above the home strip', () => {
     const props = propsOf('take_over')
     expect({ clip: props.clip.style, page: props.page.style }).toEqual({
       clip: { position: 'absolute', left: 0, top: 0, width: 390, height: 844, opacity: 1, overflow: 'hidden' },
-      page: { position: 'absolute', left: 0, top: INSETS.top + BANNER, width: 390, height: 844 - INSETS.top - BANNER - INSETS.bottom },
+      page: { position: 'absolute', left: 0, top: INSETS.top, width: 390, height: 844 - INSETS.top - INSETS.bottom },
     })
+  })
+
+  it('the page has the same rect in every presentation, placement and panel state, so no frame resizes or moves the page while the agent acts (CC-D1)', () => {
+    const pages = [...KINDS, 'offscreen' as const].flatMap((kind) =>
+      [false, true].map((open) => (kind === 'offscreen' ? propsOf('hidden', 'offscreen', open) : propsOf(kind, 'transparent', open)).page.style),
+    )
+    expect(pages).toEqual(Array.from({ length: 10 }, () => ({ position: 'absolute', left: 0, top: 47, width: 390, height: 763 })))
   })
 })
 

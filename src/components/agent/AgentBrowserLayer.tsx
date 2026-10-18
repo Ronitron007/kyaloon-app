@@ -9,13 +9,12 @@ import { AgentBrowserView } from '../../../modules/agent-browser'
 import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../../agent/browser/dataStore'
 import { useChatContext } from '../chat/ChatProvider'
 import { bannerSlotStyle, layerProps } from './agent-ui-layer'
-import { bannerOf, frameOf, handBackOf, handBackWakeIn, presentationOf, type Banner, type HandBackView, type Presentation, type UiAction } from './agent-ui-model'
+import { bannerOf, frameOf, handBackOf, handBackWakeIn, pageRectOf, presentationOf, type Banner, type HandBackView, type Presentation, type UiAction } from './agent-ui-model'
 import { bannerTouch, pressHandlers } from './agent-ui-trace'
 import { NO_BANNER, bannerSwapOf, bannerViewOf, bannerWakeIn, handBackLineOf, handBackTextOf, type BannerSwap } from './agent-ui-view'
 import { useAgentUiDispatch, useAgentUiState, useAgentUiStore } from './AgentUiProvider'
 
 const HIDDEN: Presentation = { kind: 'hidden' }
-const BANNER_ESTIMATE = 160
 
 function useUserDataStoreId(userId: string | null): string | null {
   const [loaded, setLoaded] = useState<LoadedDataStore | null>(null)
@@ -44,7 +43,6 @@ interface TakeoverBannerProps {
   readonly handBack: HandBackView | null
   readonly task: TaskState | null
   readonly dispatch: (action: UiAction) => void
-  readonly onHeight: (height: number) => void
 }
 
 function earliest(a: number | null, b: number | null): number | null {
@@ -52,7 +50,7 @@ function earliest(a: number | null, b: number | null): number | null {
   return b === null ? a : Math.min(a, b)
 }
 
-function TakeoverBanner({ banner, handBack, task, dispatch, onHeight }: TakeoverBannerProps): ReactElement {
+function TakeoverBanner({ banner, handBack, task, dispatch }: TakeoverBannerProps): ReactElement {
   const [kept, setKept] = useState<BannerSwap>(NO_BANNER)
   const [, setTick] = useState(0)
   const now = Date.now()
@@ -69,7 +67,7 @@ function TakeoverBanner({ banner, handBack, task, dispatch, onHeight }: Takeover
   const back = handBackTextOf(handBack, now)
   const backLine = handBackLineOf(handBack, now)
   return (
-    <Surface className="gap-2 rounded-none border-b border-separator px-4 py-3" {...bannerTouch(view.key, view.live)} onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
+    <Surface className="gap-2 rounded-none border-b border-separator px-4 py-3" {...bannerTouch(view.key, view.live)}>
       {text.title === null ? null : <Text className="text-base font-semibold text-foreground">{text.title}</Text>}
       {text.lines.map((line) => (
         <Text key={line} className="text-base text-foreground">
@@ -113,15 +111,14 @@ export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId }: { r
   const dataStoreId = useUserDataStoreId(userId)
   const screen = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const [bannerHeight, setBannerHeight] = useState(BANNER_ESTIMATE)
 
   useEffect(() => {
     if (dataStoreId !== null) store?.viewMounted()
   }, [store, dataStoreId])
 
   if (dataStoreId === null) return null
-  const frame = frameOf(state === null ? HIDDEN : presentationOf(state), screen, insets, bannerHeight)
-  const props = layerProps(frame)
+  const frame = frameOf(state === null ? HIDDEN : presentationOf(state), screen)
+  const props = layerProps(frame, pageRectOf(screen, insets), false)
   const banner = state === null ? null : bannerOf(state)
   const task = state === null || banner?.kind !== 'ask' ? null : (state.chats.get(banner.ask.chatId)?.task ?? null)
   const handBack = state === null || banner?.kind !== 'ask' ? null : handBackOf(state, banner.ask.key)
@@ -132,7 +129,7 @@ export const AgentBrowserLayer = memo(function AgentBrowserLayer({ userId }: { r
       </View>
       {banner === null ? null : (
         <View pointerEvents="box-none" style={bannerSlotStyle(insets.top)}>
-          <TakeoverBanner banner={banner} handBack={handBack} task={task} dispatch={dispatch} onHeight={setBannerHeight} />
+          <TakeoverBanner banner={banner} handBack={handBack} task={task} dispatch={dispatch} />
         </View>
       )}
     </View>

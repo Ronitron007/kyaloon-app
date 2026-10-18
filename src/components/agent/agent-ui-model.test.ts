@@ -37,7 +37,7 @@ import {
   paymentFlagsOf,
   presentationOf,
   runViewOf,
-  watchHeight,
+  pageRectOf,
   initialState,
   askOrAnswerOf,
   reduceAgentUi,
@@ -2064,7 +2064,6 @@ describe('M3: the Start and consent transitions', () => {
 
 const SCREEN = { width: 390, height: 844 }
 const INSETS = { top: 47, bottom: 34 }
-const BANNER = 120
 const PLACEMENTS: readonly HiddenPlacement[] = ['transparent', 'offscreen']
 const PRESENTATIONS: readonly Presentation[] = [
   { kind: 'hidden' },
@@ -2075,7 +2074,7 @@ const PRESENTATIONS: readonly Presentation[] = [
 ]
 
 function frame(presentation: Presentation, hidden: HiddenPlacement) {
-  return frameOf(presentation, SCREEN, INSETS, BANNER, hidden)
+  return frameOf(presentation, SCREEN, hidden)
 }
 
 type NativeOutcome = 'ok' | 'quiet_refused' | 'no_view' | 'failed'
@@ -2352,41 +2351,25 @@ describe('M5: the selectors and the layer frame', () => {
     }
   })
 
-  it('transparent hidden has opacity 0, offscreen hidden has opacity 1 and clip x equal to the width, and hidden and Watch give the same view size', () => {
-    const hidden: Presentation = { kind: 'hidden' }
-    const watch: Presentation = { kind: 'watch', chatId: CHAT }
-    expect(frame(hidden, 'transparent')).toEqual({
-      opacity: 0,
-      full: false,
-      clip: { x: 0, y: 47, width: 390, height: 797 },
-      view: { x: 0, y: 0, width: 390, height: 797 },
-    })
-    expect(frame(hidden, 'offscreen')).toEqual({
-      opacity: 1,
-      full: false,
-      clip: { x: 390, y: 47, width: 390, height: 797 },
-      view: { x: 0, y: 0, width: 390, height: 797 },
-    })
-    expect(frame(watch, 'transparent')).toEqual({
-      opacity: 1,
-      full: false,
-      clip: { x: 0, y: 47, width: 390, height: 438 },
-      view: { x: 0, y: 0, width: 390, height: 797 },
-    })
-    expect(frame({ kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY }, 'transparent')).toEqual({
-      opacity: 1,
-      full: true,
-      clip: { x: 0, y: 0, width: 390, height: 844 },
-      view: { x: 0, y: 167, width: 390, height: 643 },
-    })
+  it('transparent hidden has opacity 0, offscreen hidden has opacity 1 and clip x equal to the width, and Watch and the take-over show the clip over the whole window', () => {
+    expect([frame({ kind: 'hidden' }, 'transparent'), frame({ kind: 'hidden' }, 'offscreen'), frame({ kind: 'watch', chatId: CHAT }, 'transparent'), frame({ kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY }, 'transparent')]).toEqual([
+      { opacity: 0, full: false, clip: { x: 0, y: 0, width: 390, height: 844 } },
+      { opacity: 1, full: false, clip: { x: 390, y: 0, width: 390, height: 844 } },
+      { opacity: 1, full: false, clip: { x: 0, y: 0, width: 390, height: 844 } },
+      { opacity: 1, full: true, clip: { x: 0, y: 0, width: 390, height: 844 } },
+    ])
   })
 
-  it('watchHeight equals the Watch clip height', () => {
+  it('every clip covers the full window height from the top, so the page rect inside it is the page rect on screen in every presentation (CC-D1)', () => {
     for (const screen of [SCREEN, { width: 375, height: 667 }, { width: 430, height: 932 }]) {
-      const clip = frameOf({ kind: 'watch', chatId: CHAT }, screen, INSETS, BANNER).clip
-      expect(watchHeight(screen, INSETS)).toBe(clip.height)
+      for (const hidden of PLACEMENTS) {
+        for (const presentation of PRESENTATIONS) {
+          const { clip } = frameOf(presentation, screen, hidden)
+          expect({ kind: presentation.kind, y: clip.y, width: clip.width, height: clip.height, x: clip.x === 0 || clip.x === screen.width }).toEqual({ kind: presentation.kind, y: 0, width: screen.width, height: screen.height, x: true })
+        }
+      }
+      expect(pageRectOf(screen, INSETS)).toEqual({ x: 0, y: 47, width: screen.width, height: screen.height - 81 })
     }
-    expect(watchHeight(SCREEN, INSETS)).toBe(438)
   })
 
   it('presentation: Watch needs a focused route and a watch status, an owned ask gives take_over, a payment gives paying, a resume drops ownership', () => {

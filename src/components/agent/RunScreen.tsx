@@ -1,11 +1,11 @@
 import { useCallback, useMemo, type ReactElement } from 'react'
-import { ScrollView, Text, View, useWindowDimensions, type ViewProps } from 'react-native'
+import { ScrollView, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useFocusEffect } from 'expo-router'
 import { Button, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ACTION_STATUS_COPY, NOTICE_COPY, RUN_COPY, START_CARD_COPY, STATUS_COPY } from './agent-ui-copy'
-import { STATUS_RULES, runViewOf, watchHeight, type AskNotice, type RunView } from './agent-ui-model'
+import { STATUS_RULES, runViewOf, type AskNotice, type RunView } from './agent-ui-model'
 import { watchTapOf } from './agent-ui-view'
 import { backToChat } from './agent-routes'
 import { useAgentUiDispatch, useAgentUiState } from './AgentUiProvider'
@@ -47,12 +47,12 @@ function RunStatus({ view, notice }: { readonly view: RunView | null; readonly n
   )
 }
 
-export function WatchTarget({ canTakeOver, style }: { readonly canTakeOver: boolean; readonly style: ViewProps['style'] }): ReactElement {
+export function WatchTarget({ canTakeOver }: { readonly canTakeOver: boolean }): ReactElement {
   const dispatch = useAgentUiDispatch()
   const tap = useMemo(() => watchTapOf(Gesture.Tap(), canTakeOver, () => dispatch({ type: 'free_take_over' })), [canTakeOver, dispatch])
   return (
     <GestureDetector gesture={tap}>
-      <View collapsable={false} style={style} />
+      <View collapsable={false} accessible={false} className="absolute inset-0" />
     </GestureDetector>
   )
 }
@@ -60,7 +60,6 @@ export function WatchTarget({ canTakeOver, style }: { readonly canTakeOver: bool
 export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement {
   const state = useAgentUiState()
   const dispatch = useAgentUiDispatch()
-  const screen = useWindowDimensions()
   const insets = useSafeAreaInsets()
 
   useFocusEffect(
@@ -73,11 +72,9 @@ export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement
   const view = state === null ? null : runViewOf(state, chatId)
   const watching = view !== null && view.task !== null && STATUS_RULES[view.task.status].watch
   const safeArea = { paddingTop: insets.top, paddingBottom: insets.bottom }
-  const spacer = { height: watchHeight(screen, insets) }
   const takeOver = () => dispatch({ type: 'free_take_over' })
   return (
     <View className="flex-1 bg-background" style={safeArea}>
-      {watching ? <WatchTarget canTakeOver={view.canTakeOver} style={spacer} /> : null}
       <ScrollView className="flex-1" contentContainerClassName="gap-3 px-5 py-4">
         <RunStatus view={view} notice={state?.freeNotice ?? null} />
         <Separator />
@@ -93,6 +90,7 @@ export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement
           </Button>
         ) : null}
       </View>
+      {watching ? <WatchTarget canTakeOver={view.canTakeOver} /> : null}
     </View>
   )
 }

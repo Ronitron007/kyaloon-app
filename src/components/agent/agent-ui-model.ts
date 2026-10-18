@@ -70,8 +70,10 @@ export {
 } from './agent-ui-hand-back'
 export {
   frameOf,
-  watchHeight,
+  pageRectOf,
   type HiddenPlacement,
+  type Insets,
   type Rect,
+  type Size,
   type LayerFrame,
 } from './agent-ui-frame'
