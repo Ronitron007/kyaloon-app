@@ -24,6 +24,7 @@ import {
 import {
   UNAVAILABLE_CARD,
   agentTargetOf,
+  bannerKeyOf,
   countdownSeconds,
   paymentFlagsOf,
   presentationOf,
@@ -35,6 +36,7 @@ import {
   type AskKey,
   type AskOf,
   type Banner,
+  type BannerKey,
   type Choice,
   type DecodedStart,
   type HandBackView,
@@ -452,19 +454,12 @@ export function sheetBoundsOf(screen: { readonly height: number }, insets: { rea
   return { sheet, content: sheet - SHEET_HANDLE_HEIGHT }
 }
 
-export type BannerKey = AskKey | 'free'
-
 export interface BannerSwap {
   readonly key: BannerKey | null
   readonly settleAt: number | null
 }
 
 export const NO_BANNER: BannerSwap = { key: null, settleAt: null }
-
-function bannerKeyOf(banner: Banner | null): BannerKey | null {
-  if (banner === null) return null
-  return banner.kind === 'free' ? 'free' : banner.ask.key
-}
 
 export function bannerSwapOf(swap: BannerSwap, banner: Banner | null, now: number): BannerSwap {
   const key = bannerKeyOf(banner)

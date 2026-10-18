@@ -19,6 +19,7 @@ import {
 import type { ChoreRead, ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlAnswer, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
 import type { ChoreWatch } from './agent-ui-hand-back'
+import type { DockKey } from './agent-ui-select'
 
 export type AskKey = `ask:${string}:${string}`
 
@@ -72,6 +73,28 @@ export interface FamilyChoices {
 export type AskFamily = keyof FamilyChoices
 
 export type Choice = FamilyChoices[AskFamily]
+
+export type HeldChoice = Exclude<Choice, 'pay' | 'take_over' | 'accept' | 'reject' | 'approve' | 'decline' | 'do_not_buy'>
+
+const HELD_CHOICE = {
+  end: true,
+  resume: true,
+  cannot: true,
+  give_back: true,
+  paid: true,
+  not_paid: true,
+  pay: false,
+  take_over: false,
+  accept: false,
+  reject: false,
+  approve: false,
+  decline: false,
+  do_not_buy: false,
+} as const satisfies { readonly [C in Choice]: C extends HeldChoice ? true : false }
+
+export function isHeldChoice(choice: Choice): choice is HeldChoice {
+  return HELD_CHOICE[choice]
+}
 
 export interface FamilyOutcomes {
   readonly listing: Exclude<ConfirmListingResult['decision'], 'auto_accepted'>
@@ -242,6 +265,12 @@ export interface UserHold {
 
 export type Control = { readonly mode: 'agent' } | { readonly mode: 'unknown' } | { readonly mode: 'user'; readonly hold: UserHold | null }
 
+export interface DockState {
+  readonly panel: { readonly key: DockKey; readonly openedAt: number } | null
+}
+
+export const CLOSED_DOCK: DockState = { panel: null }
+
 export interface AgentUiState {
   readonly agent: AgentPhase
   readonly control: Control
@@ -258,6 +287,7 @@ export interface AgentUiState {
   readonly starts: ReadonlyMap<StartKey, StartPhase>
   readonly chore: ChoreWatch | null
   readonly choreSeq: number
+  readonly dock: DockState
 }
 
 export type UiAction =
@@ -271,6 +301,9 @@ export type UiAction =
   | { readonly type: 'route_focused'; readonly chatId: string }
   | { readonly type: 'route_blurred'; readonly chatId: string }
   | { readonly type: 'keep_control'; readonly key: AskKey }
+  | { readonly type: 'dock_toggled' }
+  | { readonly type: 'dock_closed' }
+  | { readonly type: 'watch_tapped' }
 
 export interface ChatRead {
   readonly chatId: string
@@ -332,6 +365,7 @@ export function initialState(noticeReady: boolean): AgentUiState {
     starts: new Map(),
     chore: null,
     choreSeq: 0,
+    dock: CLOSED_DOCK,
   }
 }
 

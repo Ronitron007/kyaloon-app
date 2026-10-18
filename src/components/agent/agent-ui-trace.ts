@@ -1,5 +1,4 @@
-import type { AskKey, Choice } from './agent-ui-model'
-import type { BannerKey } from './agent-ui-view'
+import type { AskKey, BannerKey, Choice } from './agent-ui-model'
 
 export interface PressHandlers {
   readonly onPress: () => void

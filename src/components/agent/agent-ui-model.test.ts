@@ -33,9 +33,13 @@ import {
   choicesOf,
   choreWakeAtOf,
   composerLockOf,
+  dockKeyOf,
+  dockOf,
   frameOf,
+  panelOpenOf,
   paymentFlagsOf,
   presentationOf,
+  returnOf,
   runViewOf,
   pageRectOf,
   initialState,
@@ -47,6 +51,7 @@ import {
   totalLimitOf,
   agentTargetOf,
   surfaceOf,
+  watchTargetOf,
   type AgentUiEffect,
   type AgentUiEvent,
   type AgentUiState,
@@ -962,6 +967,9 @@ type Command =
   | { readonly kind: 'chore_read'; readonly current: boolean; readonly seq: number; readonly read: ChoreRead }
   | { readonly kind: 'clock' }
   | { readonly kind: 'keep_control'; readonly chat: number; readonly id: number; readonly current: boolean }
+  | { readonly kind: 'dock_toggled' }
+  | { readonly kind: 'dock_closed' }
+  | { readonly kind: 'watch_tapped' }
 
 function mostly(value: boolean, odds: number): fc.Arbitrary<boolean> {
   return fc.nat(odds).map((n) => (n === 0 ? !value : value))
@@ -1019,6 +1027,9 @@ const arbCommand: fc.Arbitrary<{ readonly command: Command; readonly at: number 
     { arbitrary: arbChoreReadCommand, weight: 4 },
     { arbitrary: fc.constant({ kind: 'clock' as const }), weight: 3 },
     { arbitrary: arbKeepCommand, weight: 1 },
+    { arbitrary: fc.constant({ kind: 'dock_toggled' as const }), weight: 2 },
+    { arbitrary: fc.constant({ kind: 'dock_closed' as const }), weight: 1 },
+    { arbitrary: fc.constant({ kind: 'watch_tapped' as const }), weight: 2 },
   ),
   at: arbAt,
 })
@@ -1060,6 +1071,9 @@ function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent 
     case 'free_resume':
     case 'view_mounted':
     case 'clock':
+    case 'dock_toggled':
+    case 'dock_closed':
+    case 'watch_tapped':
       return { type: command.kind }
     case 'chore_read': {
       const reading = state.chore?.reading ?? null
@@ -1155,6 +1169,9 @@ const USER_ACTIONS: { readonly [T in UiAction['type']]: true } = {
   route_focused: true,
   route_blurred: true,
   keep_control: true,
+  dock_toggled: true,
+  dock_closed: true,
+  watch_tapped: true,
 }
 
 function isUserAction(type: AgentUiEvent['type']): boolean {
@@ -1369,6 +1386,7 @@ describe('M2: properties over random event sequences', () => {
       }
       const route = after.route
       if (route !== null) expect({ button: 'take_over', on: runViewOf(after, route).canTakeOver }).toEqual({ button: 'take_over', on: acts({ type: 'free_take_over' }) && presentationOf(after).kind === 'watch' })
+      if (route !== null) expect({ target: 'watch', on: watchTargetOf(after, route).enabled }).toEqual({ target: 'watch', on: acts({ type: 'watch_tapped' }) })
       const banner = bannerOf(after)
       if (banner?.kind === 'free') expect({ button: 'free_resume', on: banner.canResume }).toEqual({ button: 'free_resume', on: acts({ type: 'free_resume' }) })
       const surface = surfaceOf(after)
@@ -2608,5 +2626,156 @@ describe('M5: the selectors and the layer frame', () => {
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.address) })
     d.send({ type: 'route_focused', chatId: 'chat-d' })
     expect(chatsToRead(d.state)).toEqual(['chat-b', CHAT, 'chat-c', 'chat-d'])
+  })
+})
+
+describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
+  const WATCH_KEY = `watch:${CHAT}:none`
+
+  it('dock_toggled opens the panel on the current dock key at its time, and a second dock_toggled closes it, with no effect', () => {
+    const d = watching()
+    const key = dockKeyOf(d.state)
+    const opened = d.send({ type: 'dock_toggled' }, AT + 5)
+    const open = { dock: d.state.dock, panelOpen: panelOpenOf(d.state) }
+    const closed = d.send({ type: 'dock_toggled' }, AT + 900)
+    expect({ key, opened, open, closed, after: d.state.dock, panelOpen: panelOpenOf(d.state) }).toEqual({
+      key: WATCH_KEY,
+      opened: [],
+      open: { dock: { panel: { key: WATCH_KEY, openedAt: AT + 5 } }, panelOpen: true },
+      closed: [],
+      after: { panel: null },
+      panelOpen: false,
+    })
+  })
+
+  it('dock_toggled with no dock and dock_closed with no panel give back the same state object', () => {
+    const d = driver()
+    d.send({ type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT })
+    d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }] })
+    const before = d.state
+    d.send({ type: 'dock_toggled' })
+    const toggled = d.state
+    d.send({ type: 'dock_closed' })
+    expect({ key: dockKeyOf(before), toggled: toggled === before, closed: d.state === before }).toEqual({ key: null, toggled: true, closed: true })
+  })
+
+  it('dock_closed closes an open panel and emits nothing', () => {
+    const d = watching()
+    d.send({ type: 'dock_toggled' })
+    expect({ effects: d.send({ type: 'dock_closed' }), dock: d.state.dock }).toEqual({ effects: [], dock: { panel: null } })
+  })
+
+  it('watch_tapped with the panel open only closes the panel: no effect and no other change, so a tap meant to close the panel never pauses the agent (CC-D4)', () => {
+    const d = watching()
+    d.send({ type: 'dock_toggled' })
+    const before = d.state
+    const effects = d.send({ type: 'watch_tapped' })
+    expect({ effects, state: d.state }).toEqual({ effects: [], state: { ...before, dock: { panel: null } } })
+  })
+
+  it('watch_tapped with the panel closed starts the free take-over, as free_take_over does (CC-D8)', () => {
+    const tapped = watching()
+    const pressed = watching()
+    const effects = tapped.send({ type: 'watch_tapped' })
+    expect({ effects, same: pressed.send({ type: 'free_take_over' }), state: tapped.state }).toEqual({ effects: [{ type: 'take_over', seq: 1 }], same: effects, state: pressed.state })
+  })
+
+  it('a free take-over closes an open panel, and the panel stays closed after the resume', () => {
+    const d = watching()
+    d.send({ type: 'dock_toggled' })
+    d.send({ type: 'free_take_over' })
+    const during = d.state.dock
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    const held = { dock: d.state.dock, key: dockKeyOf(d.state) }
+    d.send({ type: 'free_resume' })
+    d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })
+    expect({ during, held, after: d.state.dock, key: dockKeyOf(d.state) }).toEqual({
+      during: { panel: { key: WATCH_KEY, openedAt: AT } },
+      held: { dock: { panel: null }, key: `take_over:${CHAT}:free` },
+      after: { panel: null },
+      key: WATCH_KEY,
+    })
+  })
+
+  it('watchTargetOf shows the target for a watched status, and turns it on for a free take-over or an open panel', () => {
+    const d = watching()
+    const idle = watchTargetOf(d.state, CHAT)
+    d.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+    const sheet = watchTargetOf(d.state, CHAT)
+    d.send({ type: 'dock_toggled' })
+    expect({ idle, sheet, panel: watchTargetOf(d.state, CHAT), ended: watchTargetOf(watching('ordered').state, CHAT) }).toEqual({
+      idle: { shown: true, enabled: true },
+      sheet: { shown: true, enabled: false },
+      panel: { shown: true, enabled: true },
+      ended: { shown: false, enabled: false },
+    })
+  })
+
+  function chatScreen(statusA: TaskStatus, statusB: TaskStatus): Driver {
+    const d = driver()
+    d.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+    for (const id of ['s0', 's1']) d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask(statusA), step: null }, { chatId: CHAT_B, task: cachedTask(statusB), step: step(id, ['ok']) }] })
+    return d
+  }
+
+  it('returnOf points the bar at a live task in another chat, with its newest step (CC-D7)', () => {
+    expect(returnOf(chatScreen('ordered', 'running').state, CHAT)).toEqual({ chatId: CHAT_B, status: 'running', step: 'step s1', needsYou: false, elsewhere: true })
+  })
+
+  it('returnOf prefers the chat of an open ask over the first live chat, and marks that an answer waits', () => {
+    const d = chatScreen('running', 'needs_user')
+    const before = returnOf(d.state, CHAT)
+    d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.address, 'toolu_b'), CHAT_B) })
+    expect({ before, asking: returnOf(d.state, CHAT_B) }).toEqual({
+      before: { chatId: CHAT, status: 'running', step: null, needsYou: false, elsewhere: false },
+      asking: { chatId: CHAT_B, status: 'needs_user', step: 'step s1', needsYou: true, elsewhere: false },
+    })
+  })
+
+  it('returnOf is null on the run route, after the end of every task, and while the dock shows, so the app never shows two page controls', () => {
+    const routed = chatScreen('running', 'running')
+    routed.send({ type: 'route_focused', chatId: CHAT })
+    const held = chatScreen('running', 'ordered')
+    held.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    held.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    held.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    const taken = { key: dockKeyOf(held.state), bar: returnOf(held.state, CHAT) }
+    held.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    expect({ routed: returnOf(routed.state, CHAT), ended: returnOf(chatScreen('ordered', 'expired').state, CHAT), taken, resuming: { key: dockKeyOf(held.state), bar: returnOf(held.state, CHAT) } }).toEqual({
+      routed: null,
+      ended: null,
+      taken: { key: `take_over:${CHAT}:${HANDOFF_KEY}`, bar: null },
+      resuming: { key: `hidden:${CHAT}:${HANDOFF_KEY}`, bar: null },
+    })
+  })
+
+  it('while a held ask resumes on the chat route, the dock shows that ask with End task on (N22-R35)', () => {
+    const d = chatScreen('running', 'ordered')
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    const dock = dockOf(d.state)
+    expect(dock.kind === 'dock' ? { presentation: dock.presentation, chatId: dock.chatId, banner: dock.banner?.kind === 'ask' ? { key: dock.banner.ask.key, handingBack: dock.banner.handingBack, enabled: dock.banner.enabled } : dock.banner } : dock).toEqual({
+      presentation: 'hidden',
+      chatId: CHAT,
+      banner: { key: HANDOFF_KEY, handingBack: true, enabled: ['cannot', 'end'] },
+    })
+  })
+
+  test.prop([arbScript], params(300))('an open panel always has the current dock key, so a panel never opens again by itself after a take-over and a resume (CC-D4)', (commands) => {
+    for (const { event, after } of traceOf(commands)) {
+      const panel = after.dock.panel
+      if (panel !== null) expect({ event: event.type, key: panel.key }).toEqual({ event: event.type, key: dockKeyOf(after) })
+    }
+  })
+
+  test.prop([arbScript], params(300))('dock_toggled and dock_closed emit nothing, and watch_tapped either only closes the panel or acts as free_take_over', (commands) => {
+    for (const { event, before, after, effects } of traceOf(commands)) {
+      if (event.type === 'dock_toggled' || event.type === 'dock_closed') expect({ event: event.type, effects }).toEqual({ event: event.type, effects: [] })
+      if (event.type !== 'watch_tapped') continue
+      if (panelOpenOf(before)) expect({ effects, after }).toEqual({ effects: [], after: { ...before, dock: { panel: null } } })
+      else expect({ effects, after }).toEqual(((reduced) => ({ effects: reduced.effects, after: reduced.state }))(reduceAgentUi(before, { type: 'free_take_over', at: event.at })))
+    }
   })
 })
