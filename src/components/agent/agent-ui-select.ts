@@ -249,7 +249,6 @@ export type Dock =
   | {
       readonly kind: 'dock'
       readonly key: DockKey
-      readonly chatId: string
       readonly presentation: Presentation['kind']
       readonly run: RunView
       readonly banner: Banner | null
@@ -273,7 +272,6 @@ export function dockOf(state: AgentUiState): Dock {
   return {
     kind: 'dock',
     key: place.key,
-    chatId: place.chatId,
     presentation: place.presentation.kind,
     run: runViewOf(state, place.chatId),
     banner,

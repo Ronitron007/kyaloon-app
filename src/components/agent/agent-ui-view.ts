@@ -411,11 +411,11 @@ function settleOnOpen(sheet: SheetState, next: AskKey, now: number): number | nu
   return sheet.closedAt !== null && now - sheet.closedAt < REOPEN_INERT_MS ? now + SWAP_INERT_MS : null
 }
 
-function liveAt(settleAt: number | null, now: number): boolean {
+export function liveAt(settleAt: number | null, now: number): boolean {
   return settleAt === null || now >= settleAt
 }
 
-function wakeIn(settleAt: number | null, now: number): number | null {
+export function wakeIn(settleAt: number | null, now: number): number | null {
   return settleAt === null || now >= settleAt ? null : settleAt - now
 }
 
@@ -463,7 +463,7 @@ export function handBackTextOf(view: HandBackView | null, now: number): HandBack
   return { line: HAND_BACK_COPY[view.kind].line, keep }
 }
 
-const WATCH_TAP_SLOP = 10
+export const TAP_SLOP = 10
 
 const WATCH_TAP_HOLD_MS = 60_000
 
@@ -479,7 +479,7 @@ export function watchTapOf<T extends WatchTapBuilder<T>>(tap: T, canTakeOver: bo
   return tap
     .runOnJS(true)
     .enabled(canTakeOver)
-    .maxDistance(WATCH_TAP_SLOP)
+    .maxDistance(TAP_SLOP)
     .maxDuration(WATCH_TAP_HOLD_MS)
     .onEnd((_event, success) => {
       if (success) takeOver()

@@ -335,6 +335,42 @@ describe('the label slot', () => {
     expect({ resume: dockKeysOf(dock, HERE).label, keep: dockKeysOf(countdown, HERE).label }).toEqual({ resume: `take_over:${CHAT}:${LOGIN}|choose@${HERE}`, keep: `take_over:${CHAT}:${LOGIN}|keep_control@${HERE}` })
   })
 
+  it('a swap from the label of an ask to the label of a stopped hold keeps Close off for 300 ms, so a second tap on Resume cannot close the page (N6)', () => {
+    const login = shown(stateAfter(LOGIN_HELD))
+    const stopped = shown(stateAfter([...FREE_HOLD, { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('expired'), step: null }] }]))
+    const swapped = dockSwapsOf(settled(login), stopped, HERE, T + 40)
+    const close = (now: number) => labelOf(dockViewOf(stopped, swapped, HERE, now))?.button
+    expect([close(T + 40), close(T + 339), close(T + 340)]).toEqual([
+      { label: 'Close', kind: 'free_resume', disabled: true },
+      { label: 'Close', kind: 'free_resume', disabled: true },
+      { label: 'Close', kind: 'free_resume', disabled: false },
+    ])
+  })
+
+  it('the label and the panel give the Debug trace the live flag of their slot, so a button that the model turns off still traces live after the window (N4)', () => {
+    const reading = shown(stateAfter([...FREE_HOLD, { type: 'view_mounted' }]))
+    const open = shown(stateAfter([...LOGIN_HELD, { type: 'view_mounted' }, { type: 'dock_toggled' }]))
+    const fresh = dockSwapsOf(NO_SWAPS, reading, HERE, T)
+    const label = (now: number) => {
+      const view = dockViewOf(reading, fresh, HERE, now).label
+      return [view?.live, view?.button?.disabled]
+    }
+    const panel = (now: number) => {
+      const view = dockViewOf(open, settled(open), HERE, now).panel
+      return [view?.live, view?.buttons.map((button) => button.disabled)]
+    }
+    expect({ label: [label(T + 299), label(T + 300)], panel: [panel(T + 299), panel(T + 300)] }).toEqual({
+      label: [
+        [false, true],
+        [true, true],
+      ],
+      panel: [
+        [false, [true, true, true, true]],
+        [true, [true, false, false, false]],
+      ],
+    })
+  })
+
   it('a label with a stale swap keeps its button off', () => {
     const dock = shown(stateAfter(LOGIN_HELD))
     expect(dockViewOf(dock, { label: { key: `take_over:${CHAT}:free|free_resume@${HERE}`, settleAt: null }, panel: NO_SLOT }, HERE, T + 10_000).label?.button?.disabled).toBe(true)

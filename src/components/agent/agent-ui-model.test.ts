@@ -2775,9 +2775,9 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
     const dock = dockOf(d.state)
-    expect(dock.kind === 'dock' ? { presentation: dock.presentation, chatId: dock.chatId, banner: dock.banner?.kind === 'ask' ? { key: dock.banner.ask.key, handingBack: dock.banner.handingBack, enabled: dock.banner.enabled } : dock.banner } : dock).toEqual({
+    expect(dock.kind === 'dock' ? { presentation: dock.presentation, key: dock.key, banner: dock.banner?.kind === 'ask' ? { key: dock.banner.ask.key, handingBack: dock.banner.handingBack, enabled: dock.banner.enabled } : dock.banner } : dock).toEqual({
       presentation: 'hidden',
-      chatId: CHAT,
+      key: `hidden:${CHAT}:${HANDOFF_KEY}`,
       banner: { key: HANDOFF_KEY, handingBack: true, enabled: ['cannot', 'end'] },
     })
   })

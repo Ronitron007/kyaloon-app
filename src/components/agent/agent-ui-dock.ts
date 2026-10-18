@@ -17,9 +17,9 @@ import {
   type RunView,
   type UiAction,
 } from './agent-ui-model'
-import { askCopyOf, bannerTextOf, choiceTone, freeActionOf, handBackTextOf, watchTapOf, type ChoiceTone, type WatchTapBuilder } from './agent-ui-view'
+import { TAP_SLOP, askCopyOf, bannerTextOf, choiceTone, freeActionOf, handBackTextOf, liveAt, wakeIn, watchTapOf, type ChoiceTone, type WatchTapBuilder } from './agent-ui-view'
 
-export const DOCK = { size: 52, edge: 20, headBand: 112, footBand: 96, keyGap: 12, slop: 10 } as const
+export const DOCK = { size: 52, edge: 20, headBand: 112, footBand: 96, keyGap: 12 } as const
 
 const GAP = 8
 const PANEL_WIDTH = 360
@@ -103,7 +103,7 @@ export interface DockView {
   readonly mark: DockMark
   readonly expanded: boolean
   readonly scrim: boolean
-  readonly label: { readonly slot: SlotKey; readonly lines: readonly string[]; readonly button: DockButton | null } | null
+  readonly label: { readonly slot: SlotKey; readonly lines: readonly string[]; readonly button: DockButton | null; readonly live: boolean } | null
   readonly panel: {
     readonly slot: SlotKey
     readonly title: string
@@ -111,6 +111,7 @@ export interface DockView {
     readonly handBack: HandBackRow | null
     readonly steps: readonly FeedLine[]
     readonly buttons: readonly DockButton[]
+    readonly live: boolean
   } | null
 }
 
@@ -202,14 +203,6 @@ export function slotSwapOf(swap: SlotSwap, key: SwapKey | null, now: number): Sl
   return { key, settleAt: key === null ? null : now + SWAP_INERT_MS }
 }
 
-function liveAt(settleAt: number | null, now: number): boolean {
-  return settleAt === null || now >= settleAt
-}
-
-function waitFor(settleAt: number | null, now: number): number | null {
-  return settleAt === null || now >= settleAt ? null : settleAt - now
-}
-
 function runTitleOf(run: RunView): string {
   if (run.agent !== 'running') return RUN_COPY.halted
   return run.task === null ? RUN_COPY.noTask : STATUS_COPY[run.task.status]
@@ -299,11 +292,11 @@ export function dockViewOf(dock: DockShown, swaps: DockSwaps, place: LabelPlace 
     mark: markOf(dock),
     expanded: dock.panel !== null,
     scrim: dock.presentation !== 'watch' && dock.panel !== null,
-    label: label === null ? null : { slot: slotOf(dock, label), lines: label.lines, button: label.button === null ? null : dockButtonOf(label.button, labelLive) },
+    label: label === null ? null : { slot: slotOf(dock, label), lines: label.lines, button: label.button === null ? null : dockButtonOf(label.button, labelLive), live: labelLive },
     panel:
       panel === null
         ? null
-        : { slot: panel.slot, title: panel.title, lines: panel.lines, handBack: panel.handBack, steps: panel.steps, buttons: panel.buttons.map((button) => dockButtonOf(button, panelLive)) },
+        : { slot: panel.slot, title: panel.title, lines: panel.lines, handBack: panel.handBack, steps: panel.steps, buttons: panel.buttons.map((button) => dockButtonOf(button, panelLive)), live: panelLive },
   }
 }
 
@@ -312,8 +305,8 @@ function earliest(times: readonly (number | null)[]): number | null {
 }
 
 export function dockWakeIn(dock: DockShown, swaps: DockSwaps, now: number): number | null {
-  const opened = dock.panel === null ? null : waitFor(dock.panel.openedAt + SWAP_INERT_MS, now)
-  return earliest([waitFor(swaps.label.settleAt, now), waitFor(swaps.panel.settleAt, now), opened, handBackWakeIn(dock.handBack, now)])
+  const opened = dock.panel === null ? null : wakeIn(dock.panel.openedAt + SWAP_INERT_MS, now)
+  return earliest([wakeIn(swaps.label.settleAt, now), wakeIn(swaps.panel.settleAt, now), opened, handBackWakeIn(dock.handBack, now)])
 }
 
 interface Span {
@@ -425,7 +418,7 @@ export interface DockMoves {
 export function dockPanOf<T extends DockPanBuilder<T>>(pan: T, moves: DockMoves): T {
   return pan
     .runOnJS(true)
-    .minDistance(DOCK.slop)
+    .minDistance(TAP_SLOP)
     .onStart(() => moves.start())
     .onUpdate((event) => moves.move(event.translationX, event.translationY))
     .onEnd((event) => moves.drop(event.translationX, event.translationY, event.velocityX))

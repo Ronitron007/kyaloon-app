@@ -75,6 +75,10 @@ describe('layerProps', () => {
     })
   })
 
+  it('the layer gives the page the rect of pageRectOf(screen, insets), which takes no presentation (CC-D1, N5)', () => {
+    expect(/layerProps\(frame, pageRectOf\(screen, insets\), /.test(layerSource)).toBe(true)
+  })
+
   it('the page has the same rect in every presentation, placement and panel state, so no frame resizes or moves the page while the agent acts (CC-D1)', () => {
     const pages = [...KINDS, 'offscreen' as const].flatMap((kind) =>
       [false, true].map((open) => (kind === 'offscreen' ? propsOf('hidden', 'offscreen', open) : propsOf(kind, 'transparent', open)).page.style),
@@ -137,9 +141,9 @@ describe('the dock source (CC-D2)', () => {
     expect(dockSource).toMatch(/Gesture\.Exclusive\(dockPanOf\(Gesture\.Pan\(\), moves\), dockTapOf\(Gesture\.Tap\(\), toggle\)\)/)
   })
 
-  it('the dock surfaces carry the Debug touch trace and every dock button carries the press trace (N3)', () => {
+  it('the dock surfaces carry the Debug touch trace with the live flag of their slot, and every dock button carries the press trace (N3, N4)', () => {
     expect({
-      touch: dockSource.match(/\{\.\.\.dockTouch\(/g)?.length ?? 0,
+      touch: dockSource.match(/\{\.\.\.dockTouch\((label|panel)\.slot, \1\.live\)\}/g)?.length ?? 0,
       press: /\{\.\.\.pressHandlers\('dock', slot, traceChoiceOf\(button\.action\), press\)\}/.test(dockSource),
     }).toEqual({ touch: 2, press: true })
   })

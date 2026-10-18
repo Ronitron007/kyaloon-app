@@ -120,11 +120,10 @@ function DockLabel({ label, style, dispatch, onBack }: DockLabelProps): ReactEle
   useEffect(() => {
     scroll.current?.flashScrollIndicators()
   }, [])
-  const live = label.button === null || !label.button.disabled
   return (
     <View style={style}>
       <View className="absolute -bottom-[3px] -right-[3px] left-[3px] top-[3px] rounded-lg bg-foreground" />
-      <View className="shrink gap-2 rounded-lg border-2 border-foreground bg-surface p-3" {...dockTouch(label.slot, live)}>
+      <View className="shrink gap-2 rounded-lg border-2 border-foreground bg-surface p-3" {...dockTouch(label.slot, label.live)}>
         <ScrollView ref={scroll} className="shrink grow-0" contentContainerClassName="gap-1">
           {label.lines.map((line, index) => (
             <Text key={`${index}:${line}`} className="text-base text-foreground">
@@ -167,11 +166,10 @@ function DockPanel({ panel, style, dispatch, onBack, close }: DockPanelProps): R
     const node = title.current
     if (node !== null) AccessibilityInfo.sendAccessibilityEvent(node, 'focus')
   }, [])
-  const live = panel.buttons.some((button) => !button.disabled)
   return (
     <View style={style} onAccessibilityEscape={close}>
       <View className="absolute -bottom-[3px] -right-[3px] left-[3px] top-[3px] rounded-lg bg-foreground" />
-      <View className="shrink gap-3 rounded-lg border-2 border-foreground bg-surface p-4" {...dockTouch(panel.slot, live)}>
+      <View className="shrink gap-3 rounded-lg border-2 border-foreground bg-surface p-4" {...dockTouch(panel.slot, panel.live)}>
         <ScrollView className="shrink grow-0" contentContainerClassName="gap-2">
           <Text ref={title} accessibilityRole="header" className="text-lg font-semibold text-foreground">
             {panel.title}

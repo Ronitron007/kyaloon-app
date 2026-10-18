@@ -22,7 +22,7 @@ export interface LayerProps {
 
 const ROOT_STYLE: Style = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }
 
-export function rectStyle(rect: Rect): Style {
+function rectStyle(rect: Rect): Style {
   return { position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height }
 }
 
