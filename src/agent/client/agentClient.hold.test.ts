@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HOLD_POLL_MS } from './call-hold'
-import { RIG_CHAT, createRig, type Rig, type RigProcess, type RigProcessOptions } from './testing/client-rig'
+import { RIG_CHAT, createRig, rigDelivery, rigResumeComplete, rigTask, rigUuid, type Rig, type RigProcess, type RigProcessOptions } from './testing/client-rig'
 import { STEP_CLICK, stepStatuses } from './testing/world'
 
 const rigs: Rig[] = []
@@ -46,6 +46,17 @@ function nativeSteps(rig: Rig): number {
 async function settledOf(process: RigProcess, toolUseId: string): Promise<unknown> {
   const [found] = await process.sql.all('SELECT settled FROM agent_call WHERE chat_id = ? AND tool_use_id = ?', [RIG_CHAT, toolUseId])
   return found?.['settled']
+}
+
+function resends(process: RigProcess, toolUseId: string): number {
+  return process.delivered.filter((frame) => {
+    const block = frame['block']
+    return frame['type'] === 'tool_use' && frame['pending'] === true && typeof block === 'object' && block !== null && 'id' in block && block.id === toolUseId
+  }).length
+}
+
+function sentIds(rig: Rig, ids: readonly string[]): string[] {
+  return ids.filter((id) => rig.results(id).length > 0)
 }
 
 async function heldStep(rig: Rig, process: RigProcess): Promise<string> {
@@ -139,5 +150,54 @@ describe('the 60 s call hold of a browser_step (CH-D1 to CH-D6)', () => {
     const sent = rig.results(id)
     expect([nativeSteps(rig), sent.map((send) => send.process), stepStatuses(sent[0]?.text ?? '')]).toEqual([0, [2], [['outcome_unknown', 'app_restarted']]])
     expect([rig.worker.dispositions(id), await settledOf(second, id)]).toEqual([['accepted'], 'accepted'])
+  })
+
+  it('a resend with pending: true during the hold attaches to the held step, so one native step and one accepted result go out (CH-D1)', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const first = await process.connect()
+    if (first === null) throw new Error('the client gave no link')
+    await rig.serverStart(process, first)
+    const id = await heldStep(rig, process)
+    await elapse(rig, 1_000)
+    rig.drop(first)
+    const second = await process.connect()
+    if (second === null) throw new Error('the client gave no second link')
+    await rig.settle()
+    await elapse(rig, 1_000)
+    const held = [resends(process, id), rig.native.steps(id), rig.results(id)]
+    await rig.native.modeFor(process.id).resume()
+    await elapse(rig, HOLD_POLL_MS)
+    await rig.heal()
+    expect(held).toEqual([1, 0, []])
+    expect([nativeSteps(rig), rig.results(id).map((send) => send.connectionId), stepStatuses(rig.results(id)[0]?.text ?? ''), rig.worker.dispositions(id)]).toEqual([
+      1,
+      [second.connectionId],
+      [['ok', null]],
+      ['accepted'],
+    ])
+  })
+
+  it('a native observe for the recovery of another call ends while a step holds, so the hold is outside native() (CH-D1)', async () => {
+    const rig = track(createRig())
+    const process = rig.process()
+    const executorId = (await process.hello()).executor_id
+    const link = process.link(rigUuid(700_000))
+    process.receive(link, rigResumeComplete(null))
+    await rig.settle()
+    process.receive(link, { type: 'task_state', task: rigTask({ executorId, connectionId: link.connectionId }) })
+    await rig.settle()
+    rig.native.touchPage(process.id)
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_1_0', input: STEP_CLICK.input }))
+    await rig.heal()
+    await elapse(rig, 1_000)
+    process.receive(link, rigDelivery({ link, executorId, toolUseId: 'tu_2_0', input: STEP_CLICK.input, pending: true }))
+    await rig.heal()
+    const during = [rig.native.steps('tu_1_0'), sentIds(rig, ['tu_1_0', 'tu_2_0']), stepStatuses(rig.results('tu_2_0')[0]?.text ?? '')]
+    await rig.native.modeFor(process.id).resume()
+    await elapse(rig, HOLD_POLL_MS)
+    await rig.heal()
+    expect(during).toEqual([0, ['tu_2_0'], [['outcome_unknown', 'recovery_without_receipt']]])
+    expect([rig.native.steps('tu_1_0'), sentIds(rig, ['tu_1_0', 'tu_2_0']), stepStatuses(rig.results('tu_1_0')[0]?.text ?? '')]).toEqual([1, ['tu_1_0', 'tu_2_0'], [['ok', null]]])
   })
 })
