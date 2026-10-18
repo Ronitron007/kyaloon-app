@@ -1,0 +1,346 @@
+# Control circle and return bar: design (2026-10-18)
+
+Base: branch `abhay/node-22-control-circle`, on PR #31 (head `73bd43e`). Owner direction: `2026-10-18-control-circle-direction.md`. Code map and the two design candidates: `docs/superpowers/trails/2026-10-18-control-circle/`.
+
+## Problem
+
+In Watch, the page shows in only 55 percent of the screen (`watchHeight`). The run status, the step lines, "Back to chat" and "Take over" fill the rest. In a take-over, a banner sits above the page and makes the web view smaller (N22-D32). From chat, only the Start card "Watch" button leads back to the page, and that card moves out of view when the chat scrolls.
+
+These constraints shape the design:
+
+- One `AgentBrowserView` serves the whole app. It never unmounts and never moves in the tree (N22-D3, N22-D33).
+- Take-over controls must sit inside the modal layer root (N22-R45).
+- The iOS 26 back swipe starts anywhere on the run route, so a large touch target above the navigator takes it (N22-R54).
+- The UI reads no page content (invariant 11). The circle avoids store chrome by fixed geometry only.
+
+## Decisions
+
+| ID | Decision |
+|---|---|
+| CC-D1 | The page view has one rect in every presentation: `pageRectOf(screen, insets)` = `{0, top, W, H − top − bottom}`. No presentation changes the size or the place of the page. |
+| CC-D2 | A new `AgentDock` is the last child of the layer root, after the clip. It holds the control circle, the label beside the circle, and the control panel. The take-over banner goes away. Its data (`bannerOf`, `bannerViewOf`) feeds the dock. |
+| CC-D3 | `RunScreen` keeps only a full-screen `WatchTarget` while the page shows, and an end view after the task. The run status and the steps move into the dock panel. |
+| CC-D4 | The pure model owns the open panel (`DockState.panel`). A tap on the page while the panel is open only closes the panel. |
+| CC-D5 | An ask in the `asking` phase gets answers only on its sheet. A held ask or a hold gets answers only in the dock. Dock buttons carry only a `HeldChoice`, so "I will pay" stays on the payment review card. |
+| CC-D6 | The circle can be dragged. On release it snaps to the nearer side edge, 20 pt in, inside a band that keeps it off the store header, the store bottom bar and the keyboard. The default place is the right edge at 30 percent of the band. |
+| CC-D7 | A pinned `PageReturnBar` above the chat composer opens the page of a live task with `openRun(chatId)`. It works for a task in any chat. The Start card button "Watch" becomes "Show the page". |
+| CC-D8 | A tap on the page in Watch still starts a take-over (N22-R34 stays). The owner can change this later. It is one rule in `watchTargetOf`. |
+| CC-D9 | The ask sheets stay as they are in this change. A minimise of a sheet into the circle is a follow-up. |
+| CC-D10 | The Expo dev-client gear is not app UI. Only Debug builds show it. No code change. |
+
+Rejected for this change: a rename of `Banner` to `Hold` (churn across four open PRs), a minimise for the ask sheets (CC-D9), and a fixed circle (it covers the same spot of every login or payment page).
+
+## Usage (caller's view)
+
+While a task is live, the page fills the screen and one circle floats at the right edge. A tap on the circle opens the panel: the status, the newest steps, "Take over" and "Back to chat". A second tap on the circle, or a tap on the page, closes the panel. In a take-over, a label beside the circle carries the next action: "Resume", "Keep control" during the hand-back countdown, or "I paid". The user can drag the circle to either side. In chat, a bar above the composer opens the page.
+
+```tsx
+const props = layerProps(frameOf(presentation, screen), pageRectOf(screen, insets), panelOpen)
+<View {...props.root}>
+  <View {...props.clip}><AgentBrowserView key={dataStoreId} dataStoreId={dataStoreId} style={props.page.style} /></View>
+  <AgentDock onBack={onBack} />
+</View>
+
+const dock = useAgentUiSelector(dockOf, sameData)
+const view = dock.kind === 'dock' ? dockViewOf(dock, slot, Date.now()) : null
+const layout = dockLayoutOf(view, spot, useDockGeometry())
+const gesture = Gesture.Exclusive(dockPanOf(Gesture.Pan(), moves), dockTapOf(Gesture.Tap(), () => dispatch({ type: 'dock_toggled' })))
+
+const tap = useMemo(() => watchTapOf(Gesture.Tap(), enabled, () => dispatch({ type: 'watch_tapped' })), [enabled, dispatch])
+<GestureDetector gesture={tap}><View collapsable={false} accessible={false} className="absolute inset-0" /></GestureDetector>
+
+const target = useAgentUiSelector(returnOf, sameData)
+<Button onPress={() => openRun(target.chatId)}>...</Button>
+```
+
+## Shape
+
+### Model
+
+```ts
+export type DockKey = `${Presentation['kind']}:${string}:${BannerKey | 'none'}`
+export interface DockState {
+  readonly panel: { readonly key: DockKey; readonly openedAt: number } | null
+}
+export type UiAction = ExistingUiAction
+  | { readonly type: 'dock_toggled' }
+  | { readonly type: 'dock_closed' }
+  | { readonly type: 'watch_tapped' }
+
+export type HeldChoice = Exclude<Choice, 'pay' | 'take_over' | 'accept' | 'reject' | 'approve' | 'decline' | 'do_not_buy'>
+
+export type Dock = { readonly kind: 'none' } | {
+  readonly kind: 'dock'
+  readonly key: DockKey
+  readonly chatId: string
+  readonly modal: boolean
+  readonly run: RunView
+  readonly banner: Banner | null
+  readonly handBack: HandBackView | null
+  readonly asking: boolean
+  readonly notice: AskNotice | null
+  readonly panel: { readonly openedAt: number } | null
+}
+export interface ReturnTarget {
+  readonly chatId: string
+  readonly status: TaskStatus
+  readonly step: string | null
+  readonly needsYou: boolean
+  readonly elsewhere: boolean
+}
+
+export function dockKeyOf(state: AgentUiState): DockKey | null
+export function panelOpenOf(state: AgentUiState): boolean
+export function dockOf(state: AgentUiState): Dock
+export function watchTargetOf(state: AgentUiState, chatId: string): { readonly shown: boolean; readonly enabled: boolean }
+export function returnOf(state: AgentUiState, activeChatId: string | null): ReturnTarget | null
+```
+
+- `dockKeyOf` is null on a hidden page with no hold that resumes. While a held ask resumes, the dock shows on every route (N22-R35).
+- `watchTargetOf`: `shown` is `STATUS_RULES[status].watch`. `enabled` is `canFreeTakeOver || panelOpenOf(state)`.
+- `returnOf` is null on the run route, while the dock shows, and with no live task. The chat of an open ask wins over `liveChat`. `elsewhere` is true when that chat is not `activeChatId`.
+
+| Event | Guard | Result |
+|---|---|---|
+| `dock_toggled` | `dockKeyOf` not null | open on the current key at `at`, or close |
+| `dock_closed` | none | `panel: null` |
+| `watch_tapped` | | panel open: close it. Else the existing `free_take_over` row |
+
+No row emits an effect, except `watch_tapped` when it falls through to `free_take_over`. A final pass, `dockKept(startsSent(handedBack(pageKept(choreKept(rowOf(...))))))`, closes a panel whose key is not `dockKeyOf(state)`. It returns the same object when nothing changes. So a panel never opens again by itself after a take-over and a resume.
+
+### Frame
+
+```ts
+export interface LayerFrame { readonly opacity: 0 | 1; readonly full: boolean; readonly clip: Rect }
+export function frameOf(presentation: Presentation, screen: Size, hidden?: HiddenPlacement): LayerFrame
+export function pageRectOf(screen: Size, insets: Insets): Rect
+export function layerProps(frame: LayerFrame, page: Rect, panelOpen: boolean): LayerProps
+```
+
+`pageRectOf` takes no presentation, so the type makes a resize impossible. `watchHeight`, the banner slot style and the banner height state go away.
+
+| Presentation | Clip | Opacity | Clip touches | Clip VoiceOver | Root modal | Dock |
+|---|---|---|---|---|---|---|
+| `hidden` transparent / offscreen | `{0,0,W,H}` / `{W,0,W,H}` | 0 / 1 | none | hidden | no | only while a hold resumes |
+| `watch` | `{0,0,W,H}` | 1 | none | hidden | no | circle, plus a label for a notice |
+| `take_over`, `paying` | `{0,0,W,H}`, `bg-background` | 1 | auto | reachable, hidden while the panel is open | yes | circle and label |
+
+### Dock (`agent-ui-dock.ts`, pure)
+
+```ts
+export const DOCK = { size: 52, edge: 20, headBand: 112, footBand: 96, keyGap: 12, slop: 10 } as const
+export const DEFAULT_SPOT: DockSpot = { side: 'right', at: 0.3 }
+export interface DockSpot { readonly side: 'left' | 'right'; readonly at: number }
+export type DockAction =
+  | { readonly kind: 'choose'; readonly key: AskKey; readonly choice: HeldChoice }
+  | { readonly kind: 'free_resume' }
+  | { readonly kind: 'keep_control'; readonly key: AskKey }
+  | { readonly kind: 'take_over' }
+  | { readonly kind: 'back' }
+export type SlotKey = `${DockKey}|${DockAction['kind'] | 'panel'}`
+export interface DockGeometry { readonly width: number; readonly height: number; readonly top: number; readonly bottom: number; readonly keyboard: number }
+export interface DockButton { readonly action: DockAction; readonly label: string; readonly tone: ChoiceTone; readonly disabled: boolean }
+export interface SlotSwap { readonly key: SlotKey | null; readonly settleAt: number | null }
+export interface DockLayout { readonly circle: Rect; readonly label: Style | null; readonly panel: { readonly style: Style; readonly maxHeight: number } | null; readonly scrim: boolean }
+export interface DockView {
+  readonly mark: 'agent' | 'you' | 'needs_you'
+  readonly expanded: boolean
+  readonly scrim: boolean
+  readonly label: { readonly slot: SlotKey; readonly lines: readonly string[]; readonly button: DockButton | null } | null
+  readonly panel: { readonly slot: SlotKey; readonly title: string; readonly lines: readonly string[]; readonly steps: readonly FeedLine[]; readonly buttons: readonly DockButton[] } | null
+}
+
+export function bandOf(g: DockGeometry): { readonly top: number; readonly bottom: number }
+export function circleAt(spot: DockSpot, g: DockGeometry): Rect
+export function spotOf(drop: { readonly x: number; readonly y: number; readonly vx: number }, g: DockGeometry): DockSpot
+export function dockLayoutOf(view: DockView | null, spot: DockSpot, g: DockGeometry): DockLayout
+export function dockViewOf(dock: DockShown, slot: SlotSwap, now: number): DockView
+export function slotSwapOf(swap: SlotSwap, key: SlotKey | null, now: number): SlotSwap
+export function dockWakeIn(dock: DockShown, slot: SlotSwap, now: number): number | null
+export function dockPanOf<T extends DockPanBuilder<T>>(pan: T, moves: DockMoves): T
+export function dockTapOf<T extends WatchTapBuilder<T>>(tap: T, toggle: () => void): T
+```
+
+Label rules. The panel always holds every control. The label holds one line set and at most one button:
+
+| State | Label lines | Label button |
+|---|---|---|
+| Watch, nothing waits | no label | |
+| Watch, `freeNotice` | "The browser is not ready. Try again." | none |
+| Free hold / stopped | "You are in control." / "The agent stopped." | Resume agent / Close |
+| Held resolve or commit | the ask title | Resume |
+| Countdown / kept | "The agent continues in N s." / "You keep control." | Keep control / Resume |
+| Spent, or a notice | the ask title, the notice | Resume |
+| Handing back | "The page goes back to the agent." | none |
+| Paying | "Pay on the page.", `UPI_FALLBACK` | I paid |
+
+The panel holds the old banner and the old lower half of the run screen:
+
+- The title, the banner lines, and `TAP_PAY` and `UPI_FALLBACK` while paying.
+- The hand-back line, and the last three steps.
+- The buttons. Watch: Take over, Back to chat. Held ask: every `choicesOf` button and Keep control. Free hold: Resume agent. Paying: I paid, I did not pay, Give control back.
+- A take-over has no Back to chat, because its frame shows on every route.
+
+The mark of the circle:
+
+- An `asking` ask gives `needs_you` (forest-green fill, "?").
+- A hold that does not hand back gives `you` (ink fill, a hand).
+- Else `agent` (surface fill, a cart).
+
+Circle, label and panel share one frame: `border-2 border-foreground`, `bg-surface`, and a hard ink shadow, made of a second shape offset by 3 pt. No pulse. A mark change cross-fades in 150 ms.
+
+### Geometry and the drag
+
+- `bandOf`: `top = top + 112`. `bottom = H − max(bottom + 96, keyboard + 12) − 52`, never above `top`.
+- The head band clears the store header (back arrow, address, search icon) and the search row. The foot band clears "View Cart" and an ADD row.
+- The circle sits 20 pt in from its edge, at `at` along the band, so the keyboard pushes it up.
+- The default spot `{ right, 0.3 }` stays above the lower half, where Blinkit opens its login and OTP sheets, on the side where no back swipe starts.
+- `spotOf` snaps to the nearer edge after a 0.1 s fling projection. The spot is session state in `AgentDock`.
+- `dockPanOf` uses `runOnJS(true)` and `minDistance(10)`. `dockTapOf` uses `maxDistance(10)`. In `Gesture.Exclusive(pan, tap)`, a move under 10 pt is a tap, and a longer move is a drag. A drag moves Reanimated shared values, closes the panel and hides the label until the drop.
+
+Why the drag does not fight the back swipe or a page tap:
+
+1. UIKit gives a touch only to recognizers on its hit-test view and that view's ancestors. The pop recognizers sit on the navigation controller view inside the `Stack` host. The dock descends from the layer root, a sibling of that host. So the two touch sets do not overlap.
+2. In Watch the root and the dock host are `box-none` and the clip is `none`. Only the circle, the label and an open panel hit-test. Every other point reaches `WatchTarget` and the pop recognizers, as today. `dockLayoutOf` never gives a scrim in Watch.
+3. A touch stays bound to its first hit-test view, so a drag of the circle never becomes a page tap.
+4. The circle never enters the 20 pt edge strips.
+5. In a take-over the clip takes every touch, so no back swipe exists, and the circle sits above the clip.
+
+The cost: a back swipe that starts on the 52 pt circle drags the circle.
+
+### Tree, back to front
+
+```
+GestureHandlerRootView > HeroUINativeProvider (sheet portal, frontmost)
+  AgentUiProvider
+    1 Stack: "/" ChatScreen (PageReturnBar above ChatComposer)
+             "/task/[id]" RunScreen: bg-background > WatchTarget (inset-0), or RunEnd
+    2 layer root (absolute, box-none, modal in a take-over)
+        a clip (static) > AgentBrowserView (static)
+        b AgentDock host (static, box-none): scrim (take-over, panel open), panel, label, circle
+    3 AskSurfaceHost: ConsentOverlay | BottomSheet
+```
+
+Only children of the dock host mount and unmount.
+
+### The return bar
+
+`PageReturnBar` sits in the `KeyboardStickyView` above the composer, so it never scrolls away. It is one full-width HeroUI `Button` in the dock frame, with a 36 pt copy of the mark.
+
+- Line: `STATUS_COPY[status]`, or "The agent needs you." when an answer waits.
+- Sub-line: the newest step, or "In another chat."
+- Button text: "Show the page".
+- It calls `openRun(chatId)` and does not switch the chat.
+
+## Accessibility
+
+- VoiceOver order: the label, then the circle ("Agent controls", its value from the mark, `expanded`). When the panel opens, focus moves to its title, then the steps ("Done" on each check), then the buttons. `onAccessibilityEscape` sends `dock_closed`.
+- In a take-over the root stays modal, with the dock inside it. With the panel open, `layerProps` also hides the clip from VoiceOver, to match the scrim.
+- 300 ms inert: a label slot that appears or changes (also Resume to Keep control), and a panel for 300 ms after it opens (`openedAt`). Inert buttons render `isDisabled`.
+- Largest Dynamic Type: the circle stays 52 pt. The label wraps with no `numberOfLines`, so the UPI fallback is never cut, and its body scrolls inside the band. The panel buttons stack full width below a scrolling body (N22-R72). The return bar wraps its button below the text.
+
+## Spec row amendments (node 22 spec and hand-back spec)
+
+| Row | New text |
+|---|---|
+| N22-D9 | The UPI fallback shows in the dock label on every payment take-over, with the panel open or closed. |
+| N22-D11 | The run route is bare behind the page, with an end view after the task. |
+| N22-D25 | The sheet keeps "Open chat". The return bar opens a live task in any chat with `openRun`. |
+| N22-D32 | The page view has one rect, `pageRectOf`, in every presentation. |
+| N22-D33 | The layer root renders after the `Stack`, with the clip and the dock as static children. No unmount, no `display:none`, no `zIndex` change. |
+| N22-R25 | "I will pay" shows only on the review card. The dock carries only `HeldChoice`. |
+| N22-R34 | Watch takes no page touch. A free take-over starts from the Watch target or the panel. |
+| N22-R35 | While a held ask resumes, the dock shows it with the exits on, on every route. |
+| N22-R45 | The dock renders inside the modal layer root, after the clip. |
+| N22-R54 | The full-screen Watch target is in the stack screen. Above the navigator, only the circle, the label and an open panel take touches. Watch has no scrim. |
+| N22-R56, R73, R74, R87 | Add: a new dock label slot and a new panel are inert for 300 ms. |
+| N22-R59 | The layer calls `frameOf(presentation, screen)` and `pageRectOf(screen, insets)`. |
+| N22-R72 | Add: the panel body scrolls above a fixed footer. |
+| Frame table, invariant 13 | The table above. Test: the page rect does not depend on the presentation. |
+| Hand-back, "The banner" | The countdown shows in the dock label, whose button becomes Keep control. |
+
+New rows N22-D57 to N22-D61 point to CC-D2, CC-D6, CC-D5, CC-D4 and CC-D7.
+
+## Test plan
+
+Changed:
+
+- `ui-guard`: `MIGRATED` adds `AgentDock.tsx` and `PageReturnBar.tsx` at 0 styles. The N6 regex uses `watch_tapped`.
+- `agent-ui-layer`: no banner input, full-window clips. The banner source checks move to `AgentDock.tsx`. The no-gesture guard stays on the layer.
+- `agent-ui-view`: the banner text and swap tests become label and slot tests.
+- `agent-ui-model`: the `frameOf` cases, no `watchHeight` test, the page rect property.
+- `agent-ui-trace`: `dock_touch`.
+- `agent-ui-copy`: the new strings, and the paying label pinned.
+
+| New test | Defect it catches |
+|---|---|
+| `pageRectOf` equals the view rect of every presentation | a frame that resizes the page while the agent acts |
+| `dockLayoutOf` has no scrim in Watch for any input | a dock catcher that takes the iOS 26 back swipe |
+| `circleAt` stays out of the edge strips, both bands and the keyboard, also at 375 by 667 | a circle on the store header, the cart bar or under the keyboard |
+| `spotOf` snaps to the nearer edge inside the band | a circle left in the middle of the screen |
+| the pan starts at 10 pt, the tap fails at 10 pt | a drag that opens the panel, or a tap that moves the circle |
+| property: no dock button answers an `asking` ask or carries `pay` | "I will pay" outside the review card |
+| the paying label holds `UPI_FALLBACK`, panel open or closed | a payment take-over with no fallback |
+| a label slot swap is off at 299 ms, on at 300 ms | a Resume tap that lands on Keep control |
+| `watch_tapped` with the panel open only closes it | a tap meant to close the panel that pauses the agent |
+| property: an open panel has the current `dockKeyOf` | a panel that opens again by itself after a resume |
+| the panel buttons are off for 300 ms after `dock_toggled` | a double tap on the circle that hits Take over |
+| `returnOf`: another chat, an ask over running, null on the run route, after the end and while a dock shows | a bar that opens the wrong chat, or two page controls |
+| a resuming ask shows in the dock on the chat route, End task on | no control for 15 s during a hand-back |
+| source: `<AgentDock` after the clip, a scrim only under `layout.scrim`, `<PageReturnBar` inside `KeyboardStickyView` | a dock outside the modal root, or a bar that scrolls away |
+
+## Copy
+
+| Key | Text |
+|---|---|
+| `DOCK_COPY.circle` | Agent controls |
+| `DOCK_COPY.you` | You are in control. |
+| `DOCK_COPY.stopped` | The agent stopped. |
+| `DOCK_COPY.kept` | You keep control. |
+| `DOCK_COPY.pay` | Pay on the page. |
+| `DOCK_COPY.steps` | Last steps |
+| `RETURN_COPY.open` | Show the page |
+| `RETURN_COPY.needs_you` | The agent needs you. |
+| `RETURN_COPY.elsewhere` | In another chat. |
+
+Reused: `STATUS_COPY`, `RUN_COPY`, `HAND_BACK_COPY`, `KEEP_CONTROL`, `RESUME_AGENT`, `CLOSE_PAGE`, `CHOICE_LABEL`, `TAP_PAY`, `UPI_FALLBACK`, `NOTICE_COPY`, `BANNER_COPY`. The Start card label "Watch" becomes `RETURN_COPY.open`.
+
+## Synthesis decision
+
+Two Opus runners drew candidates. Both are in the trail folder.
+
+- **Base: candidate A, "one dock above the page".** It meets the owner's words: every page control lives in one circle and one panel, and the page never shrinks. Candidate B kept a 56 pt strip in a take-over, which the owner can read as "still a banner".
+- **Taken from B:** keep the `Banner` names and the banner data functions, keep the ask sheets as they are, and keep the page tap take-over in Watch. Each cut lowers the churn on the four open PRs (#27, #29, #30, #31).
+- **Rejected from A:** the minimise of the ask sheets (follow-up, CC-D9) and the `Banner` to `Hold` rename.
+- **Rejected from B:** the fixed top-left circle (it covers the same spot of every login page) and the panel flag in component state (a page tap meant to close the panel would take over).
+
+## Tradeoffs accepted
+
+- We accept one UI fact in the pure model (`DockState.panel`) in exchange for one owner of the panel and a safe page tap.
+- We accept a page 34 pt shorter than the old Watch frame in exchange for one rect, and a store bar above the home strip.
+- We accept a label over part of the page in a take-over in exchange for no banner. The user can drag it away.
+- We accept fixed bands that cannot see the store chrome in exchange for invariant 11.
+- We accept 300 ms before a new label button works in exchange for one inert rule with no exception.
+
+## Alternatives considered
+
+- Keep the banner for take-overs and add a Watch-only circle: two hosts for one set of controls, and the page still shrinks.
+- The dock as a sibling after the layer root: the modal root hides it from VoiceOver.
+- A fixed circle: it covers the same spot in every take-over, such as a login field or a UPI row.
+- The dock inside the stack screen: a stack screen renders under the layer, so the page covers it.
+- A scrim to close the panel in Watch: it blocks the back swipe while the panel is open. The scrim stays only in a take-over, where no back swipe exists.
+
+## Open questions and risks
+
+1. Does the default spot `{ right, 0.3 }` suit the Blinkit list, product, login and payment pages?
+2. Device checks: a back swipe beside the circle, a drag near the left edge, the Blinkit cart bar in the new rect, VoiceOver with the panel open, the largest Dynamic Type.
+3. `AgentLab` controls sit under a full-screen page. The layer takes `onBack`, so the lab maps Back to chat to `route_blurred`.
+4. The agent viewport loses 34 pt one time. A stored trace that depends on the old height needs a check.
+
+## Implementation reconciliation
+
+Empty at the start. The build records each accepted deviation here.
+
+## Next implementation step
+
+Write `pageRectOf`, the new `frameOf`, `dockKeyOf`, `dockKept` and the three reducer rows, with failing node tests first, because every component reads them.
