@@ -15,9 +15,10 @@ The true state on the error page was "cannot verify", not "empty".
 ## 2. What the app does now, with no contract change
 
 - On the `cart` stage, a cart label with no number gives no `cart_count`.
+- Exception: the page says that the cart is empty ("your cart is empty", "no items in your cart", "कार्ट खाली है"). Then `cart_count=0`. So a remove of the last item with `cart_count_delta: -1` still gives `ok`.
 - Off the `cart` stage, a cart control with no number still gives `cart_count=0`.
-- The rule uses the stage and the absence of a number. It reads no Blinkit text.
-- The runtime cannot tell an empty cart from a cart that did not load without the words on the page. The model reads those words and decides.
+- The rule uses the stage, the absence of a number, and a general empty-cart statement. It reads no Blinkit error text.
+- The model reads the page text for all other cases and decides.
 
 ## 3. The gap
 
@@ -35,7 +36,7 @@ Add one optional boolean signal, `cart_unverified`.
 | Key | `cart_unverified` |
 | Type | `z.boolean().optional()`, written only as `true` |
 | Place in `SIGNAL_KEYS` | right after `cart_count` |
-| Set by | the runtime, on the `cart` stage, when it finds a cart label and no count |
+| Set by | the runtime, on the `cart` stage, when it finds a cart label, no count and no empty-cart statement |
 | Model text | `[signals] cart_unverified=true` |
 | New I06 rule | `cart_count` and `cart_unverified` are never both present |
 
@@ -51,7 +52,7 @@ The observation grammar already parses each key that is not special as `true` or
 ## 6. Limits
 
 - The signal says only that the page shows no count. It never decides that the cart matches the task, and it never grades a cart.
-- An empty cart on the cart page also gives the signal. The model tells the two states apart from the page text.
+- An empty cart page with words outside the empty-cart pattern also gives the signal. The model tells the two states apart from the page text.
 
 ## 7. Decision for the owner
 

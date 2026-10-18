@@ -153,8 +153,9 @@ Signals in phase B: `cart_count`, `price_inr`, `out_of_stock`, `challenge`, `log
 
 `cart_count` comes from a visible cart control: the item count in its label, or its only number. A cart control with no number gives `cart_count=0`, except on the `cart` stage:
 
-- On the `cart` stage, a cart label with no number is the title of the cart page ("My Cart"), not a count. There, `cart_count` is absent.
-- An absent `cart_count` on the `cart` stage means "cannot verify". It never means "empty". The page did not show a count, so the runtime cannot tell an empty cart from a cart that did not load.
+- On the `cart` stage, a cart label with no number is the title of the cart page ("My Cart"), not a count.
+- There, `cart_count=0` needs a page statement that the cart is empty: "your cart is empty", "no items in your cart", "कार्ट खाली है". Without that statement, `cart_count` is absent.
+- An absent `cart_count` on the `cart` stage means "cannot verify". It never means "empty". The page shows no count and no empty-cart statement, so the cart did not load or the runtime cannot read it.
 - Run 5 (2026-10-18): Cloudflare answered `POST /v5/carts` with its challenge page. Blinkit then showed "Oops! something went wrong". The runtime reported `cart_count=0`, and the model read an empty cart.
 - The model reads the page text to tell the two states apart. A fixed signal for this state needs a contract change: see `docs/superpowers/specs/2026-10-18-cart-unverified-signal-proposal.md`.
 

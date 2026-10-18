@@ -17,6 +17,7 @@ const BUTTONS = 'button, [role="button"]'
 const OUT_OF_STOCK = /out of stock|sold out|currently unavailable|स्टॉक में नहीं|आउट ऑफ स्टॉक|स्टॉक खत्म/i
 const CART_WORD = /\b(?:cart|bag|basket)\b|कार्ट|टोकरी|बैग/i
 const CART_ITEMS = /(\d{1,3})\s*(?:items?|आइटम)/i
+const EMPTY_CART = /\b(?:cart|bag|basket) is (?:currently )?empty\b|\bno items in (?:your |the )?(?:cart|bag|basket)\b|\bdon['’]?t have any items in (?:your |the )?(?:cart|bag|basket)\b|(?:कार्ट|टोकरी|बैग) खाली है/i
 const LOCATION_PROMPT = /delivery location|detect my location|current location|(?:select|enter|choose|set|add|provide|change) (?:your |a )?(?:delivery )?(?:location|address|pincode|pin code)|डिलीवरी (?:लोकेशन|स्थान)|लोकेशन चुनें|स्थान चुनें/i
 const LOGIN_WORDS = /log ?in|sign ?in|sign ?up|\botp\b|लॉग ?इन|ओटीपी/i
 const CHALLENGE_TITLE = /^\s*just a moment/i
@@ -205,7 +206,8 @@ function readCartCount(): number | undefined {
     if (count !== undefined) return count
     found = true
   }
-  return found && readStage() !== 'cart' ? 0 : undefined
+  if (!found) return undefined
+  return readStage() !== 'cart' || EMPTY_CART.test(normalizeWhiteSpace(document.body?.innerText ?? '')) ? 0 : undefined
 }
 
 function cartLabel(control: Element): string | undefined {
