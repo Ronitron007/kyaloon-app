@@ -336,10 +336,11 @@ Two Opus runners drew candidates. Both are in the trail folder.
 2. Device checks: a back swipe beside the circle, a drag near the left edge, the Blinkit cart bar in the new rect, VoiceOver with the panel open, the largest Dynamic Type.
 3. `AgentLab` controls sit under a full-screen page. The layer takes `onBack`, so the lab maps Back to chat to `route_blurred`.
 4. The agent viewport loses 34 pt one time. A stored trace that depends on the old height needs a check.
+5. Should the paying label also hold "I did not pay"? Today the label holds only "I paid", and "I did not pay" and "Give control back" are in the panel (CC-R27). If the owner says yes, the label table must allow two buttons while paying.
 
 ## Implementation reconciliation
 
-Built on 2026-10-18 on `abhay/node-22-control-circle`, from the plan `docs/superpowers/plans/2026-10-18-control-circle.md`. Each row is a deviation from the shape above, or a detail that the shape leaves out. No row changes invariants 7, 11, 14, 15 or 18, or the payment rules N22-R25, N22-D9, N22-D8 and N22-D5.
+Built on 2026-10-18 on `abhay/node-22-control-circle`, from the plan `docs/superpowers/plans/2026-10-18-control-circle.md`. Each row is a deviation from the shape above, or a detail that the shape leaves out. No row changes invariants 7, 11, 14, 15 or 18, or the payment rules N22-R25, N22-D9, N22-D8 and N22-D5. CC-R19 and CC-R27 change only the wording of N22-D9 and N22-D8 to the dock. The rules stay.
 
 | ID | Change | Why |
 |---|---|---|
@@ -369,6 +370,7 @@ Built on 2026-10-18 on `abhay/node-22-control-circle`, from the plan `docs/super
 | CC-R24 | An open panel gets the scrim in every presentation but Watch: a take-over, paying, and `hidden`, where the dock shows only while a held ask resumes, mostly on the chat route. A tap on the scrim closes the panel. Watch keeps no scrim, so the back swipe stays free there (N22-R54). The scrim fact lives only in `DockView.scrim`, and `DockLayout.scrim` is gone. The scrim test now varies what the scrim reads, the presentation and the panel. `RETURN_COPY.elsewhere` is the sentence "The task is in another chat." | Review N7: on the chat route the open panel had no tap-out, so a tap on the transcript acted on the chat and the panel stayed open. "In another chat." was a fragment. Review N3 and N5: the view and the layout held the same scrim fact, and the old scrim test varied the spot and the phone, which the scrim does not read. |
 | CC-R25 | `PageReturnBar` takes `onOpen(chatId)`. The chat screen passes `openRun`. The lab panel renders the bar with `onOpen` mapped to `route_focused`, as Back to chat maps to `route_blurred` (CC-R11). Dev only. | Device run 1, D3: the lab has no chat screen, so a device check could not see the return bar when the lab route was chat. In the lab, `openRun` would push the real task route. |
 | CC-R26 | Clean-up. The barrel no longer exports `bannerKeyOf`, `BannerKey`, `DockState`, `Insets` and `Size`, and `rectStyle` is local to the layer (N22-R59). `Dock.chatId` is gone, because no production code read it. The dock reads `liveAt` and `wakeIn` from `agent-ui-view.ts` in place of its own copies. `TAP_SLOP` (10 pt) is the one constant for the Watch tap, the circle tap and the start of the circle pan, and `DOCK.slop` is gone. `DockView.label.live` and `DockView.panel.live` carry the live flag of the slot, and the Debug touch trace reads them. New tests: a source check that the layer gives the page `pageRectOf(screen, insets)`, and a label swap from an ask to a stopped hold that keeps Close off for 300 ms. | Review N2 to N6. N4: the trace derived `live` from `button.disabled`, so a button that the model turned off logged `live: false` after the window. N6: the dropped banner test (ask to free) had no dock version, and that is the case where a second tap closes the page. |
+| CC-R27 | N22-D8 now names the dock: the label shows "I paid" with the UPI fallback, and the panel shows "I paid", "I did not pay" and "Give control back". The label keeps one button. Whether the paying label should also hold "I did not pay" is an open question for the owner (open question 5). | Review M6: N22-D8 still named the banner, and the reconciliation said that no row changed it. |
 
 Tests that changed meaning, in the open:
 
@@ -377,16 +379,19 @@ Tests that changed meaning, in the open:
 - The hand-back line test (hand-back review item 2) is gone with `handBackLineOf`.
 - `arbScript` has three more commands: `dock_toggled`, `dock_closed` and `watch_tapped`. `USER_ACTIONS` names them. The C6 property also checks that the Watch target is on exactly when `watch_tapped` acts.
 - The trace tests use `dock` in place of `banner`.
+- Fix round: the C6 property taps the Watch target after the 300 ms close window (CC-R17). The dock C6 and the "no pay" properties check the label with the panel closed and the panel with it open, because the label hides while the panel is open (CC-R19). The scrim property expects a scrim with the panel open in every presentation but Watch (CC-R24). The label and panel overlap property is gone: the label never shows with the panel, and a floor property checks the panel against the limits (CC-R22).
 
 Test count: 2535 tests in 81 files before, 2592 tests in 82 files after.
 
 An independent Opus review ran on the code commits. It found no blocker. The two should-fix findings are CC-R13 and CC-R14. These findings stay open on purpose:
 
-- A stale "I paid" tap in the panel during a "Give control back" resume can still answer a recovered payment ask. The answer is the one that the user tapped, the old banner had the same path, and the panel unmounts when its key changes, so a press in flight ends there. A guard in `choose` would change an existing reducer row, which this change does not do.
+- During a "Give control back" resume, the payment ask still shows in the dock with its exits on (N22-R35). The panel unmounts when its key changes, so a press in flight ends there. But the user can open the panel again during the resume, and after 300 ms "I paid" and "I did not pay" are live and answer the payment ask (`user_says_ordered` or `user_says_not_ordered`). This is the N22-R35 rule, not a regression: the old banner kept the same exits on. A guard in `choose` would change an existing reducer row, which this change does not do.
 - A free hold that becomes a stopped hold turns "Resume agent" into "Close" in the same label slot, with no 300 ms window. Both send `free_resume`, and the old banner had the same rule. After a stop the agent cannot resume.
 - The circle catches up 10 pt with the finger when the pan starts. This keeps the finger on the same point of the circle.
 
-The iOS bundle builds with `npx expo export --platform ios`, so every import resolves and the Reanimated worklets compile. No device run happened. Device checks that stay open: the drag and the snap, a back swipe beside the circle, VoiceOver with the panel open, the largest Dynamic Type, the Blinkit cart bar in the new page rect, the page keyboard under the circle, and the `bg-foreground` shadow and `h-auto` button overrides under Uniwind.
+The iOS bundle builds with `npx expo export --platform ios`, so every import resolves and the Reanimated worklets compile. Device run 1 (`docs/superpowers/trails/2026-10-18-control-circle/device-run-1.md`) found three defects, D1 to D3, which CC-R19, CC-R23 and CC-R25 fix.
+
+A second independent Opus review ran at `e0f8353`. It found one blocker (B1), seven minor findings (M1 to M7) and seven nits (N1 to N7). CC-R15 to CC-R27 fix all of them. Fix-round test count: 2610 tests in 82 files at the head, up from 2592. Device checks that stay open: the drag and the snap, a back swipe beside the circle, VoiceOver with the panel open, the largest Dynamic Type, the Blinkit cart bar in the new page rect, the page keyboard under the circle, and the `bg-foreground` shadow and `h-auto` button overrides under Uniwind. New for the fix round: a double tap on Keep control in an open panel, the hand-back row height for watching, the countdown and kept, the label after a drop and with the panel open, a panel with the page keyboard up, the scrim tap-out on the chat route, and the return bar in the lab panel.
 
 ## Next implementation step
 
