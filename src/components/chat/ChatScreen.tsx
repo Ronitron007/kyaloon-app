@@ -41,7 +41,9 @@ import {
   ProfileFormCard,
   SafetyVerdictCard,
   SupplementSuggestionsCard,
+  type ProductTapContext,
 } from './ToolCards'
+import { quickStoreOf } from './product-tap'
 import { UserMessageText } from './UserMessageText'
 
 const KEYBOARD_GAP = 8
@@ -57,7 +59,7 @@ const LOAD_ERROR_TEXT = {
   unavailable: 'This conversation could not load. Check your connection and try again.',
 } as const
 
-function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendingId: string | null; onSend: (text: string) => void }) {
+function ChatTool({ message, pendingId, onSend, tap }: { message: ChatMessage; pendingId: string | null; onSend: (text: string) => void; tap: ProductTapContext }) {
   const { submitToolUse, activeChatId } = useChatContext()
   const content = toolContent(message)
   if (!content) return null
@@ -65,11 +67,11 @@ function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendin
   if (content.tool_type === 'multiple_choice_questions' && content.tool_use_id === pendingId && !content.submitted) return null
   switch (content.tool_type) {
     case 'product_render':
-      return <ProductRenderCard content={content} />
+      return <ProductRenderCard content={content} tap={tap} />
     case 'product_recommendations':
-      return <ProductRecommendationsCard content={content} />
+      return <ProductRecommendationsCard content={content} tap={tap} />
     case 'product_detail_inline':
-      return <ProductDetailCard content={content} />
+      return <ProductDetailCard content={content} tap={tap} />
     case 'product_comparison_inline':
       return <ProductComparisonCard products={content.products} verdict={content.verdict} />
     case 'supplement_suggestions':
@@ -251,6 +253,7 @@ export function ChatScreen() {
                   const steps = stepsFrom(group)
                   const liveSteps = message.turn_id ? activeEntry.agentSteps[message.turn_id] ?? [] : []
                   const shownSteps = steps.length > 0 ? steps : liveSteps
+                  const tap: ProductTapContext = { store: quickStoreOf(shownSteps), canAsk: lock === null && !activeEntry.isStreaming, onSend: text => { void sendMessage(text) } }
                   return (
                     <View key={message.id ?? index} className="mb-4 gap-1.5">
                       <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
@@ -266,7 +269,7 @@ export function ChatScreen() {
                           if (part.kind === 'reasoning') return null
                           return <ChatMarkdown key={part.id ?? partIndex} content={part.content} />
                         }
-                        return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={text => { void sendMessage(text) }} />
+                        return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={text => { void sendMessage(text) }} tap={tap} />
                       })}
                     </View>
                   )
