@@ -20,6 +20,7 @@ import { AgentBrowserError, type AgentBrowser } from '../browser/agentBrowser'
 import type { AgentClaim, AgentLink } from '../../lib/chat/stream/ChatTransportSession'
 import type { AppLifecycle } from '../../lib/chat/stream/DirectChatSession'
 import type { AgentClient, AgentPhase, AgentUiPort, CancelStartOutcome, ControlTool, StartOutcome, StepView } from './api'
+import { holdForAgent } from './call-hold'
 import { AGENT_CONTRACT } from './contract'
 import { RECENT_CHAT_MS, openUserLedger, type CallKey, type CallRecord, type Receipt, type Settlement, type StoredFrame, type UserLedger } from './ledger'
 import { LOAD_DEADLINE_MS, OBSERVE_DEADLINE_MS, buildResultFrame, nativeContext, stepOutcomeOf, toStepRequest, type CallBase, type HeldCall, type StepOutcome, type UnknownReason } from './results'
@@ -123,6 +124,10 @@ function nameOf(error: unknown): string {
 }
 
 function noop(): void {}
+
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
+}
 
 function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise<T | null>((resolve) => {
@@ -432,6 +437,19 @@ export function createAgentClient(deps: AgentDeps): AgentClient {
     if (request === null) return { kind: 'rejected', reason: 'invalid_call' }
     const context = nativeContext(task, active.executorId, null)
     if (context === null) return { kind: 'rejected', reason: 'no_running_task' }
+    const holdStart = deps.now()
+    let waited = false
+    const end = await holdForAgent({
+      getMode: () => deps.browser.getMode(),
+      now: deps.now,
+      sleep: (ms) => {
+        waited = true
+        return delay(ms)
+      },
+      stopped: () => phase !== 'running' || !tasks.has(chatId) || closedTask(chatId, call.taskId),
+    })
+    if (waited) deps.log('agent.call_hold', { chat_id: chatId, tool_use_id: call.toolUseId, end, held_ms: deps.now() - holdStart })
+    if (end === 'stopped') return CLOSED
     return native(async (): Promise<StepOutcome | typeof CLOSED> => {
       if (!tasks.has(chatId) || closedTask(chatId, call.taskId)) return CLOSED
       try {

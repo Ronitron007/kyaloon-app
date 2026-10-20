@@ -5,11 +5,12 @@ import { Button, Input, Label, TagGroup, TextField } from 'heroui-native'
 import * as Crypto from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { BROWSER_ACTION_CONTRACTS, type ActionType, type NativeTaskContext } from '../../src/agent/agent-contracts'
-import { AgentBrowserError, createAgentBrowser } from '../../src/agent/browser/agentBrowser'
+import { AgentBrowserError, createAgentBrowser, readChoreReply } from '../../src/agent/browser/agentBrowser'
 import { BROWSER_LAB_DATA_STORE_KEY, loadDataStoreId } from '../../src/agent/browser/dataStore'
 import {
   buildLabContext,
   buildLabStep,
+  describeChoreRead,
   describeNativeTiming,
   describeTiming,
   isRuntimeSnapshot,
@@ -134,6 +135,16 @@ export default function BrowserLab() {
           </Button>
           <Button onPress={() => void run('resume', async () => [`raw reply:\n${prettyJson(await AgentBrowserModule.resume())}`])}>
             <Button.Label>Resume agent</Button.Label>
+          </Button>
+          <Button
+            onPress={() =>
+              void run('readChore', async () => {
+                const text = await AgentBrowserModule.readChore()
+                return [describeChoreRead(readChoreReply(text)), `raw reply:\n${prettyJson(text)}`]
+              })
+            }
+          >
+            <Button.Label>Read chore</Button.Label>
           </Button>
         </View>
         <TagGroup

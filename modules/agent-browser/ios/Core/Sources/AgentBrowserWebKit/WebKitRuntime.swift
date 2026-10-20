@@ -40,6 +40,10 @@ public final class WebKitRuntime: PageRuntime {
     run("signals", deadlineMs: deadlineMs) { [:] }
   }
 
+  public func chore(_ call: ChoreCall, deadlineMs: Int) -> RuntimeReply<[String: Bool]> {
+    run("chore", deadlineMs: deadlineMs) { call.bridgeObject() }
+  }
+
   private enum Settled {
     case replied(String)
     case failed

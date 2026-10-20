@@ -9,8 +9,8 @@ public final class AgentBrowserModule: Module {
     Events("onModeChange", "onProcessTerminated")
 
     OnCreate {
-      AgentBrowserController.modeListener = { [weak self] mode in
-        self?.sendEvent("onModeChange", ["mode": mode.rawValue])
+      AgentBrowserController.modeListener = { [weak self] stamp in
+        self?.sendEvent("onModeChange", ["mode": stamp.mode.rawValue, "gen": stamp.gen])
       }
       AgentBrowserController.processListener = { [weak self] reloaded in
         self?.sendEvent("onProcessTerminated", ["reloaded": reloaded])
@@ -33,11 +33,15 @@ public final class AgentBrowserModule: Module {
       .runOnQueue(Self.work)
     AsyncFunction("timeSignals") { (json: String) -> String in Self.withBridge { $0.timeSignals(json) } }
       .runOnQueue(Self.work)
-    AsyncFunction("resume") { () -> String in
-      DispatchQueue.main.sync { AgentBrowserController.current?.resume() }
-      return Self.withBridge { $0.getMode() }
+    AsyncFunction("takeOver") { () -> String in DispatchQueue.main.sync { AgentBrowserController.modeReply { $0.takeOver() } } }
+      .runOnQueue(Self.work)
+    AsyncFunction("resume") { (json: String?) -> String in DispatchQueue.main.sync { AgentBrowserController.resumeReply(json) } }
+      .runOnQueue(Self.work)
+    AsyncFunction("readChore") { () -> String in
+      guard let controller = DispatchQueue.main.sync(execute: { AgentBrowserController.current }) else { return BrowserBridge.error(.noView) }
+      return controller.readChore()
     }
-    .runOnQueue(Self.work)
+      .runOnQueue(Self.work)
 
     View(AgentBrowserView.self) {
       Prop("dataStoreId") { (view: AgentBrowserView, id: String) in

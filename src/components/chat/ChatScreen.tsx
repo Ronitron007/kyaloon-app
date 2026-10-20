@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Redirect } from 'expo-router'
 import { Button, Spinner } from 'heroui-native'
@@ -16,6 +16,12 @@ import type { AgentStep } from '../../lib/chat/agent-steps'
 import { canEndChat, chatTitle, draftKeyFor, isChatDirty } from '../../lib/chat/chat-shell'
 import type { ChatMessage, ToolUseContent, UserProfile } from '../../lib/chat-types'
 import { cssColor } from '../../lib/css-color'
+import { COMPOSER_LOCK_COPY } from '../agent/agent-ui-copy'
+import { composerLockOf, type AgentUiState } from '../agent/agent-ui-model'
+import { agentUiCovers } from '../agent/agent-ui-view'
+import { useAgentUiSelector } from '../agent/AgentUiProvider'
+import { PageReturnBar } from '../agent/PageReturnBar'
+import { StartCard } from '../agent/StartCard'
 import { ChatHeader } from './ChatHeader'
 import { ChatMarkdown } from './ChatMarkdown'
 import { useChatContext } from './ChatProvider'
@@ -34,7 +40,9 @@ import {
   ProfileFormCard,
   SafetyVerdictCard,
   SupplementSuggestionsCard,
+  type ProductTapContext,
 } from './ToolCards'
+import { quickStoreOf } from './product-tap'
 import { UserMessageText } from './UserMessageText'
 
 const KEYBOARD_GAP = 8
@@ -50,19 +58,19 @@ const LOAD_ERROR_TEXT = {
   unavailable: 'This conversation could not load. Check your connection and try again.',
 } as const
 
-function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendingId: string | null; onSend: (text: string) => void }) {
-  const { submitToolUse } = useChatContext()
+function ChatTool({ message, pendingId, onSend, tap }: { message: ChatMessage; pendingId: string | null; onSend: (text: string) => void; tap: ProductTapContext }) {
+  const { submitToolUse, activeChatId } = useChatContext()
   const content = toolContent(message)
   if (!content) return null
   if (content.tool_type === 'user_profile_form_submission' || content.tool_type === 'multiple_choice_answers') return null
   if (content.tool_type === 'multiple_choice_questions' && content.tool_use_id === pendingId && !content.submitted) return null
   switch (content.tool_type) {
     case 'product_render':
-      return <ProductRenderCard content={content} />
+      return <ProductRenderCard content={content} tap={tap} />
     case 'product_recommendations':
-      return <ProductRecommendationsCard content={content} />
+      return <ProductRecommendationsCard content={content} tap={tap} />
     case 'product_detail_inline':
-      return <ProductDetailCard content={content} />
+      return <ProductDetailCard content={content} tap={tap} />
     case 'product_comparison_inline':
       return <ProductComparisonCard products={content.products} verdict={content.verdict} />
     case 'supplement_suggestions':
@@ -73,6 +81,8 @@ function ChatTool({ message, pendingId, onSend }: { message: ChatMessage; pendin
       return <SafetyVerdictCard content={content} />
     case 'conversation_starters':
       return <ConversationStartersCard content={content} onPick={onSend} />
+    case 'start_purchase_task':
+      return activeChatId === null ? null : <StartCard chatId={activeChatId} toolUseId={content.tool_use_id} decoded={content.result ?? null} />
     case 'user_profile_form':
       return (
         <ProfileFormCard
@@ -126,7 +136,14 @@ export function ChatScreen() {
       && !content.submitted
   })
   const pendingContent = pending ? toolContent(pending) : null
-  const composerDisabled = !isInitialized || loading || activeEntry.isStreaming || activeEntry.chatEnded || Boolean(activeEntry.pendingToolUseId)
+  const lockOf = useCallback((state: AgentUiState) => (activeChatId === null ? null : composerLockOf(state, activeChatId)), [activeChatId])
+  const lock = useAgentUiSelector(lockOf)
+  const agentCovers = useAgentUiSelector(agentUiCovers) === true
+  useEffect(() => {
+    if (agentCovers) setSheetProductId(null)
+  }, [agentCovers])
+  const composerDisabled = !isInitialized || loading || activeEntry.isStreaming || activeEntry.chatEnded || Boolean(activeEntry.pendingToolUseId) || lock !== null
+  const placeholder = activeEntry.chatEnded ? 'This chat has ended' : lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
   const lastUserFailed = [...messages].reverse().find(message => message.role === 'user')?.status === 'error'
   const lastMessage = messages[messages.length - 1]
   const awaitingResponse = activeEntry.isStreaming && (() => {
@@ -235,6 +252,7 @@ export function ChatScreen() {
                   const steps = stepsFrom(group)
                   const liveSteps = message.turn_id ? activeEntry.agentSteps[message.turn_id] ?? [] : []
                   const shownSteps = steps.length > 0 ? steps : liveSteps
+                  const tap: ProductTapContext = { store: quickStoreOf(shownSteps), canAsk: lock === null && !activeEntry.isStreaming, onSend: text => { void sendMessage(text) } }
                   return (
                     <View key={message.id ?? index} className="mb-4 gap-1.5">
                       <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
@@ -250,7 +268,7 @@ export function ChatScreen() {
                           if (part.kind === 'reasoning') return null
                           return <ChatMarkdown key={part.id ?? partIndex} content={part.content} />
                         }
-                        return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={text => { void sendMessage(text) }} />
+                        return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={text => { void sendMessage(text) }} tap={tap} />
                       })}
                     </View>
                   )
@@ -300,9 +318,10 @@ export function ChatScreen() {
                   <Button.Label>Start a new chat</Button.Label>
                 </Button>
               ) : null}
+              <PageReturnBar activeChatId={activeChatId} />
               <ChatComposer
                 disabled={composerDisabled}
-                placeholder={activeEntry.chatEnded ? 'This chat has ended' : 'Ask anything'}
+                placeholder={placeholder}
                 onSend={(text, opts) => { void sendMessage(text, opts) }}
                 draftKey={draftKeyFor(activeChatId)}
             ended={activeEntry.chatEnded}

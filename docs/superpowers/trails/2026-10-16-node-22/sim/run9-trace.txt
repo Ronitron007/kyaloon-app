@@ -1,0 +1,7 @@
+agent_ui.mode_reply {"seq":1,"reply":{"kind":"no_view"},"accepted":true,"at":1792202757960}
+agent_ui.mode_reply {"seq":1,"reply":{"kind":"mode","mode":"agent","gen":0},"accepted":true,"at":1792202776426}
+agent_ui.mode_reply {"seq":2,"reply":{"kind":"mode","mode":"user","gen":1},"accepted":true,"at":1792202858840}
+agent_ui.mode_event {"mode":"user","gen":1,"accepted":false,"at":1792202858914}
+agent_ui.mode_reply {"seq":3,"reply":{"kind":"mode","mode":"agent","gen":2},"accepted":true,"at":1792202881004}
+agent_ui.mode_event {"mode":"agent","gen":2,"accepted":false,"at":1792202881076}
+agent_ui.mode_reply {"seq":1,"reply":{"kind":"mode","mode":"agent","gen":2},"accepted":true,"at":1792203014746}

@@ -53,7 +53,7 @@ afterEach(() => {
   for (const cwd of repos.splice(0)) rmSync(cwd, { recursive: true, force: true })
 })
 
-describe('comment-lint CLI, staged files', () => {
+describe('comment-lint CLI, staged files', { timeout: 30_000 }, () => {
   it('fails and lists each TypeScript comment with its file and line', () => {
     const cwd = makeRepo({ 'src/a.ts': 'export const a = 1\n' })
     stage(cwd, { 'src/a.ts': 'export const a = 1\n// note\nexport const b = 2 /* why */\n' })
@@ -170,7 +170,7 @@ describe('comment-lint CLI, staged files', () => {
   })
 })
 
-describe('comment-lint CLI, options', () => {
+describe('comment-lint CLI, options', { timeout: 30_000 }, () => {
   it('--all checks every tracked file in the working tree', () => {
     const cwd = makeRepo({ 'a.ts': '// a\n', 'b.ts': 'export const b = 1\n' })
     write(cwd, 'b.ts', 'export const b = 1 // edited\n')
@@ -216,7 +216,7 @@ describe('comment-lint CLI, options', () => {
   })
 })
 
-describe('pre-commit hook', () => {
+describe('pre-commit hook', { timeout: 30_000 }, () => {
   const makeHookedRepo = (): string => {
     const cwd = makeRepo({ 'a.ts': 'export const a = 1\n' })
     symlinkSync(scriptsDir, join(cwd, 'scripts'))

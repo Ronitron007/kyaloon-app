@@ -1,11 +1,10 @@
 import { requireNativeModule, requireNativeView } from 'expo'
 import type { ViewProps } from 'react-native'
-import type { AgentBrowserNative } from '../../src/agent/browser/agentBrowser'
+import type { AgentBrowserModeNative, AgentBrowserNative, ModeChangeEvent } from '../../src/agent/browser/agentBrowser'
 
-export interface AgentBrowserNativeModule extends AgentBrowserNative {
-  resume(): Promise<string>
+export interface AgentBrowserNativeModule extends AgentBrowserNative, AgentBrowserModeNative {
   timeSignals(json: string): Promise<string>
-  addListener(event: 'onModeChange', listener: (event: { mode: string }) => void): { remove(): void }
+  addListener(event: 'onModeChange', listener: (event: ModeChangeEvent) => void): { remove(): void }
   addListener(event: 'onProcessTerminated', listener: (event: { reloaded: boolean }) => void): { remove(): void }
 }
 

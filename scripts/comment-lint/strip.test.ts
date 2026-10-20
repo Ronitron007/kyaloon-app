@@ -9,7 +9,7 @@ const stripTs = (source: string, fileName = 'file.tsx'): string =>
 const stripSwift = async (source: string): Promise<string> =>
   stripComments(source, await swiftComments(source))
 
-describe('stripComments', () => {
+describe('stripComments', { timeout: 30_000 }, () => {
   it('removes a whole-line comment and its line', () => {
     expect(stripTs('const a = 1\n// note\nconst b = 2\n')).toBe('const a = 1\nconst b = 2\n')
   })

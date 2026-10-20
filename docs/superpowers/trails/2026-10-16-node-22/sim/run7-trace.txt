@@ -1,0 +1,25 @@
+INFO  agent_ui.sheet_state {"at": 1792175280979, "key": null, "live": false, "open": false}
+INFO  agent_ui.sheet_state {"at": 1792175332476, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true, "open": true}
+INFO  agent_ui.sheet_animate {"at": 1792175332595, "fromIndex": -1, "toIndex": 0}
+INFO  agent_ui.sheet_animate {"at": 1792175332596, "fromIndex": -1, "toIndex": 0}
+INFO  agent_ui.sheet_change {"at": 1792175333427, "index": 0}
+INFO  agent_ui.press_in {"at": 1792175347716, "choice": "accept", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+INFO  agent_ui.sheet_touch {"at": 1792175347716, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true}
+INFO  agent_ui.press {"at": 1792175347716, "choice": "accept", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+INFO  agent_ui.sheet_state {"at": 1792175347753, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": false, "open": false}
+INFO  agent_ui.sheet_animate {"at": 1792175347803, "fromIndex": 0, "toIndex": -1}
+INFO  agent_ui.sheet_change {"at": 1792175348642, "index": -1}
+INFO  agent_ui.press_in {"at": 1792175400460, "choice": "resume", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "where": "banner"}
+INFO  agent_ui.press {"at": 1792175400461, "choice": "resume", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "where": "banner"}
+INFO  agent_ui.sheet_state {"at": 1792175411615, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": true, "open": true}
+INFO  agent_ui.sheet_animate {"at": 1792175411718, "fromIndex": -1, "toIndex": 0}
+INFO  agent_ui.sheet_change {"at": 1792175412542, "index": 0}
+INFO  agent_ui.sheet_touch {"at": 1792175424727, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": true}
+INFO  agent_ui.press_in {"at": 1792175436778, "choice": "pay", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "sheet"}
+INFO  agent_ui.sheet_touch {"at": 1792175436779, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": true}
+INFO  agent_ui.press {"at": 1792175436780, "choice": "pay", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "sheet"}
+INFO  agent_ui.sheet_state {"at": 1792175436896, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": false, "open": false}
+INFO  agent_ui.sheet_animate {"at": 1792175437002, "fromIndex": 0, "toIndex": -1}
+INFO  agent_ui.sheet_change {"at": 1792175437825, "index": -1}
+INFO  agent_ui.press_in {"at": 1792199905051, "choice": "paid", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "banner"}
+INFO  agent_ui.press {"at": 1792199905052, "choice": "paid", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "banner"}

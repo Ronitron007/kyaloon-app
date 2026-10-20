@@ -19,6 +19,15 @@ import type {
 } from '../../lib/chat-types'
 import { apiBase } from '../../lib/api-base'
 import { fetchProductSheet } from '../../lib/catalog-api'
+import { QUICK_STORE_HINT, productTapOf, type QuickStore } from './product-tap'
+
+export interface ProductTapContext {
+  readonly store: QuickStore | null
+  readonly canAsk: boolean
+  readonly onSend: (text: string) => void
+}
+
+const OPEN_LINK: ProductTapContext = { store: null, canAsk: false, onSend: () => {} }
 
 function Shell({ title, children }: { title?: string; children: ReactNode }) {
   return (
@@ -33,8 +42,8 @@ function Shell({ title, children }: { title?: string; children: ReactNode }) {
   )
 }
 
-function ProductBody({ product, verdict }: { product: ChatProductContext; verdict?: string }) {
-  const price = product.primary_buy_link?.price_inr
+function ProductBody({ product, verdict, tap }: { product: ChatProductContext; verdict?: string; tap: ProductTapContext }) {
+  const price = tap.store === null ? product.primary_buy_link?.price_inr : null
   const facts = [
     product.final_score != null ? `Score ${product.final_score}` : null,
     product.safety_status,
@@ -43,9 +52,12 @@ function ProductBody({ product, verdict }: { product: ChatProductContext; verdic
   return (
     <Pressable
       onPress={() => {
-        const url = product.primary_buy_link?.url
-        if (url) void Linking.openURL(url)
+        const action = productTapOf(product, tap.store, tap.canAsk)
+        if (action.kind === 'buy') tap.onSend(action.message)
+        else if (action.kind === 'open') void Linking.openURL(action.url)
       }}
+      accessibilityRole="button"
+      accessibilityHint={tap.store === null ? undefined : QUICK_STORE_HINT[tap.store]}
       className="flex-row gap-3"
     >
       {product.image_url ? (
@@ -58,12 +70,13 @@ function ProductBody({ product, verdict }: { product: ChatProductContext; verdic
         <Text className="text-[15px] font-semibold text-foreground">{product.product_name}</Text>
         <Text className="text-xs text-muted">{facts}</Text>
         {verdict ? <Text className="text-[13px] text-muted">{verdict}</Text> : null}
+        {tap.store === null ? null : <Text className="text-[13px] font-semibold text-accent">{QUICK_STORE_HINT[tap.store]}</Text>}
       </View>
     </Pressable>
   )
 }
 
-function RemoteProduct({ id, verdict }: { id: string; verdict?: string }) {
+function RemoteProduct({ id, verdict, tap }: { id: string; verdict?: string; tap: ProductTapContext }) {
   const [product, setProduct] = useState<ChatProductContext | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -79,37 +92,37 @@ function RemoteProduct({ id, verdict }: { id: string; verdict?: string }) {
   }, [id])
   if (failed) return <Text className="text-field-placeholder">Couldn't load this product.</Text>
   if (!product) return <Skeleton className="h-[72px] rounded-lg" />
-  return <ProductBody product={product} verdict={verdict} />
+  return <ProductBody product={product} verdict={verdict} tap={tap} />
 }
 
-export function ProductRenderCard({ content }: { content: ProductRenderContent }) {
+export function ProductRenderCard({ content, tap = OPEN_LINK }: { content: ProductRenderContent; tap?: ProductTapContext }) {
   const products = content.products ?? []
   const skeleton = content.streaming || products.length === 0
   return (
     <Shell title={content.heading}>
       {skeleton ? [0, 1, 2].map(i => <Skeleton key={i} className="h-[72px] rounded-lg" />) : products.map(product => (
-        <RemoteProduct key={product.id} id={product.id} verdict={product.verdict} />
+        <RemoteProduct key={product.id} id={product.id} verdict={product.verdict} tap={tap} />
       ))}
       {!skeleton && content.note ? <Text className="italic text-muted">{content.note}</Text> : null}
     </Shell>
   )
 }
 
-export function ProductRecommendationsCard({ content }: { content: ProductRecommendationsContent }) {
+export function ProductRecommendationsCard({ content, tap = OPEN_LINK }: { content: ProductRecommendationsContent; tap?: ProductTapContext }) {
   return (
     <Shell title={content.heading}>
       {content.reasoning ? <Text className="text-muted">{content.reasoning}</Text> : null}
       {(content.products ?? []).map(product => (
-        <RemoteProduct key={product.id} id={product.id} verdict={product.verdict} />
+        <RemoteProduct key={product.id} id={product.id} verdict={product.verdict} tap={tap} />
       ))}
     </Shell>
   )
 }
 
-export function ProductDetailCard({ content }: { content: ProductDetailInlineContent }) {
+export function ProductDetailCard({ content, tap = OPEN_LINK }: { content: ProductDetailInlineContent; tap?: ProductTapContext }) {
   return (
     <Shell title="Product detail">
-      <RemoteProduct id={content.id} verdict={content.answer_context} />
+      <RemoteProduct id={content.id} verdict={content.answer_context} tap={tap} />
       {(content.highlights ?? []).map(highlight => (
         <Text key={highlight.label} className="text-muted">
           {highlight.label}: {highlight.value ?? (highlight.score != null ? `${highlight.score}/${highlight.max ?? 5}` : '')} {highlight.note}

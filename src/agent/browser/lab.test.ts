@@ -4,6 +4,7 @@ import { createAgentBrowser, type AgentBrowserNative } from './agentBrowser'
 import {
   buildLabContext,
   buildLabStep,
+  describeChoreRead,
   describeNativeTiming,
   describeTiming,
   isRuntimeSnapshot,
@@ -300,5 +301,15 @@ describe('labViewStore', () => {
     expect(labViewStore({ userId: 'user-1' }, 'store-1')).toBeNull()
     expect(labViewStore(null, 'store-1')).toBe('store-1')
     expect(labViewStore(null, null)).toBeNull()
+  })
+})
+
+describe('describeChoreRead', () => {
+  it('names each chore fact and the presence fields of a read, and the kind of a read that failed', () => {
+    const facts = { login_wall: true, otp_prompt: false, challenge: false, location_prompt: false, login_stage: true, payment_stage: false, modal_open: true }
+    expect(describeChoreRead({ kind: 'read', facts, idleMs: 3200, active: true, keyboard: false, loading: false })).toBe(
+      'chore read: login_wall true, otp_prompt false, challenge false, location_prompt false, login_stage true, payment_stage false, modal_open true\nidle 3200 ms, active true, keyboard false, loading false',
+    )
+    expect([describeChoreRead({ kind: 'no_view' }), describeChoreRead({ kind: 'failed' })]).toEqual(['chore read: no_view', 'chore read: failed'])
   })
 })

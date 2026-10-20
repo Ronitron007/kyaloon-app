@@ -1,6 +1,6 @@
 import { fc, test } from '@fast-check/vitest'
-import { describe, expect } from 'vitest'
-import { CLEAN, CONTROL_SEEDS, STEP_SEEDS, arbScript, createWorld, type Command } from './testing/world'
+import { describe, expect, it } from 'vitest'
+import { CLEAN, CONTROL_SEEDS, STEP_CLICK, STEP_SEEDS, arbScript, createWorld, stepStatuses, type Command } from './testing/world'
 
 const SEED = process.env.FC_SEED === undefined || process.env.FC_SEED === '' ? null : Number(process.env.FC_SEED)
 
@@ -30,4 +30,18 @@ describe('the exactly-once properties over random scripts (N21-D40)', () => {
     holds,
     120_000,
   )
+})
+
+describe('a fail command before a browser_step (N21-D40)', () => {
+  it('fails the configureTask of that step, so the step sends not_run not_sent and no native step', async () => {
+    const world = createWorld()
+    try {
+      await world.run([{ kind: 'issue', call: STEP_CLICK }, { kind: 'heal' }, { kind: 'fail', code: 'busy' }, { kind: 'issue', call: STEP_CLICK }, { kind: 'heal' }])
+      const id = world.calls('browser_step')[1] ?? ''
+      expect([world.native.steps(id), stepStatuses(world.results(id)[0]?.text ?? ''), world.worker.dispositions(id)]).toEqual([0, [['not_run', 'not_sent']], ['accepted']])
+      expect(await world.check()).toEqual(CLEAN)
+    } finally {
+      await world.dispose()
+    }
+  })
 })

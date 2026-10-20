@@ -1,0 +1,19 @@
+299: INFO  agent_ui.sheet_state {"at": 1792253884766, "key": null, "live": false, "open": false}
+313: INFO  [agent-lab] agent_ui.mode_reply {"seq":1,"reply":{"kind":"mode","mode":"agent","gen":0},"accepted":true,"at":1792253885075}
+364: INFO  [agent-lab] agent_ui.mode_reply {"seq":1,"reply":{"kind":"mode","mode":"agent","gen":0},"accepted":true,"at":1792253898157}
+404: INFO  agent_ui.sheet_state {"at": 1792253924931, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true, "open": true}
+407: INFO  agent_ui.sheet_animate {"at": 1792253925036, "fromIndex": -1, "toIndex": 0}
+408: INFO  agent_ui.sheet_animate {"at": 1792253925036, "fromIndex": -1, "toIndex": 0}
+410: INFO  agent_ui.sheet_change {"at": 1792253925859, "index": 0}
+411: INFO  agent_ui.press_in {"at": 1792253928182, "choice": "take_over", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+412: INFO  agent_ui.sheet_touch {"at": 1792253928183, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true}
+413: INFO  agent_ui.press {"at": 1792253928183, "choice": "take_over", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+414: INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0","choice":"take_over","accepted":true,"at":1792253928183}
+415: INFO  [agent-lab] agent_ui.mode_reply {"seq":2,"reply":{"kind":"mode","mode":"user","gen":1},"accepted":true,"at":1792253928298}
+416: INFO  agent_ui.sheet_state {"at": 1792253928478, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": false, "open": false}
+417: INFO  agent_ui.sheet_animate {"at": 1792253928596, "fromIndex": 0, "toIndex": -1}
+418: INFO  [agent-lab] agent_ui.mode_event {"mode":"user","gen":1,"accepted":false,"at":1792253928597}
+419: INFO  agent_ui.sheet_change {"at": 1792253929395, "index": -1}
+935: INFO  [agent-lab] agent_ui.auto_resume {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0","seq":3}
+940: INFO  [agent-lab] agent_ui.mode_reply {"seq":3,"reply":{"kind":"mode","mode":"agent","gen":2},"accepted":true,"at":1792253967830}
+942: INFO  [agent-lab] agent_ui.mode_event {"mode":"agent","gen":2,"accepted":false,"at":1792253967950}

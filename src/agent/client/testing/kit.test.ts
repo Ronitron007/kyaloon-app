@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  ApprovalKind,
+  ConfirmListingInput,
+  HandoffKind,
   parseContract,
   renderLastSection,
   toObservationResultLine,
@@ -14,10 +17,12 @@ import {
   type StepResult,
   type TaskSpec,
 } from '../../agent-contracts'
-import { createAgentBrowser } from '../../browser/agentBrowser'
+import { createAgentBrowser, readModeReply } from '../../browser/agentBrowser'
 import { buildLabContext } from '../../browser/lab'
 import { codeOf, goldenText } from '../../browser/testSupport'
 import { AGENT_CONTRACT } from '../contract'
+import { RIG_SETTINGS } from './client-rig'
+import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS } from './control-seeds'
 import { createFakeNative, type FakeFailure } from './fake-native'
 import { WORKER_CLOSE, createFakeWorker, type FakeWorker, type WorkerOut } from './fake-worker'
 import { createSharedLog } from './log'
@@ -286,6 +291,253 @@ describe('the fake native browser (N21-D38)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('the fake native user mode (N22-D54)', () => {
+  const FOUR: StepRequest['actions'] = [{ type: 'click', ref: 3 }, { type: 'scroll', direction: 'down' }, { type: 'click', ref: 4 }, { type: 'click', ref: 5 }]
+  const withheld = () => parsed('PageSnapshot', goldenText('PageSnapshot.withheld.json'))
+
+  it('touchPage sets user mode and a held step refuses every action with the withheld page', async () => {
+    const native = createFakeNative(createSharedLog())
+    const reply = createAgentBrowser(native.forProcess(1)).step(stepRequest(FOUR))
+    await flush()
+    expect(native.mode(1)).toBe('agent')
+    native.touchPage(1)
+    expect(native.mode(1)).toBe('user')
+    native.release()
+    const value = await reply
+    expect(value.results.map((result) => [result.status, result.reason ?? null])).toEqual(FOUR.map(() => ['refused_user_control', 'user_control']))
+    expect(value.page).toEqual(withheld())
+    expect(validateStepResultForCall({ status_line: 'Take-over', actions: FOUR }, phoneResult(value, 'tu_1'))).toEqual([])
+    const next = createAgentBrowser(native.forProcess(1)).step(stepRequest([{ type: 'click', ref: 3 }], 'tu_2'))
+    native.release()
+    expect((await next).results.map((result) => result.status)).toEqual(['refused_user_control'])
+  })
+
+  it('observe in user mode answers the withheld page, and the page passes PageSnapshot', async () => {
+    const native = createFakeNative(createSharedLog())
+    native.touchPage(1)
+    const observed = createAgentBrowser(native.forProcess(1)).observe({ task_id: TASK, max_chars: 1000, deadline_ms: 5000 })
+    native.release()
+    const page = await observed
+    expect(page).toEqual(withheld())
+    expect(page.withheld).toBe('user_control')
+    expect(parseContract('PageSnapshot', page).ok).toBe(true)
+  })
+
+  it('loadUrl in user mode answers ok false with error user_control and the withheld page', async () => {
+    const native = createFakeNative(createSharedLog())
+    native.touchPage(1)
+    const loaded = createAgentBrowser(native.forProcess(1)).loadUrl({ task_id: TASK, request_id: uuid(5), url: 'https://blinkit.com/prn/whey/prid/1', deadline_ms: 30000 })
+    native.release()
+    expect(await loaded).toEqual({ ok: false, error: 'user_control', page: withheld() })
+    expect(native.loads(uuid(5))).toBe(1)
+  })
+
+  it('modeFor(p).takeOver and resume set the mode, log the op, and send one event per change with the generation of the change', async () => {
+    const log = createSharedLog()
+    const native = createFakeNative(log)
+    const mode = native.modeFor(1)
+    const seen: string[] = []
+    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}:${event.gen}`))
+    const other: string[] = []
+    native.modeFor(2).addListener('onModeChange', (event) => other.push(event.mode))
+    const call = async (send: () => Promise<string>) => {
+      const reply = send().then((text) => {
+        seen.push(`reply:${JSON.stringify(readModeReply(text))}`)
+      })
+      await reply
+    }
+    await call(() => mode.takeOver())
+    expect(native.mode(1)).toBe('user')
+    expect(readModeReply(await native.forProcess(1).getMode())).toEqual({ kind: 'mode', mode: 'user', gen: 1 })
+    expect(readModeReply(await mode.getMode())).toEqual({ kind: 'mode', mode: 'user', gen: 1 })
+    await call(() => mode.takeOver())
+    await call(() => mode.resume())
+    await call(() => mode.resume())
+    expect(native.mode(1)).toBe('agent')
+    expect(seen).toEqual([
+      'event:user:1',
+      'reply:{"kind":"mode","mode":"user","gen":1}',
+      'reply:{"kind":"mode","mode":"user","gen":1}',
+      'event:agent:2',
+      'reply:{"kind":"mode","mode":"agent","gen":2}',
+      'reply:{"kind":"mode","mode":"agent","gen":2}',
+    ])
+    expect(other).toEqual([])
+    expect(log.entries).toEqual([
+      { kind: 'native', process: 1, op: 'takeOver', id: null },
+      { kind: 'native', process: 1, op: 'takeOver', id: null },
+      { kind: 'native', process: 1, op: 'resume', id: null },
+      { kind: 'native', process: 1, op: 'resume', id: null },
+    ])
+  })
+
+  it('a mode call replies with the mode that it set, and the echo order after_reply sends the echo event after the reply', async () => {
+    const native = createFakeNative(createSharedLog())
+    native.echoOrder('after_reply')
+    const mode = native.modeFor(1)
+    const seen: string[] = []
+    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}`))
+    const reply = mode.takeOver().then((text) => {
+      seen.push(`reply:${JSON.stringify(readModeReply(text))}`)
+    })
+    const atCall = [native.mode(1), native.held()]
+    await reply
+    const atReply = [...seen]
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect({ atCall, atReply, seen, held: native.held() }).toEqual({
+      atCall: ['user', 1],
+      atReply: ['reply:{"kind":"mode","mode":"user","gen":1}'],
+      seen: ['reply:{"kind":"mode","mode":"user","gen":1}', 'event:user'],
+      held: 0,
+    })
+  })
+
+  it('the echo order after_reply leaves a touch event at once, because a touch is not the echo of a call', () => {
+    const native = createFakeNative(createSharedLog())
+    native.echoOrder('after_reply')
+    const seen: string[] = []
+    native.modeFor(1).addListener('onModeChange', (event) => seen.push(event.mode))
+    native.touchPage(1)
+    expect([seen, native.held()]).toEqual([['user'], 0])
+  })
+
+  it('with after_reply, the next mode call sends the pending echo of the call before it, so an echo never crosses the reply of a later call', async () => {
+    const native = createFakeNative(createSharedLog())
+    native.echoOrder('after_reply')
+    const mode = native.modeFor(1)
+    const seen: string[] = []
+    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}`))
+    const record = (text: string) => seen.push(`reply:${JSON.stringify(readModeReply(text))}`)
+    await mode.takeOver().then(record)
+    await mode.resume().then(record)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect({ seen, held: native.held() }).toEqual({
+      seen: ['reply:{"kind":"mode","mode":"user","gen":1}', 'event:user', 'reply:{"kind":"mode","mode":"agent","gen":2}', 'event:agent'],
+      held: 0,
+    })
+  })
+
+  it('touchAfterReply sends a touch event after the reply and the echo of the next call that sets a mode, and held counts it', async () => {
+    const native = createFakeNative(createSharedLog())
+    native.echoOrder('after_reply')
+    const mode = native.modeFor(1)
+    const seen: string[] = []
+    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}:${event.gen}`))
+    await mode.takeOver()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    native.touchAfterReply()
+    const reply = await mode.resume()
+    const atReply = { seen: [...seen], held: native.held(), mode: native.mode(1), reply: readModeReply(reply) }
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect({ atReply, seen, held: native.held(), mode: native.mode(1), stamp: native.stamp(1) }).toEqual({
+      atReply: { seen: ['event:user:1'], held: 2, mode: 'agent', reply: { kind: 'mode', mode: 'agent', gen: 2 } },
+      seen: ['event:user:1', 'event:agent:2', 'event:user:3'],
+      held: 0,
+      mode: 'user',
+      stamp: { mode: 'user', gen: 3 },
+    })
+  })
+
+  it('a removed listener gets no event, and touchPage sends one event only from agent', async () => {
+    const native = createFakeNative(createSharedLog())
+    const seen: string[] = []
+    const subscription = native.modeFor(1).addListener('onModeChange', (event) => seen.push(event.mode))
+    native.touchPage(1)
+    native.touchPage(1)
+    expect(seen).toEqual(['user'])
+    subscription.remove()
+    await native.modeFor(1).resume()
+    expect(seen).toEqual(['user'])
+    expect(native.mode(1)).toBe('agent')
+  })
+
+  it('failModeNext no_view returns the no_view envelope and keeps the mode', async () => {
+    const native = createFakeNative(createSharedLog())
+    const seen: string[] = []
+    native.modeFor(1).addListener('onModeChange', (event) => seen.push(event.mode))
+    native.failModeNext('no_view')
+    expect(readModeReply(await native.modeFor(1).takeOver())).toEqual({ kind: 'no_view' })
+    expect(native.mode(1)).toBe('agent')
+    expect(seen).toEqual([])
+    expect(readModeReply(await native.modeFor(1).takeOver())).toEqual({ kind: 'mode', mode: 'user', gen: 1 })
+    native.failModeNext('no_view')
+    expect(readModeReply(await native.modeFor(1).resume())).toEqual({ kind: 'no_view' })
+    expect(native.mode(1)).toBe('user')
+    expect(seen).toEqual(['user'])
+  })
+
+  it('failModeNext unresponsive returns a promise that never settles', async () => {
+    const native = createFakeNative(createSharedLog())
+    native.touchPage(1)
+    native.failModeNext('unresponsive')
+    const pending = settled(native.modeFor(1).resume())
+    await flush()
+    expect(pending.done()).toBe(false)
+    expect(native.mode(1)).toBe('user')
+    expect(readModeReply(await native.modeFor(1).resume())).toEqual({ kind: 'mode', mode: 'agent', gen: 2 })
+  })
+
+  it('the mode is per process, and a new process starts in agent', async () => {
+    const native = createFakeNative(createSharedLog())
+    native.touchPage(1)
+    expect([native.mode(1), native.mode(2)]).toEqual(['user', 'agent'])
+    native.kill(1)
+    expect(native.mode(3)).toBe('agent')
+    expect(readModeReply(await native.forProcess(3).getMode())).toEqual({ kind: 'mode', mode: 'agent', gen: 0 })
+    await expect(native.modeFor(1).resume()).rejects.toThrow('killed')
+    const step = createAgentBrowser(native.forProcess(3)).step(stepRequest([{ type: 'click', ref: 3 }]))
+    native.release()
+    expect((await step).results.map((result) => result.status)).toEqual(['ok'])
+  })
+
+  it('touch(n) keeps its one-shot meaning', async () => {
+    const native = createFakeNative(createSharedLog())
+    const browser = createAgentBrowser(native.forProcess(1))
+    const first = browser.step(stepRequest([{ type: 'click', ref: 3 }, { type: 'click', ref: 4 }]))
+    await flush()
+    native.touch(1)
+    native.release()
+    expect((await first).results.map((result) => result.status)).toEqual(['ok', 'refused_user_control'])
+    expect(native.mode(1)).toBe('agent')
+    const second = browser.step(stepRequest([{ type: 'click', ref: 3 }, { type: 'click', ref: 4 }], 'tu_2'))
+    native.release()
+    expect((await second).results.map((result) => result.status)).toEqual(['ok', 'ok'])
+  })
+})
+
+describe('the control seeds (N22-D53)', () => {
+  it('every control seed passes its contract schema', () => {
+    const errors: string[] = []
+    const check = (name: string, schema: 'RequestHandoffInput' | 'ConfirmListingInput' | 'StopAtPaymentInput', seed: unknown) => {
+      if (!parseContract(schema, seed).ok) errors.push(name)
+    }
+    for (const [kind, seed] of Object.entries(HANDOFF_SEEDS)) check(`handoff ${kind}`, 'RequestHandoffInput', seed)
+    for (const [approval, seed] of Object.entries(APPROVAL_SEEDS)) check(`approval ${approval}`, 'RequestHandoffInput', seed)
+    for (const [verdict, seed] of Object.entries(LISTING_SEEDS)) check(`listing ${verdict}`, 'ConfirmListingInput', seed)
+    for (const [name, seed] of Object.entries(PAYMENT_SEEDS)) check(`payment ${name}`, 'StopAtPaymentInput', seed)
+    expect(errors).toEqual([])
+  })
+
+  it('each table keys every contract value and each seed carries its own key', () => {
+    expect(Object.keys(HANDOFF_SEEDS).sort()).toEqual([...HandoffKind.options].sort())
+    expect(Object.keys(APPROVAL_SEEDS).sort()).toEqual([...ApprovalKind.options].sort())
+    expect(Object.keys(LISTING_SEEDS).sort()).toEqual([...ConfirmListingInput.shape.verdict.options].sort())
+    expect(Object.entries(HANDOFF_SEEDS).filter(([kind, seed]) => seed.kind !== kind)).toEqual([])
+    expect(Object.entries(APPROVAL_SEEDS).filter(([approval, seed]) => seed.kind !== 'approval' || seed.approval !== approval)).toEqual([])
+    expect(Object.entries(LISTING_SEEDS).filter(([verdict, seed]) => seed.verdict !== verdict)).toEqual([])
+    expect(HANDOFF_SEEDS.approval.approval).toBe('unit_price_over_cap')
+  })
+
+  it('the plain payment raises no flag and the flagged payment breaks the limit, the quantity and the line sum, under the cap of 5000', () => {
+    const sum = (seed: typeof PAYMENT_SEEDS.plain) => seed.lines.reduce((total, line) => total + line.line_total_inr * 100, 0) + (seed.fees_inr ?? 0) * 100 - (seed.discount_inr ?? 0) * 100
+    const { plain, flagged } = PAYMENT_SEEDS
+    expect([plain.total_inr <= RIG_SETTINGS.max_total_inr, plain.lines.every((line) => line.quantity === 1), sum(plain) === plain.total_inr * 100]).toEqual([true, true, true])
+    expect([flagged.total_inr > RIG_SETTINGS.max_total_inr, flagged.lines.some((line) => line.quantity !== 1), sum(flagged) !== flagged.total_inr * 100]).toEqual([true, true, true])
+    expect(Math.max(plain.total_inr, flagged.total_inr)).toBeLessThanOrEqual(5000)
   })
 })
 

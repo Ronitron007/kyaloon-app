@@ -1,0 +1,66 @@
+1083: INFO  agent_ui.sheet_state {"at": 1792251744448, "key": null, "live": false, "open": false}
+1098: INFO  [agent-lab] agent_ui.mode_reply {"seq":1,"reply":{"kind":"mode","mode":"agent","gen":0},"accepted":true,"at":1792251744550}
+1147: INFO  [agent-lab] agent_ui.mode_reply {"seq":1,"reply":{"kind":"mode","mode":"agent","gen":0},"accepted":true,"at":1792251756185}
+1185: INFO  agent_ui.sheet_state {"at": 1792251798823, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true, "open": true}
+1188: INFO  agent_ui.sheet_animate {"at": 1792251798896, "fromIndex": -1, "toIndex": 0}
+1189: INFO  agent_ui.sheet_animate {"at": 1792251798899, "fromIndex": -1, "toIndex": 0}
+1191: INFO  agent_ui.sheet_change {"at": 1792251799732, "index": 0}
+1192: INFO  agent_ui.press_in {"at": 1792251805752, "choice": "take_over", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+1193: INFO  agent_ui.sheet_touch {"at": 1792251805753, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": true}
+1194: INFO  agent_ui.press {"at": 1792251805753, "choice": "take_over", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+1195: INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0","choice":"take_over","accepted":true,"at":1792251805753}
+1196: INFO  [agent-lab] agent_ui.mode_reply {"seq":2,"reply":{"kind":"mode","mode":"user","gen":1},"accepted":true,"at":1792251805819}
+1197: INFO  agent_ui.sheet_state {"at": 1792251805961, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "live": false, "open": false}
+1198: INFO  agent_ui.sheet_animate {"at": 1792251806041, "fromIndex": 0, "toIndex": -1}
+1199: INFO  [agent-lab] agent_ui.mode_event {"mode":"user","gen":1,"accepted":false,"at":1792251806042}
+1200: INFO  agent_ui.sheet_change {"at": 1792251806858, "index": -1}
+1723: INFO  [agent-lab] agent_ui.auto_resume {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0","seq":3}
+1728: INFO  [agent-lab] agent_ui.mode_reply {"seq":3,"reply":{"kind":"mode","mode":"agent","gen":2},"accepted":true,"at":1792251862033}
+1730: INFO  [agent-lab] agent_ui.mode_event {"mode":"agent","gen":2,"accepted":false,"at":1792251862088}
+1747: INFO  agent_ui.sheet_state {"at": 1792251893515, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "live": true, "open": true}
+1750: INFO  agent_ui.sheet_animate {"at": 1792251893585, "fromIndex": -1, "toIndex": 0}
+1752: INFO  agent_ui.sheet_change {"at": 1792251894415, "index": 0}
+1753: INFO  agent_ui.press_in {"at": 1792251896619, "choice": "take_over", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "where": "sheet"}
+1754: INFO  agent_ui.sheet_touch {"at": 1792251896619, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "live": true}
+1755: INFO  agent_ui.press {"at": 1792251896619, "choice": "take_over", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "where": "sheet"}
+1756: INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0","choice":"take_over","accepted":true,"at":1792251896619}
+1757: INFO  [agent-lab] agent_ui.mode_reply {"seq":4,"reply":{"kind":"mode","mode":"user","gen":3},"accepted":true,"at":1792251896698}
+1758: INFO  agent_ui.sheet_state {"at": 1792251896788, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "live": false, "open": false}
+1759: INFO  agent_ui.sheet_animate {"at": 1792251896872, "fromIndex": 0, "toIndex": -1}
+1760: INFO  [agent-lab] agent_ui.mode_event {"mode":"user","gen":3,"accepted":false,"at":1792251896873}
+1761: INFO  agent_ui.sheet_change {"at": 1792251897681, "index": -1}
+1763: INFO  agent_ui.press_in {"at": 1792251909819, "choice": "resume", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "where": "banner"}
+1764: INFO  agent_ui.banner_touch {"at": 1792251909820, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "live": true}
+1765: INFO  agent_ui.press {"at": 1792251909968, "choice": "resume", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0", "where": "banner"}
+1766: INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_5_0","choice":"resume","accepted":true,"at":1792251909969}
+1767: INFO  [agent-lab] agent_ui.mode_reply {"seq":5,"reply":{"kind":"mode","mode":"agent","gen":4},"accepted":true,"at":1792251910050}
+1769: INFO  [agent-lab] agent_ui.mode_event {"mode":"agent","gen":4,"accepted":false,"at":1792251910125}
+1777: INFO  [agent-lab] agent_ui.mode_reply {"seq":6,"reply":{"kind":"mode","mode":"user","gen":5},"accepted":true,"at":1792251913244}
+1778: INFO  [agent-lab] agent_ui.mode_event {"mode":"user","gen":5,"accepted":false,"at":1792251913319}
+1779: INFO  agent_ui.press_in {"at": 1792251916333, "choice": "free_resume", "key": "free", "where": "banner"}
+1780: INFO  agent_ui.banner_touch {"at": 1792251916334, "key": "free", "live": true}
+1781: INFO  agent_ui.press {"at": 1792251916468, "choice": "free_resume", "key": "free", "where": "banner"}
+1782: INFO  [agent-lab] agent_ui.mode_reply {"seq":7,"reply":{"kind":"mode","mode":"agent","gen":6},"accepted":true,"at":1792251916500}
+1783: INFO  [agent-lab] agent_ui.mode_event {"mode":"agent","gen":6,"accepted":false,"at":1792251916578}
+1790: INFO  agent_ui.sheet_state {"at": 1792251991075, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": true, "open": true}
+1791: INFO  agent_ui.sheet_animate {"at": 1792251991154, "fromIndex": -1, "toIndex": 0}
+1793: INFO  agent_ui.sheet_change {"at": 1792251991973, "index": 0}
+1794: INFO  agent_ui.press_in {"at": 1792251998043, "choice": "take_over", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "sheet"}
+1795: INFO  agent_ui.sheet_touch {"at": 1792251998043, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": true}
+1796: INFO  agent_ui.press {"at": 1792251998044, "choice": "take_over", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "sheet"}
+1797: INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0","choice":"take_over","accepted":true,"at":1792251998044}
+1798: INFO  [agent-lab] agent_ui.mode_reply {"seq":8,"reply":{"kind":"mode","mode":"user","gen":7},"accepted":true,"at":1792251998129}
+1799: INFO  agent_ui.sheet_state {"at": 1792251998213, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": false, "open": false}
+1800: INFO  agent_ui.sheet_animate {"at": 1792251998286, "fromIndex": 0, "toIndex": -1}
+1801: INFO  [agent-lab] agent_ui.mode_event {"mode":"user","gen":7,"accepted":false,"at":1792251998287}
+1802: INFO  agent_ui.sheet_change {"at": 1792251999089, "index": -1}
+1811: INFO  agent_ui.press_in {"at": 1792252014027, "choice": "keep_control", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "banner"}
+1812: INFO  agent_ui.banner_touch {"at": 1792252014027, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": true}
+1813: INFO  agent_ui.press {"at": 1792252014028, "choice": "keep_control", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "banner"}
+1814: INFO  [agent-lab] agent_ui.keep_control {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0","accepted":true}
+1816: INFO  agent_ui.press_in {"at": 1792252030443, "choice": "resume", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "banner"}
+1817: INFO  agent_ui.banner_touch {"at": 1792252030444, "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "live": true}
+1818: INFO  agent_ui.press {"at": 1792252030444, "choice": "resume", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "banner"}
+1819: INFO  [agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0","choice":"resume","accepted":true,"at":1792252030444}
+1824: INFO  [agent-lab] agent_ui.mode_reply {"seq":9,"reply":{"kind":"mode","mode":"agent","gen":8},"accepted":true,"at":1792252030525}
+1826: INFO  [agent-lab] agent_ui.mode_event {"mode":"agent","gen":8,"accepted":false,"at":1792252030596}

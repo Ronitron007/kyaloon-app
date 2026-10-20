@@ -7,8 +7,14 @@ on:
       - 'src/agent/contracts/**'
       - '.github/workflows/agent-browser.yml'
 
+# A new push to the PR stops the old run. A macOS minute costs 10 Linux minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  logic:
+  # One macOS job, not two: GitHub rounds each job up to a whole minute, at the macOS rate.
+  ios:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -17,12 +23,9 @@ jobs:
         run: swift run logic-checks
       - name: Golden files are up to date
         run: git diff --exit-code modules/agent-browser/golden
-
-  webkit:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
       - name: WebKit tests on an iOS simulator (node 12)
+        # Still runs when the logic checks fail, so a PR gets both signals in one run.
+        if: ${{ !cancelled() }}
         working-directory: modules/agent-browser/ios/Core
         run: |
           # Pick one available iPhone by its UDID. A name can repeat across runtimes.
