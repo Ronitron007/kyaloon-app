@@ -34,6 +34,8 @@ const LAB_DEFAULT_PORT = 8787
 const LAB_PORT_TEXT = /^\d{1,5}$/
 const LAB_USER_ID = 'agent-lab-user'
 const LAB_CHAT_ID = 'a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21'
+const LAB_OTHER_CHAT_ID = '3f2b8d61-7c4e-4a19-b5d0-8e6a1c9f4b37'
+const LAB_CHAT_IDS = [LAB_CHAT_ID, LAB_OTHER_CHAT_ID]
 const LAB_DATABASE = 'kyaloon-agent-lab.db'
 const CHECK_DATABASE = 'kyaloon-agent-lab-check.db'
 const MAX_LOG_LINES = 200
@@ -101,12 +103,12 @@ function labStore(client: AgentClient, write: (line: string) => void): AgentUiSt
     },
     log: (event, fields) => write(`${event} ${JSON.stringify(fields)}`),
   })
-  store.setChats([LAB_CHAT_ID], LAB_CHAT_ID)
+  store.setChats(LAB_CHAT_IDS, LAB_CHAT_ID)
   store.dispatch({ type: 'route_focused', chatId: LAB_CHAT_ID })
   return store
 }
 
-function LabNode22Panel(): ReactElement {
+function LabNode22Panel({ activeChatId, onToggleChat }: { readonly activeChatId: string; readonly onToggleChat: () => void }): ReactElement {
   const state = useAgentUiState()
   const dispatch = useAgentUiDispatch()
   const pending = state?.chats.get(LAB_CHAT_ID)?.task?.pending ?? null
@@ -122,8 +124,11 @@ function LabNode22Panel(): ReactElement {
       <Button onPress={toggleRoute}>
         <Button.Label>{routed ? 'Route: run screen' : 'Route: chat'}</Button.Label>
       </Button>
+      <Button onPress={onToggleChat}>
+        <Button.Label>{activeChatId === LAB_CHAT_ID ? 'Chat: task chat' : 'Chat: other chat'}</Button.Label>
+      </Button>
       {startId === null ? null : <StartCard chatId={LAB_CHAT_ID} toolUseId={startId} decoded={null} />}
-      <PageReturnBar activeChatId={LAB_CHAT_ID} />
+      <PageReturnBar activeChatId={activeChatId} />
       <StepFeed chatId={LAB_CHAT_ID} />
     </View>
   )
@@ -146,6 +151,7 @@ export default function AgentLab() {
   const [generation, setGeneration] = useState(0)
   const [node22, setNode22] = useState(ui === 'node22')
   const [store, setStore] = useState<AgentUiStore | null>(null)
+  const [activeChatId, setActiveChatId] = useState(LAB_CHAT_ID)
   const screen = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const clientRef = useRef<AgentClient | null>(null)
@@ -279,7 +285,22 @@ export default function AgentLab() {
   }
 
   const viewStore = labViewStore(productionAgent, dataStoreId)
-  const openLabChat = useCallback((chatId: string) => write(`openChat ${chatId}`), [write])
+  const openLabChat = useCallback(
+    (chatId: string) => {
+      write(`openChat ${chatId}`)
+      setActiveChatId(chatId)
+    },
+    [write],
+  )
+  const toggleChat = () => {
+    const next = activeChatId === LAB_CHAT_ID ? LAB_OTHER_CHAT_ID : LAB_CHAT_ID
+    write(`active chat ${next}`)
+    setActiveChatId(next)
+  }
+
+  useEffect(() => {
+    store?.setChats(LAB_CHAT_IDS, activeChatId)
+  }, [store, activeChatId])
   const labBack = useCallback(() => store?.dispatch({ type: 'route_blurred', chatId: LAB_CHAT_ID }), [store])
 
   return (
@@ -304,7 +325,7 @@ export default function AgentLab() {
           </View>
           {store === null ? null : (
             <ScrollView style={{ flex: 1 }}>
-              <LabNode22Panel />
+              <LabNode22Panel activeChatId={activeChatId} onToggleChat={toggleChat} />
             </ScrollView>
           )}
           <Text style={{ fontSize: 12, fontWeight: '600' }}>Ledger of {LAB_USER_ID}</Text>

@@ -143,15 +143,23 @@ describe('the return bar source (CC-D7)', () => {
 })
 
 describe('the agent lab source (CC open question 3)', () => {
-  it('the lab panel shows the return bar, and the lab store maps openRun to route_focused and backToChat to route_blurred, so Show the page and Back to chat move the lab route, not the real one (D3, PS-D3)', () => {
+  it('the lab panel shows the return bar for the lab active chat, and the lab store maps openRun to route_focused and backToChat to route_blurred, so Show the page and Back to chat move the lab route, not the real one (D3, PS-D3)', () => {
     const panel = agentLab.slice(agentLab.indexOf('function LabNode22Panel('), agentLab.indexOf('function LabWatchTarget('))
     const store = agentLab.slice(agentLab.indexOf('function labStore('), agentLab.indexOf('function LabNode22Panel('))
     expect({
-      bar: /<PageReturnBar activeChatId=\{LAB_CHAT_ID\} \/>/.test(panel),
+      bar: /<PageReturnBar activeChatId=\{activeChatId\} \/>/.test(panel),
       open: /openRun: \(chatId\) => \{\s*write\(`openRun \$\{chatId\}`\)\s*route\(\{ type: 'route_focused', chatId \}\)/.test(store),
       back: /backToChat: \(\) => \{[^}]*route\(\{ type: 'route_blurred', chatId: LAB_CHAT_ID \}\)/.test(store),
       later: /const route = \(action: UiAction\) => queueMicrotask\(\(\) => store\.dispatch\(action\)\)/.test(store),
     }).toEqual({ bar: true, open: true, back: true, later: true })
+  })
+
+  it('the lab knows a second chat, sends its active chat to the store, and Open chat makes that chat active, so the bar and the sheet can show an ask of another chat (PS check 5)', () => {
+    expect({
+      known: /const LAB_CHAT_IDS = \[LAB_CHAT_ID, LAB_OTHER_CHAT_ID\]/.test(agentLab) && /store\.setChats\(LAB_CHAT_IDS, LAB_CHAT_ID\)/.test(agentLab),
+      active: /store\?\.setChats\(LAB_CHAT_IDS, activeChatId\)\s*\}, \[store, activeChatId\]\)/.test(agentLab),
+      openChat: /const openLabChat = useCallback\(\s*\(chatId: string\) => \{\s*write\(`openChat \$\{chatId\}`\)\s*setActiveChatId\(chatId\)/.test(agentLab),
+    }).toEqual({ known: true, active: true, openChat: true })
   })
 
   it('the lab maps Back to chat to route_blurred, and puts its Watch target over the whole lab only while the page shows in Watch, so the lab controls stay reachable when the page hides', () => {
