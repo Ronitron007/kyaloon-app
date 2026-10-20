@@ -1,0 +1,189 @@
+{
+	"nodes": [
+		{
+			"id": "hdr",
+			"type": "text",
+			"x": 0,
+			"y": -480,
+			"width": 760,
+			"height": 300,
+			"text": "# Agent protocol between the app and the Worker\n\nThis board shows one buying task, from the first socket frame to the payment review card.\n\nThe app is the executor. It runs each browser step in the WKWebView on the phone. The Worker runs the tool loop. It calls the model and sends one device call at a time.\n\nNode 21 built the protocol on the phone. Node 22 builds the screens that let a person answer the agent. Without node 22, the app never says that it can run an agent. Then the Worker never offers the buying tools to the model."
+		},
+		{
+			"id": "stamp",
+			"type": "text",
+			"x": 0,
+			"y": -150,
+			"width": 760,
+			"height": 170,
+			"text": "**Code stamp** · kyaloon-app `9224ea3` on `origin/main` · kyaloonAI `e87a45b` on `origin/staging` · 2026-10-16\n\nApp files: `src/agent/client/api.ts` · `src/agent/client/agentClient.ts` · `src/lib/chat/stream/DirectChatSession.ts` · `src/agent/lab/lab-driver.ts`\n\nWorker files: `src/contracts/agent-contracts.ts` · `src/direct/broadcast.ts` · `src/buying/runtime.ts` · `src/llm/tool_loop.ts`"
+		},
+		{
+			"id": "connect",
+			"type": "text",
+			"x": 0,
+			"y": 60,
+			"width": 760,
+			"height": 470,
+			"text": "## `protocol.connect`: the hello\n\n1. The app opens the chat socket to `/v1/chat/ws` with the user token.\n\n2. The Worker sends `session_ready`. When `BUYING_AGENT_ENABLED` is on, this frame holds `agent` with the contract hash of the Worker.\n\n3. The app sends `resume`. The app adds `agent` to this frame only when `hello()` returns a value. The value holds the protocol, the contract hash and the executor ID.\n\n4. The Worker runs `decideAgentAgreement`. The same protocol and the same hash give `ready`. A different hash gives `contract_mismatch`.\n\n5. The Worker sends `resume_complete` with the agent status and the open task.\n\n6. The Worker marks the socket as buying-ready only for the status `ready`."
+		},
+		{
+			"id": "offer",
+			"type": "text",
+			"x": 0,
+			"y": 580,
+			"width": 760,
+			"height": 470,
+			"text": "## `protocol.offer`: the model gets the buying tools\n\n1. The user asks for a product in the chat.\n\n2. Before each model step, the Worker calls `surface()`. This function picks the tools that the model gets.\n\n3. When the Worker has no buying-ready socket, the model gets no buying tool. It can only talk.\n\n4. When the Worker has a buying-ready socket, the model gets the start tools and the buying section of the system prompt.\n\n5. The model calls `get_buy_targets`. The Worker gets the product, the pack and the Blinkit URL from the RealDose API.\n\n6. The model calls `start_purchase_task`. The Worker makes a task in the status `created`. The caps are 40 model steps, 15 active minutes and 0.60 USD."
+		},
+		{
+			"id": "start",
+			"type": "text",
+			"x": 0,
+			"y": 1100,
+			"width": 760,
+			"height": 520,
+			"text": "## `protocol.start`: the user starts the task\n\n1. The Worker sends `tool_use` for `start_purchase_task`, and `task_state` with the status `created`.\n\n2. The app shows the Start card with the product, pack, store, quantity and caps.\n\n3. The user taps Start. The card calls `client.start()`.\n\n4. The app sends `task_start` with its executor ID and its contract hash.\n\n5. The Worker sends `task_start_granted`. Only one phone gets the grant.\n\n6. The app sets the task scope in the browser and loads the store URL.\n\n7. The app sends the result `started`. The Worker sends `tool_result_ack`, then `task_state` with the status `running`."
+		},
+		{
+			"id": "drive",
+			"type": "text",
+			"x": 0,
+			"y": 1670,
+			"width": 760,
+			"height": 600,
+			"text": "## `protocol.drive`: the browser step loop\n\n1. The model calls `browser_step` with a status line and a list of actions.\n\n2. The Worker sends this device call as `tool_use`. It also sends `agent_activity` for the chat screen.\n\n3. The agent client writes a ledger row. Then it runs the actions in the WKWebView.\n\n4. The app sends one `tool_result` with the page observation. While a step runs, the phone sends a heartbeat.\n\n5. The Worker sends `tool_result_ack`. The app marks the ledger row as settled.\n\n6. The Worker gives the observation to the model for the next step.\n\n**Crash safety.** The app stores each result before it sends it. After a reconnect, the Worker sends the open call again with `pending: true`. The app sends the stored result again, with the same digest. The Worker closes the call one time only."
+		},
+		{
+			"id": "ask",
+			"type": "text",
+			"x": 0,
+			"y": 2320,
+			"width": 760,
+			"height": 420,
+			"text": "## `protocol.ask`: the agent asks the user\n\nThree device calls need a person. The agent client gives each one to the UI port through `answer()`. The UI port is the object that node 22 attaches.\n\n| Call | When | Node 22 screen | Answer |\n|---|---|---|---|\n| `confirm_listing` | the listing shows another pack or product | approval card | the decision |\n| `request_handoff` | login, OTP, CAPTCHA, identity check | handoff sheet, the user types in the browser | `resolved` or `cancelled`, and `user_ms` |\n| `stop_at_payment` | the checkout page shows Pay | review card | the outcome |\n\nThe agent cannot see what the user types. After a handoff, the agent reads the page again."
+		},
+		{
+			"id": "stop",
+			"type": "text",
+			"x": 0,
+			"y": 2790,
+			"width": 760,
+			"height": 400,
+			"text": "## `protocol.stop`: the payment review card\n\n1. The model calls `stop_at_payment` on the checkout page.\n\n2. The app shows the review card with the item, pack, quantity, price, fees, total, address and slot.\n\n3. The user taps \"I will pay\". The app goes to user mode and shows the browser on the full screen.\n\n4. The user taps Pay. The agent never places an order.\n\nThe alpha bar counts this card. At least 8 of 10 Blinkit runs must get to it. Each of these runs has one handoff at most and takes less than 15 minutes."
+		},
+		{
+			"id": "actors",
+			"type": "text",
+			"x": 840,
+			"y": -480,
+			"width": 680,
+			"height": 470,
+			"text": "## `protocol.actors`\n\n| Actor | Where | Job |\n|---|---|---|\n| User | phone | asks, taps Start, logs in, pays |\n| Chat UI | app, node 22 | shows the cards and the sheets |\n| Agent client | app, node 21 | gets each device call, runs it once, stores one result, sends it |\n| Agent browser | app, node 12 | the WKWebView that runs the browser actions |\n| ChatDO | Worker | the tool loop, the task state and the call ledger |\n| Model | Workers AI, Kimi K2.6 | picks the next tool call |\n| RealDose API | Railway | `get_buy_targets`: the Blinkit product, pack and URL |"
+		},
+		{
+			"id": "blocker",
+			"type": "text",
+			"x": 840,
+			"y": 60,
+			"width": 680,
+			"height": 470,
+			"text": "## `protocol.blocker_today` (2026-10-16)\n\n- `hello()` returns null while the app has no UI port (`agentClient.ts:865-868`).\n\n- Commit `d158d4f` added this rule. Without it, the phone could offer to run a task that no screen can answer.\n\n- Only the debug lab calls `attachUi()`. The production chat attaches no UI port.\n\n- Thus `resume` has no `agent`. The Worker makes no agreement and marks no socket as buying-ready.\n\n- Thus `surface()` gives the model no buying tool. In a staging chat, the model says that it has no browser tools.\n\n- The agent browser sits behind the navigator. The user cannot see it or type in it.",
+			"color": "1"
+		},
+		{
+			"id": "node22",
+			"type": "text",
+			"x": 840,
+			"y": 1100,
+			"width": 680,
+			"height": 470,
+			"text": "## `protocol.node_22`: what node 22 adds\n\n| Protocol moment | Node 22 part |\n|---|---|\n| `protocol.connect` | It attaches the UI port. Then `hello()` returns a value, and the phone says that it can run an agent. |\n| `protocol.start` | `StartCard` |\n| `protocol.drive` | the run route with Watch and Take-over, and `StepFeed` |\n| `protocol.ask` | `HandoffSheet` for login and OTP, and the Resume button |\n| `protocol.stop` | `ReviewCard` and the \"I will pay\" button |\n| before the first task | the consent screen |\n\nNotion state on 2026-10-16: Not started, size L, phase Alpha.",
+			"color": "4"
+		},
+		{
+			"id": "lab",
+			"type": "text",
+			"x": 840,
+			"y": 1670,
+			"width": 680,
+			"height": 420,
+			"text": "## `protocol.lab`: proof of the phone half (ran 2026-10-16)\n\nThe lab is a debug screen (`kyaloon://agent-lab`) and a scripted Worker on the Mac (`npm run lab:worker`). It uses no model and no sign-in. Its UI port gives a fixed answer to each call.\n\n| Part | Result |\n|---|---|\n| `protocol.connect` | `resume` has `agent`. `resume_complete` says `ready`. |\n| `protocol.start` | grant, `started`, ack, status `running` |\n| `protocol.drive` | one `browser_step` on example.com, one observation, one ack |\n| crash safety | app killed after the result, redispatch with `pending: true`, same digest sent one time, then acked |",
+			"color": "6"
+		}
+	],
+	"edges": [
+		{
+			"id": "e1",
+			"fromNode": "connect",
+			"fromSide": "bottom",
+			"toNode": "offer",
+			"toSide": "top",
+			"label": "buying-ready socket"
+		},
+		{
+			"id": "e2",
+			"fromNode": "offer",
+			"fromSide": "bottom",
+			"toNode": "start",
+			"toSide": "top",
+			"label": "start_purchase_task"
+		},
+		{
+			"id": "e3",
+			"fromNode": "start",
+			"fromSide": "bottom",
+			"toNode": "drive",
+			"toSide": "top",
+			"label": "status running"
+		},
+		{
+			"id": "e4",
+			"fromNode": "drive",
+			"fromSide": "bottom",
+			"toNode": "ask",
+			"toSide": "top",
+			"label": "a control call"
+		},
+		{
+			"id": "e5",
+			"fromNode": "ask",
+			"fromSide": "bottom",
+			"toNode": "stop",
+			"toSide": "top",
+			"label": "stop_at_payment"
+		},
+		{
+			"id": "e6",
+			"fromNode": "blocker",
+			"fromSide": "left",
+			"toNode": "connect",
+			"toSide": "right",
+			"label": "breaks here"
+		},
+		{
+			"id": "e7",
+			"fromNode": "node22",
+			"fromSide": "left",
+			"toNode": "start",
+			"toSide": "right",
+			"label": "Start card"
+		},
+		{
+			"id": "e8",
+			"fromNode": "node22",
+			"fromSide": "top",
+			"toNode": "blocker",
+			"toSide": "bottom",
+			"label": "attaches the UI port"
+		},
+		{
+			"id": "e9",
+			"fromNode": "lab",
+			"fromSide": "left",
+			"toNode": "drive",
+			"toSide": "right",
+			"label": "proved with no model"
+		}
+	]
+}
