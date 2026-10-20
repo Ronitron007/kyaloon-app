@@ -25,7 +25,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
   public init(dataStoreId: UUID) {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: dataStoreId)
-    configuration.applicationNameForUserAgent = "Agent/Kyaloon"
+    configuration.applicationNameForUserAgent = UserAgent.applicationName(osVersion: ProcessInfo.processInfo.operatingSystemVersion)
     configuration.preferences.inactiveSchedulingPolicy = .none
     self.configuration = configuration
     super.init()

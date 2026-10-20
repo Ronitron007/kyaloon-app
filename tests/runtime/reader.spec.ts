@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
-import type { ObserveParts } from '../../src/agent/runtime/bridge'
-import { act, contentItems, elements, fillCode, observe, open, refNamed, stubFrames, type ElementItem } from './support'
+import { expect, test, type Page } from '@playwright/test'
+import { ActBefore, SettleCall, SettleOutcome, type ObserveParts } from '../../src/agent/runtime/bridge'
+import { act, contentItems, elements, fillCode, observe, open, refNamed, RUNTIME, stubFrames, type ElementItem } from './support'
 
 const FIELD_ROLES = new Set(['textbox', 'spinbutton', 'combobox'])
 
@@ -78,6 +78,89 @@ test.describe('cart-drawer.html', () => {
     const parts = await observe(page)
     expect(parts.stage).toBe('cart')
     expect(parts.signals.cart_count).toBe(2)
+  })
+})
+
+test.describe('cart-page.html', () => {
+  const ORIGIN = 'https://shop.test'
+
+  async function openAt(page: Page, path: string): Promise<void> {
+    await page.addInitScript({ path: RUNTIME })
+    await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ path: `${test.info().config.rootDir}/pages/cart-page.html` }))
+    await page.goto(`${ORIGIN}${path}`)
+  }
+
+  test('a cart page that shows an error and no count gives no cart_count: the cart is not verified, not empty', async ({ page }) => {
+    await openAt(page, '/cart')
+    const parts = await observe(page)
+    expect(parts.stage).toBe('cart')
+    expect(parts.signals).toEqual({})
+  })
+
+  test('a cart page that shows only its title gives no cart_count', async ({ page }) => {
+    await openAt(page, '/cart')
+    await page.evaluate(() => document.querySelector('.cart-body')?.remove())
+    expect((await observe(page)).signals).toEqual({})
+  })
+
+  test('a cart page that says the cart is empty gives cart_count 0', async ({ page }) => {
+    await openAt(page, '/cart')
+    for (const words of ['Your cart is empty', "You don't have any items in your cart", 'No items in your bag', 'आपका कार्ट खाली है']) {
+      await page.evaluate((text) => {
+        const body = document.querySelector('.cart-body')
+        if (body === null) throw new Error('cart-page.html has no cart body')
+        body.innerHTML = `<div>${text}</div><button type="button">Start Shopping</button>`
+      }, words)
+      expect((await observe(page)).signals, words).toEqual({ cart_count: 0 })
+    }
+  })
+
+  test('cart_count_delta -1 is ok when the cart page goes from 1 item to a cart that it says is empty', async ({ page }) => {
+    await openAt(page, '/cart')
+    await page.evaluate(() => {
+      const body = document.querySelector('.cart-body')
+      if (body === null) throw new Error('cart-page.html has no cart body')
+      body.innerHTML = '<div class="cart-shipment">Shipment of 1 item</div><button type="button" class="remove">Remove</button>'
+    })
+    const parts = await observe(page)
+    const before = ActBefore.parse({ href: await page.evaluate(() => location.href), cart_count: parts.signals.cart_count, stage: parts.stage })
+    expect(before.cart_count).toBe(1)
+    const call = SettleCall.parse({ action: { type: 'click', selector: '.remove', expect: { kind: 'cart_count_delta', delta: -1 } }, before, poll_ms: 100, quiet_ms: 300, cap_ms: 2000 })
+    const outcome = await page.evaluate((settleCall) => {
+      setTimeout(() => {
+        const body = document.querySelector('.cart-body')
+        if (body !== null) body.innerHTML = '<div>Your cart is empty</div>'
+      }, 300)
+      return globalThis.__ky.settle(settleCall)
+    }, call)
+    expect(SettleOutcome.parse(outcome).result).toBe('ok')
+  })
+
+  test('a cart page with an Empty cart button and no count gives no cart_count', async ({ page }) => {
+    await openAt(page, '/cart')
+    await page.evaluate(() => {
+      const body = document.querySelector('.cart-body')
+      if (body === null) throw new Error('cart-page.html has no cart body')
+      body.innerHTML = '<div>Whey Protein</div><button type="button">Empty cart</button>'
+    })
+    expect((await observe(page)).signals).toEqual({})
+  })
+
+  test('a cart page that shows a count gives that cart_count', async ({ page }) => {
+    await openAt(page, '/cart')
+    await page.evaluate(() => {
+      const body = document.querySelector('.cart-body')
+      if (body === null) throw new Error('cart-page.html has no cart body')
+      body.innerHTML = '<div class="cart-shipment">Shipment of 2 items</div><div>₹540</div>'
+    })
+    expect((await observe(page)).signals.cart_count).toBe(2)
+  })
+
+  test('off the cart stage, a cart control with no count still gives cart_count 0', async ({ page }) => {
+    await openAt(page, '/account')
+    const parts = await observe(page)
+    expect(parts.stage).not.toBe('cart')
+    expect(parts.signals.cart_count).toBe(0)
   })
 })
 

@@ -181,7 +181,11 @@ A timeout frees our wait only. WebKit keeps the script running. If a tab does no
 
 ### 6.3 User agent and viewport
 
-- Default: mobile Safari user agent of the device, plus `applicationNameForUserAgent = "Agent/Kyaloon"` (D23).
+- Default: mobile Safari user agent of the device, plus `Agent/Kyaloon` at the end (D23).
+  - WebKit writes the platform part. `applicationNameForUserAgent` replaces the WebKit tail `Mobile/15E148`. It does not add to it.
+  - So the core sets `applicationNameForUserAgent` to the full Safari tail plus the token: `Version/<major>.<minor> Mobile/15E148 Safari/604.1 Agent/Kyaloon`. The version comes from the OS version (`UserAgent.applicationName`).
+  - Result on iOS 18.7: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1 Agent/Kyaloon`.
+  - Until 2026-10-18 the value was `Agent/Kyaloon` alone. The user agent then had no `Version`, `Mobile` or `Safari` token (run 5).
 - `set_user_agent` and `set_viewport` rebuild the tab's `WKWebView` and reload the URL (Minis method).
 - **Session lock** (Blinkit lesson): after the first login on a host, the core refuses a user-agent or viewport change on that host with `scope_blocked`, detail `session_lock`. The lock clears when the user logs out of that host or the user asks for it in settings.
 - Content mode per navigation with `preferredContentMode`: mobile by default. Payment hosts are always mobile.
