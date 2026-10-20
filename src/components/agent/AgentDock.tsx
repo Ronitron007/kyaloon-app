@@ -32,8 +32,8 @@ import {
   type SlotKey,
 } from './agent-ui-dock'
 import type { Style } from './agent-ui-layer'
-import { dockOf, type Choice, type FeedLine, type UiAction } from './agent-ui-model'
-import { dockTouch, pressHandlers } from './agent-ui-trace'
+import { dockOf, type FeedLine, type UiAction } from './agent-ui-model'
+import { dockTouch, pressHandlers, type TraceChoice } from './agent-ui-trace'
 import { useAgentUiDispatch, useAgentUiSelector } from './AgentUiProvider'
 import { sameData } from './same-data'
 
@@ -87,7 +87,7 @@ function useDockGeometry(): DockGeometry {
   )
 }
 
-function traceChoiceOf(action: DockAction): Choice | 'free_resume' | 'keep_control' | 'back' {
+function traceChoiceOf(action: DockAction): TraceChoice {
   return action.kind === 'choose' ? action.choice : action.kind
 }
 

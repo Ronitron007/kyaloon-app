@@ -192,6 +192,62 @@ describe('the dock label (CC label table)', () => {
   })
 })
 
+describe('a minimised ask in the dock (PS-D7, PS-D9)', () => {
+  const LISTING = askKey(CHAT, 'toolu_listing')
+  const LISTING_OPENED: SystemEvent = { type: 'ask_opened', request: { tool: 'confirm_listing', chatId: CHAT, toolUseId: 'toolu_listing', recovered: false, input: LISTING_SEEDS.unsure } }
+  const PAY_OPENED: SystemEvent = { type: 'ask_opened', request: { tool: 'stop_at_payment', chatId: CHAT, toolUseId: 'toolu_pay', recovered: false, input: PAYMENT_SEEDS.plain } }
+
+  it('a minimised ask gives the needs-you mark, and the label shows the ask title with Show the question and no answer', () => {
+    const view = viewOf([...WATCHING, LISTING_OPENED, { type: 'ask_minimised', key: LISTING }])
+    expect({ mark: view.mark, label: labelOf(view), action: view.label?.button?.action }).toEqual({
+      mark: 'needs_you',
+      label: { lines: ['The agent is not sure'], button: { label: 'Show the question', kind: 'restore', disabled: false } },
+      action: { kind: 'restore', key: LISTING },
+    })
+  })
+
+  it('a minimised payment review shows Ready to pay. with Show the question, and no label or panel button says I will pay (N22-R25)', () => {
+    const events = [...WATCHING, PAY_OPENED, { type: 'ask_minimised', key: PAY } as const]
+    const closed = viewOf(events)
+    const open = viewOf([...events, { type: 'dock_toggled' }])
+    const labels = [...(closed.label?.button === null || closed.label === null ? [] : [closed.label.button.label]), ...(open.panel?.buttons.map((button) => button.label) ?? [])]
+    expect({ label: labelOf(closed), panel: panelButtonsOf(open), pay: labels.includes('I will pay') }).toEqual({
+      label: { lines: ['Ready to pay.'], button: { label: 'Show the question', kind: 'restore', disabled: false } },
+      panel: [
+        ['Show the question', false],
+        ['Take over', true],
+        ['Back to chat', false],
+      ],
+      pay: false,
+    })
+  })
+
+  it('a minimised ask over a free hold takes the label, and the panel keeps Resume agent and Back to chat', () => {
+    const events = [...FREE_HOLD, PAY_OPENED, { type: 'ask_minimised', key: PAY } as const]
+    expect({ label: labelOf(viewOf(events)), panel: panelButtonsOf(viewOf([...events, { type: 'dock_toggled' }])) }).toEqual({
+      label: { lines: ['Ready to pay.'], button: { label: 'Show the question', kind: 'restore', disabled: false } },
+      panel: [
+        ['Show the question', false],
+        ['Resume agent', false],
+        ['Back to chat', false],
+      ],
+    })
+  })
+
+  it('Show the question sends ask_restored for its ask, and Back to chat in a hold sends page_tucked', () => {
+    expect([uiActionOf({ kind: 'restore', key: LISTING }), uiActionOf({ kind: 'tuck' })]).toEqual([{ type: 'ask_restored', key: LISTING }, { type: 'page_tucked' }])
+  })
+
+  it('the label of a new minimise is off at 299 ms and on at 300 ms, so a double tap on See the page cannot restore at once (PS-D11)', () => {
+    const watch = shown(stateAfter([...WATCHING, LISTING_OPENED]))
+    const minimised = shown(stateAfter([...WATCHING, LISTING_OPENED, { type: 'ask_minimised', key: LISTING }]))
+    const before = dockSwapsOf(NO_SWAPS, watch, HERE, T)
+    const after = dockSwapsOf(before, minimised, HERE, T + 1_000)
+    const off = (now: number) => dockViewOf(minimised, after, HERE, now).label?.button?.disabled
+    expect([off(T + 1_299), off(T + 1_300)]).toEqual([true, false])
+  })
+})
+
 describe('the dock panel', () => {
   it('in Watch the panel holds the status, the now line, the last three steps, Take over and Back to chat', () => {
     const steps = ['s0', 's1', 's2', 's3', 's4'].map((id): SystemEvent => ({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('running'), step: { toolUseId: id, statusLine: `step ${id}`, results: [{ index: 0, type: 'click', status: 'ok', ms: 10 }] } }] }))
@@ -234,7 +290,7 @@ describe('the dock panel', () => {
     ])
   })
 
-  it('a held login panel holds every choice and Keep control, and no Back to chat, because a take-over shows on every route', () => {
+  it('a held login panel holds every choice, Keep control and Back to chat last (PS-D2)', () => {
     const view = viewOf([...LOGIN_HELD, { type: 'dock_toggled' }])
     expect({ title: view.panel?.title, lines: view.panel?.lines, buttons: panelButtonsOf(view), scrim: view.scrim }).toEqual({
       title: 'Log in to the store',
@@ -244,17 +300,31 @@ describe('the dock panel', () => {
         ['I cannot do this', false],
         ['End task', false],
         ['Keep control', false],
+        ['Back to chat', false],
       ],
       scrim: true,
     })
   })
 
-  it('the paying panel holds I paid, I did not pay and Give control back, and never I will pay (N22-R25)', () => {
+  it('the paying panel holds I paid, I did not pay, Give control back and Back to chat, and never I will pay (N22-R25, PS-D2)', () => {
     expect(panelButtonsOf(viewOf([...PAYING, { type: 'dock_toggled' }]))).toEqual([
       ['I paid', false],
       ['I did not pay', false],
       ['Give control back', false],
+      ['Back to chat', false],
     ])
+  })
+
+  it('the panel has Back to chat in Watch, a free hold, a held ask and paying: Watch leaves by the route, and a hold tucks the page, and a stopped hold of an ended task offers only Close (PS-D2, PS-D3)', () => {
+    const backOf = (events: readonly (UiAction | SystemEvent)[]) => viewOf([...events, { type: 'dock_toggled' }]).panel?.buttons.flatMap((button) => (button.label === 'Back to chat' ? [button.action.kind] : [])) ?? null
+    const ended = [...FREE_HOLD, { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: task('expired'), step: null }] }] as const
+    expect({ watch: backOf(WATCHING), free: backOf(FREE_HOLD), login: backOf(LOGIN_HELD), paying: backOf(PAYING), stopped: panelButtonsOf(viewOf([...ended, { type: 'dock_toggled' }])) }).toEqual({
+      watch: ['back'],
+      free: ['tuck'],
+      login: ['tuck'],
+      paying: ['tuck'],
+      stopped: [['Close', false]],
+    })
   })
 
   it('inside one panel slot the button kinds and the body line count stay the same across watching, countdown and kept, and Keep control turns off in its place (B1, N22-R26)', () => {
@@ -270,6 +340,7 @@ describe('the dock panel', () => {
       ['I cannot do this', false],
       ['End task', false],
       ['Keep control', !keep],
+      ['Back to chat', false],
     ]
     expect(shapes).toEqual([
       { slot, buttons: buttons(true), lines: 2 },
@@ -372,8 +443,8 @@ describe('the label slot', () => {
         [true, true],
       ],
       panel: [
-        [false, [true, true, true, true]],
-        [true, [true, false, false, false]],
+        [false, [true, true, true, true, true]],
+        [true, [true, false, false, false, false]],
       ],
     })
   })
@@ -527,7 +598,7 @@ describe('the panel swap (B1)', () => {
     const open = shown(stateAfter([...LOGIN_HELD, { type: 'dock_toggled' }]))
     const steps: readonly HandBackView[] = [{ kind: 'watching' }, { kind: 'countdown', endsAt: T + 2_500 }, { kind: 'countdown', endsAt: T + 9_000 }, { kind: 'kept' }]
     expect(steps.map((handBack) => dockKeysOf({ ...open, handBack }, HERE).panel)).toEqual(
-      Array.from({ length: 4 }, () => `take_over:${CHAT}:${LOGIN}|panel@resume,cannot,end,keep_control#2@${HERE}`),
+      Array.from({ length: 4 }, () => `take_over:${CHAT}:${LOGIN}|panel@resume,cannot,end,keep_control,tuck#2@${HERE}`),
     )
   })
 })
@@ -652,28 +723,36 @@ describe('the dock layout', () => {
     expect(from >= top && to <= bottom).toBe(true)
   })
 
-  it('with the keyboard up on 390 by 844, a held login panel holds its four buttons, its chrome and its title inside the limits (M4)', () => {
+  it('with the keyboard up on 390 by 844, a held login panel holds its five buttons, its chrome and its title inside the limits (M4, PS-D2)', () => {
     const g = PHONES[1]!
     const panel = dockLayoutOf(panelOpen, DEFAULT_SPOT, g).panel
     const [from, to] = extentOf(panel, g)
-    expect({ buttons: panelOpen.panel?.buttons.length, floor: floorOf(panelOpen), limits: limitsOf(g), box: [from, to], holds: to - from >= floorOf(panelOpen) }).toEqual({ buttons: 4, floor: 260, limits: [59, 496], box: [59, 496], holds: true })
+    expect({ buttons: panelOpen.panel?.buttons.length, floor: floorOf(panelOpen), limits: limitsOf(g), box: [from, to], holds: to - from >= floorOf(panelOpen) }).toEqual({ buttons: 5, floor: 308, limits: [59, 496], box: [59, 496], holds: true })
   })
 
-  it('while paying, the panel box holds the chrome, the title, the two pinned lines of the UPI fallback and the three buttons at every spot, with the keyboard at 0, 291 and 336 pt, on 390 by 844 and 375 by 667 (m1, N22-D9)', () => {
+  it('while paying, the panel box holds the chrome, the title, the two pinned lines of the UPI fallback and the three payment buttons at every spot, with the keyboard at 0, 291 and 336 pt, on 390 by 844 and 375 by 667, and Back to chat comes last, so only a 336 pt keyboard on 375 by 667 can push it out of the box (m1, N22-D9, PS-D2)', () => {
     const paying = viewOf([...PAYING, { type: 'dock_toggled' }])
-    const room = 2 * 2 + 2 * 16 + 12 + 28 + (12 + 2 * 24) + (3 * 40 + 2 * 8)
+    const answers = 2 * 2 + 2 * 16 + 12 + 28 + (12 + 2 * 24) + (3 * 40 + 2 * 8)
+    const full = answers + 40 + 8
     const spots = (['left', 'right'] as const).flatMap((side) => Array.from({ length: 11 }, (_, step): DockSpot => ({ side, at: step / 10 })))
-    const misses = [PHONES[0]!, PHONES[2]!].flatMap((phone) =>
-      [0, 291, 336].flatMap((keyboard) =>
-        spots.flatMap((spot) => {
-          const g = { ...phone, keyboard }
-          const [from, to] = extentOf(dockLayoutOf(paying, spot, g).panel, g)
-          const [top, bottom] = limitsOf(g)
-          return from >= top && to <= bottom && to - from >= room ? [] : [`${g.width}x${g.height} keyboard ${keyboard} ${spot.side} ${spot.at}: ${to - from} pt`]
-        }),
-      ),
-    )
-    expect({ fallback: paying.panel?.fallback, floor: floorOf(paying), misses }).toEqual({ fallback: UPI_FALLBACK, floor: room, misses: [] })
+    const missesOf = (room: number) =>
+      [PHONES[0]!, PHONES[2]!].flatMap((phone) =>
+        [0, 291, 336].flatMap((keyboard) =>
+          spots.flatMap((spot) => {
+            const g = { ...phone, keyboard }
+            const [from, to] = extentOf(dockLayoutOf(paying, spot, g).panel, g)
+            const [top, bottom] = limitsOf(g)
+            return from >= top && to <= bottom && to - from >= room ? [] : [`${g.width}x${g.height} keyboard ${keyboard}`]
+          }),
+        ),
+      )
+    expect({ fallback: paying.panel?.fallback, floor: floorOf(paying), last: paying.panel?.buttons.at(-1)?.action.kind, answers: missesOf(answers), full: [...new Set(missesOf(full))] }).toEqual({
+      fallback: UPI_FALLBACK,
+      floor: full,
+      last: 'tuck',
+      answers: [],
+      full: ['375x667 keyboard 336'],
+    })
   })
 
   it('with larger text the paying panel floor grows with the font scale, so near the side threshold on 375 by 667 the panel takes the side or the span that holds the scaled fallback and footer (m3)', () => {

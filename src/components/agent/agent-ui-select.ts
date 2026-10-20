@@ -301,6 +301,8 @@ export type Dock =
       readonly banner: Banner | null
       readonly handBack: HandBackView | null
       readonly asking: boolean
+      readonly waiting: { readonly ask: OpenAsk; readonly task: TaskState | null } | null
+      readonly canTuck: boolean
       readonly notice: AskNotice | null
       readonly panel: { readonly openedAt: number } | null
     }
@@ -316,6 +318,7 @@ export function dockOf(state: AgentUiState): Dock {
   if (place === null) return { kind: 'none' }
   const { banner } = place
   const panel = state.dock.panel
+  const minimised = state.asks.find((ask) => ask.key === state.dock.minimised)
   return {
     kind: 'dock',
     key: place.key,
@@ -324,6 +327,8 @@ export function dockOf(state: AgentUiState): Dock {
     banner,
     handBack: banner?.kind === 'ask' ? handBackOf(state, banner.ask.key) : null,
     asking: surfaceOf(state).kind === 'ask',
+    waiting: minimised === undefined ? null : { ask: minimised, task: state.chats.get(minimised.chatId)?.task ?? null },
+    canTuck: canTuck(state),
     notice: noticeOf(state, banner),
     panel: panel !== null && panel.key === place.key ? { openedAt: panel.openedAt } : null,
   }

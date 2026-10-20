@@ -54,6 +54,8 @@ export type DockAction =
   | { readonly kind: 'keep_control'; readonly key: AskKey }
   | { readonly kind: 'take_over' }
   | { readonly kind: 'back' }
+  | { readonly kind: 'restore'; readonly key: AskKey }
+  | { readonly kind: 'tuck' }
 
 export type SlotKey = `${DockKey}|${DockAction['kind'] | 'panel' | 'none'}`
 
@@ -185,6 +187,12 @@ function keepButton(key: AskKey): PartButton {
   return { action: { kind: 'keep_control', key }, label: KEEP_CONTROL, tone: 'secondary', enabled: true }
 }
 
+function restoreButton(key: AskKey): PartButton {
+  return { action: { kind: 'restore', key }, label: PAGE_SWITCH_COPY.show_question, tone: 'primary', enabled: true }
+}
+
+const TUCK_BUTTON: PartButton = { action: { kind: 'tuck' }, label: PAGE_SWITCH_COPY.back, tone: 'secondary', enabled: true }
+
 function askLabel(dock: DockShown, banner: AskBanner, now: number): LabelParts {
   if (banner.handingBack) return { lines: [BANNER_COPY.handingBack], button: null }
   const { ask } = banner
@@ -197,7 +205,8 @@ function askLabel(dock: DockShown, banner: AskBanner, now: number): LabelParts {
 
 function labelPartsOf(dock: DockShown, now: number): LabelParts | null {
   if (dock.panel !== null) return null
-  const { banner } = dock
+  const { banner, waiting } = dock
+  if (waiting !== null && dock.presentation !== 'paying') return { lines: [askCopyOf(waiting.ask, waiting.task).title], button: restoreButton(waiting.ask.key) }
   if (banner === null) return dock.notice === null ? null : { lines: noticeLines(dock.notice), button: null }
   if (banner.kind === 'ask') return askLabel(dock, banner, now)
   return {
@@ -253,7 +262,7 @@ function panelPartsOf(dock: DockShown, now: number): PanelParts | null {
     handBack: dock.handBack === null ? null : { line: handBackTextOf(dock.handBack, now).line, room: HAND_BACK_ROOM },
     steps: dock.presentation === 'watch' ? run.feed.slice(-STEP_COUNT) : [],
     fallback: text?.fallback ?? null,
-    buttons: [...(banner === null ? [] : bannerButtons(dock, banner)), ...watchButtons(dock)],
+    buttons: [...(dock.waiting === null ? [] : [restoreButton(dock.waiting.ask.key)]), ...(banner === null ? [] : bannerButtons(dock, banner)), ...watchButtons(dock), ...(dock.canTuck ? [TUCK_BUTTON] : [])],
   }
 }
 
@@ -291,7 +300,7 @@ function dockButtonOf(button: PartButton, live: boolean): DockButton {
 }
 
 function markOf(dock: DockShown): DockMark {
-  if (dock.asking) return 'needs_you'
+  if (dock.asking || dock.waiting !== null) return 'needs_you'
   const { banner } = dock
   return banner !== null && !(banner.kind === 'ask' && banner.handingBack) ? 'you' : 'agent'
 }
@@ -398,6 +407,10 @@ export function uiActionOf(action: DockAction): UiAction | null {
       return { type: 'free_take_over' }
     case 'back':
       return null
+    case 'restore':
+      return { type: 'ask_restored', key: action.key }
+    case 'tuck':
+      return { type: 'page_tucked' }
   }
 }
 

@@ -3175,7 +3175,9 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
       if (first !== undefined && !queued) {
         const surface = surfaceOf(after)
         const bar = returnOf(after, CHAT)
-        const place = surface.kind === 'ask' && surface.ask.key === first.key ? 'sheet' : after.dock.minimised !== first.key ? 'lost' : dockKeyOf(after) !== null ? 'dock' : bar?.wait.kind === 'minimised' && bar.wait.key === first.key ? 'bar' : 'lost'
+        const dock = dockOf(after)
+        const docked = dock.kind === 'dock' && dock.waiting?.ask.key === first.key
+        const place = surface.kind === 'ask' && surface.ask.key === first.key ? 'sheet' : after.dock.minimised !== first.key ? 'lost' : docked ? 'dock' : bar?.wait.kind === 'minimised' && bar.wait.key === first.key ? 'bar' : 'lost'
         expect({ event: event.type, lost: place === 'lost' }).toEqual({ event: event.type, lost: false })
       }
       if (after.dock.tucked !== null && after.route === null) expect({ event: event.type, bar: returnOf(after, CHAT) !== null }).toEqual({ event: event.type, bar: true })
