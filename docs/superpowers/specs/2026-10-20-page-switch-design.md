@@ -132,6 +132,7 @@ Built on 2026-10-20 on `abhay/agent-page-switch`, from the plan `docs/superpower
 | PS-R20 | `DockState.shownAt`: a `page_shown` within 300 ms of one that opened the run route opens nothing. A later tap opens the route again. | Review F5: a double tap on Show the page could push two run routes before the first came into focus. A time window, not a flag, so a lost navigation cannot hide the page for good. |
 | PS-R21 | A new property: while an ask is held or paying and no resume runs, no other ask is on the sheet, tucked or not. The visibility property takes "queued" from the asks, not from the tucked presentation. | Review F6: the old visibility property passed F1. |
 | PS-R22 | `returnSwapOf` and `returnWakeIn` are gone. The bar calls `swapOf` and `wakeIn`. Accepted, no change: VoiceOver reads See the page before the card title, because the button sits above the body (PS-R15). | Review F7. The reading order needs a device check. |
+| PS-R23 | The return bar puts its buttons in a second row under the line when it has two buttons (a minimised ask: Show the page and Answer). With one button the bar keeps one row. | Lab run 1, 2026-10-20: in one row, the two buttons took the width, and "The agent needs you." showed one letter per line. A guard test checks the layout and fails on the old code. |
 
 Tests that changed meaning, in the open:
 
@@ -145,6 +146,15 @@ Tests that changed meaning, in the open:
 Test count: 2622 tests in 83 files before, 2660 tests in 83 files at the head.
 
 An independent Opus review at high effort ran on `28289a3..451a803`. It found no blocker, three major findings (F1 to F3), two minor findings (F4, F5), one test gap (F6) and one nit (F7). PS-R17 to PS-R22 fix all of them. Each fix has a test that failed before it. The reviewer probes P1 to P4 behave as the rows say after the fixes. The iOS bundle builds with `npx expo export --platform ios`.
+
+Lab run 1 ran on the iPhone 17e simulator on 2026-10-20, with the lab Worker and `task https://example.com/`. The screenshots are in `docs/superpowers/trails/2026-10-20-page-switch/lab/`.
+
+- Check 1 passed. Back to chat in the Watch panel, the bar "The agent works in the store.", then Show the page. The free hold also passed: Back to chat, "You hold the page.", Show the page.
+- Check 2 passed in part. A held login: Back to chat, the bar "You hold the page.", Show the page, then Resume sent `resolved`. A login that clears while tucked did not run, because the lab has no login page signal.
+- Check 4 ran with a login ask, not a payment review. See the page, the "?" circle with Show the question, Back to chat, then Answer in the bar. It found the bar fault of PS-R23. The fix passed the same steps. The panel shows Take over turned off, as PS-R7 says.
+- Checks 3 and 5, and check 4 with a payment review, did not run. The lab Worker has no payment command, and the lab has one chat.
+
+Device checks that stay open (numbers from the list below): 2 (a login that clears while tucked), 3, 4 (with a payment review), 5 and 6.
 
 Device checks that stay open:
 

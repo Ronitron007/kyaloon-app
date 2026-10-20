@@ -128,6 +128,15 @@ describe('the return bar source (CC-D7)', () => {
     }).toEqual({ dispatch: true, opener: false, chat: false, switch: false, keyed: true })
   })
 
+  it('the bar puts two buttons under its line, so Show the page and Answer never squeeze the line to one letter wide (lab run 2026-10-20)', () => {
+    const stacked = /const STACKED_BAR = '([^']*)'/.exec(pageReturnBar)?.[1] ?? ''
+    expect({
+      picks: /className=\{view\.buttons\.length > 1 \? STACKED_BAR : INLINE_BAR\}/.test(pageReturnBar),
+      row: stacked.split(' ').includes('flex-row'),
+      styled: stacked.length > 0,
+    }).toEqual({ picks: true, row: false, styled: true })
+  })
+
   it('the closed Start card says Show the page, like the return bar', () => {
     expect({ open: /RETURN_COPY\.open/.test(startCard), watch: /START_CARD_COPY\.watch/.test(startCard) }).toEqual({ open: true, watch: false })
   })
