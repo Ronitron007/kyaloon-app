@@ -1,6 +1,5 @@
 import Foundation
 
-/// A small check runner. XCTest needs Xcode, so the logic checks run as a plain program.
 final class Checker {
   private(set) var failures = 0
   private(set) var passes = 0

@@ -26,6 +26,23 @@ func policyChecks(_ c: Checker) {
           PolicyGate.checkNavigate(targetId: "t1", url: nil, scope: scope),
           .block(status: .notRun, reason: "invalid_action", detail: "navigate_fields"))
 
+  c.equal("gate: a URL with no target_id is allowed when it is https and in scope",
+          PolicyGate.checkNavigate(targetId: nil, url: "https://blinkit.com/s/?q=whey", scope: scope), .allow)
+  c.equal("gate: a URL with no target_id is allowed for a subdomain of a scope host",
+          PolicyGate.checkNavigate(targetId: nil, url: "https://www.blinkit.com/", scope: scope), .allow)
+  c.equal("gate: a URL with no target_id outside the scope is blocked",
+          PolicyGate.checkNavigate(targetId: nil, url: "https://zeptonow.com/", scope: scope),
+          .block(status: .scopeBlocked, reason: "host_outside_scope", detail: "host"))
+  c.equal("gate: a URL with no target_id and http is an external scheme",
+          PolicyGate.checkNavigate(targetId: nil, url: "http://blinkit.com/", scope: scope),
+          .block(status: .scopeBlocked, reason: "external_scheme", detail: "scheme"))
+  c.equal("gate: a checkout URL with no target_id is commit_blocked",
+          PolicyGate.checkNavigate(targetId: nil, url: "https://blinkit.com/checkout", scope: scope),
+          .block(status: .commitBlocked, reason: "cart_cta", detail: "checkout_route"))
+  c.equal("gate: no target_id and no url is an invalid action",
+          PolicyGate.checkNavigate(targetId: nil, url: nil, scope: scope),
+          .block(status: .notRun, reason: "invalid_action", detail: "navigate_fields"))
+
   for path in ["/checkout", "/Checkout/step", "/payment", "/payments/upi", "/pay"] {
     c.check("site policy: \(path) is a checkout route", SitePolicy.isCheckoutRoute(URL(string: "https://x.example\(path)")!))
   }
@@ -47,14 +64,12 @@ func policyChecks(_ c: Checker) {
   c.check("recovery: a page that is not https may not reload", !TabRecovery.mayReload(URL(string: "http://blinkit.com/")!))
   c.check("recovery: about:blank may not reload", !TabRecovery.mayReload(URL(string: "about:blank")!))
 
-  // Final review I1: a checkout word in any path segment, and the Amazon cart-add URL of the contract.
   for path in ["/shop/checkout", "/instamart/checkout/address"] {
     c.check("site policy: \(path) is a checkout route", SitePolicy.isCheckoutRoute(URL(string: "https://x.example\(path)")!))
   }
   c.check("recovery: an Amazon cart-add page may not reload",
           !TabRecovery.mayReload(URL(string: "https://www.amazon.in/gp/aws/cart/add.html?ASIN.1=B0EXAMPLE1&Quantity.1=1")!))
 
-  // Final review I1: the page on screen can differ from the reload target (history.pushState).
   let product = URL(string: "https://blinkit.com/prn/whey/prid/1")!
   c.check("recovery: no reload when the page on screen moved to checkout",
           !TabRecovery.mayReload(current: URL(string: "https://blinkit.com/checkout"), target: product))
@@ -68,7 +83,6 @@ func policyChecks(_ c: Checker) {
   c.check("recovery: a checkout target may not reload from a product page",
           !TabRecovery.mayReload(current: product, target: URL(string: "https://blinkit.com/checkout")!))
 
-  // Final review M4: a form resubmission (a back or reload to a POST page) sends the form again.
   c.check("navigation: an https page loads", NavigationRule.allows(scheme: "https", isFormResubmission: false))
   c.check("navigation: about and blob load", NavigationRule.allows(scheme: "about", isFormResubmission: false) && NavigationRule.allows(scheme: "BLOB", isFormResubmission: false))
   c.check("navigation: http is refused", !NavigationRule.allows(scheme: "http", isFormResubmission: false))

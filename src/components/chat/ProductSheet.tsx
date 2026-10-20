@@ -6,7 +6,6 @@ import type { ChatProductContext } from '../../lib/chat-types'
 import { PRODUCT_LOAD_FAILED, PRODUCT_MISSING, TRY_AGAIN } from '../../lib/mentions/rules'
 import { scoreOutOf, scoreTone, type ScoreTone } from '../../lib/score-scale'
 
-// Text colors for a score on a light surface. Full class names, so Tailwind finds them.
 const SCORE_INK: Record<ScoreTone, string> = {
   green: 'text-score-green-ink',
   gold: 'text-score-gold-ink',
@@ -20,7 +19,6 @@ type SheetState =
   | { status: 'failed' }
   | { status: 'ready'; product: ChatProductContext }
 
-/** The product sheet (spec 04b R16). No buy button and no web link. */
 export function ProductSheet({ productId, onClose }: { productId: string | null; onClose: () => void }) {
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState<{ key: string; state: SheetState } | null>(null)
@@ -37,7 +35,6 @@ export function ProductSheet({ productId, onClose }: { productId: string | null;
     return () => controller.abort()
   }, [productId, key])
 
-  // While the sheet closes, productId is null. Keep the last content, so the sheet does not go blank.
   const state: SheetState = loaded && (key === null || loaded.key === key) ? loaded.state : { status: 'loading' }
 
   return (

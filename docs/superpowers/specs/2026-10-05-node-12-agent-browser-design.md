@@ -39,7 +39,7 @@ Give the Kyaloon agent an in-app browser that can do everything the Minis browse
 
 1. Public APIs only. No private UIKit, IOKit, or WebKit symbol, and no private policy value. (App Review guideline 2.5.1. Minis keeps its real-tap code in a DEBUG-only file for the same reason.)
 2. Raw cookie values, session storage, and screenshot bytes never cross into JavaScript or to the model.
-3. Every wait uses a GCD wall-clock timer (`DispatchSourceTimer`), never `Task.sleep`. Minis measured a 10 s `Task.sleep` at about 42 s in the background.
+3. Every wait uses a GCD timer on `DispatchTime`, never `Task.sleep`. Minis measured a 10 s `Task.sleep` at about 42 s in the background.
 4. The model never calls Swift directly. Node 21 calls the adapter. The adapter calls the core.
 5. iOS 17.0 minimum. Expo SDK 58, React Native 0.88, CNG (no edits in `ios/`).
 

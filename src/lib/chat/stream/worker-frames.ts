@@ -1,8 +1,13 @@
+import { CAPABILITY_CONTRACTS } from '../../../agent/agent-contracts'
 import type { ChatMessage, MentionData, ToolUseContent } from '../../chat-types'
 import { uniqueMentions, validMentionItems } from '../../mentions/items'
 import { MAX_MENTIONS } from '../../mentions/rules'
 import { isRenderTool } from '../history-decode'
 import type { ChatStreamEvent } from './events'
+
+const DEVICE_TOOL_NAMES: ReadonlySet<string> = new Set(
+  CAPABILITY_CONTRACTS.filter(contract => contract.role === 'device').map(contract => contract.name),
+)
 
 export type WorkerContentBlock =
   | { type: 'text'; text: string }
@@ -38,11 +43,6 @@ export function buildWorkerChatWsUrl(apiBase: string, userId: string, chatId: st
   return url.toString()
 }
 
-/**
- * Build a Worker DO turn frame. The frame carries only the messages.
- * It does not include `category` from ChatTransportSendRequest.
- * The proxy reads the profile of the signed-in user from Supabase, and the Worker DO adds it to each turn.
- */
 export function buildWorkerTurnFrame(params: {
   turnId: string
   messages: ChatMessage[]
@@ -112,7 +112,6 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
     if (b.type === 'thinking' && typeof b.thinking === 'string') {
       return { type: 'reasoning', text: b.thinking }
     }
-    // Resume replays persisted rows as block_end. Display tools then still become cards.
     if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string' && isRenderTool(b.name)) {
       return {
         type: 'render',
@@ -132,7 +131,7 @@ export function workerFrameToEvent(frame: unknown): ChatStreamEvent | null {
     const block = f.block
     if (!block || typeof block !== 'object') return null
     const b = block as Record<string, unknown>
-    if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') {
+    if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string' && !DEVICE_TOOL_NAMES.has(b.name)) {
       return {
         type: 'render',
         tool_use_id: b.id,

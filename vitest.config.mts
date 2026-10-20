@@ -3,8 +3,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
-    // Load global.css as text for the palette test. Vitest returns other CSS files empty.
+    include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
     css: { include: [/global\.css/] },
   },
 })

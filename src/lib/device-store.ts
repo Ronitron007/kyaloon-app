@@ -1,8 +1,8 @@
+import { userDataStoreKey } from '../agent/browser/dataStore'
 import { readDeviceValue, removeDeviceValue, writeDeviceValue } from './secure-store-adapter'
 
 const LAST_ACTIVE_KEY = 'kyaloon_last_active_chat_id'
 
-/** Older builds kept a copy of the profile (health data) on the phone. The server copy is now the only copy. */
 const LEGACY_PROFILE_KEY = 'kyaloon_user_profile'
 
 interface LastActiveChat {
@@ -10,7 +10,6 @@ interface LastActiveChat {
   chat_id: string
 }
 
-/** The chat that the app opens at launch. A different account does not get it. */
 export async function readLastActiveChat(userId: string): Promise<string | null> {
   const raw = await readDeviceValue(LAST_ACTIVE_KEY)
   if (!raw) return null
@@ -31,15 +30,12 @@ export async function forgetLastActiveChat(): Promise<void> {
   await removeDeviceValue(LAST_ACTIVE_KEY)
 }
 
-/**
- * Removes the device state of a signed-in account that left.
- * Add each new per-account key here. If you do not, the key survives a sign-out.
- */
-export async function clearAccountDeviceState(): Promise<void> {
+export async function clearAccountDeviceState(userId: string | null): Promise<void> {
   await forgetLastActiveChat()
+  const dataStoreKey = userId === null ? null : userDataStoreKey(userId)
+  if (dataStoreKey !== null) await removeDeviceValue(dataStoreKey)
 }
 
-/** The app calls this at each start, with or without a session, so an old copy cannot outlive a lost session. */
 export async function removeLegacyDeviceProfile(): Promise<void> {
   await removeDeviceValue(LEGACY_PROFILE_KEY)
 }

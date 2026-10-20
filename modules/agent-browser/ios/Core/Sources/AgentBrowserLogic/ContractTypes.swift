@@ -1,9 +1,5 @@
 import Foundation
 
-// Codable mirrors of the node 06 native types (agent-contracts@1, release 4a67737, section 12).
-// Swift names are camelCase. ContractCoding converts them to the snake_case JSON keys.
-// The decoder ignores keys that phase A does not read.
-
 public enum ActionStatus: String, Codable, Equatable {
   case ok
   case noEffect = "no_effect"
@@ -16,13 +12,13 @@ public enum ActionStatus: String, Codable, Equatable {
   case aborted
 }
 
-/// One model action as JSON fields. Page actions keep every field, so node 13 can run them later.
 public struct ActionPayload: Codable, Equatable {
   public var type: String
   public var targetId: String?
   public var url: String?
   public var index: Int?
   public var ref: Int?
+  public var selector: String?
   public var text: String?
   public var optionText: String?
   public var direction: String?
@@ -34,6 +30,7 @@ public struct ActionPayload: Codable, Equatable {
   public var query: String?
   public var accept: Bool?
   public var expect: ExpectPayload?
+  public var settle: String?
 
   public init(type: String, targetId: String? = nil, url: String? = nil, index: Int? = nil, ref: Int? = nil) {
     self.type = type
@@ -77,13 +74,21 @@ public struct TabInfo: Codable, Equatable {
   public var count: Int
 }
 
-/// Phase A sends no signals. Node 13 fills this type later.
 public struct Signals: Codable, Equatable {
+  public var cartCount: Int?
+  public var priceInr: Double?
+  public var outOfStock: Bool?
+  public var challenge: Bool?
+  public var loginWall: Bool?
+  public var otpPrompt: Bool?
+  public var locationPrompt: Bool?
+  public var appWall: Bool?
+
   public init() {}
 }
 
 public struct ObservationMeta: Codable, Equatable {
-  public var format: Int = 1
+  public var format: Int = 2
   public var truncated: Bool = false
   public var omittedItems: Int = 0
   public var fallback: String?
@@ -119,12 +124,27 @@ public struct StepRequest: Codable, Equatable {
   public var toolUseId: String
   public var actions: [ActionPayload]
   public var deadlineMs: Int
+  public var rawActions: [String]
+
+  enum CodingKeys: String, CodingKey {
+    case taskId, toolUseId, actions, deadlineMs
+  }
 
   public init(taskId: String, toolUseId: String, actions: [ActionPayload], deadlineMs: Int) {
     self.taskId = taskId
     self.toolUseId = toolUseId
     self.actions = actions
     self.deadlineMs = deadlineMs
+    rawActions = actions.map(ContractCoding.encode)
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    taskId = try container.decode(String.self, forKey: .taskId)
+    toolUseId = try container.decode(String.self, forKey: .toolUseId)
+    actions = try container.decode([ActionPayload].self, forKey: .actions)
+    deadlineMs = try container.decode(Int.self, forKey: .deadlineMs)
+    rawActions = actions.map(ContractCoding.encode)
   }
 }
 
@@ -203,7 +223,6 @@ public struct ContractRef: Codable, Equatable {
   }
 }
 
-/// The target fields that native code checks. TaskSpec keys are camelCase in the contract.
 public struct TargetInfo: Codable, Equatable {
   public var targetId: String
   public var domain: String
@@ -244,7 +263,6 @@ public struct NativeTaskContext: Codable, Equatable {
   }
 }
 
-/// The errors that reject a whole call. Node 21 maps them (spec section 3).
 public enum BrowserError: String, Error, Equatable {
   case invalidCall = "invalid_call"
   case noRunningTask = "no_running_task"
@@ -266,13 +284,25 @@ public enum ContractCoding {
     return encoder
   }
 
-  /// Decodes one request. Any failure is `invalid_call`.
   public static func decode<T: Decodable>(_ type: T.Type, from json: String) throws -> T {
     do {
       return try decoder().decode(type, from: Data(json.utf8))
     } catch {
       throw BrowserError.invalidCall
     }
+  }
+
+  public static func decodeStep(_ json: String) throws -> StepRequest {
+    var request = try decode(StepRequest.self, from: json)
+    guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+          let actions = object["actions"] as? [[String: Any]], actions.count == request.actions.count else {
+      throw BrowserError.invalidCall
+    }
+    request.rawActions = try actions.map { action in
+      guard let data = try? JSONSerialization.data(withJSONObject: action, options: [.sortedKeys, .withoutEscapingSlashes]) else { throw BrowserError.invalidCall }
+      return String(decoding: data, as: UTF8.self)
+    }
+    return request
   }
 
   public static func encode<T: Encodable>(_ value: T) -> String {

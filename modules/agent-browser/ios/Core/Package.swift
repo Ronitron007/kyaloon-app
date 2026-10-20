@@ -1,8 +1,4 @@
 // swift-tools-version: 6.0
-// The plain Swift core of the agent browser (node 12).
-// AgentBrowserLogic has no UIKit or WebKit import, so it builds and runs on macOS
-// with the command line tools: `swift run logic-checks`.
-// AgentBrowserWebKit and its tests need Xcode and an iOS simulator.
 import PackageDescription
 
 let package = Package(

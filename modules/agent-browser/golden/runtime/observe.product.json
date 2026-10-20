@@ -1,0 +1,44 @@
+{
+  "stage": "product",
+  "view": { "screen": 1, "screens": 7, "width": 390, "height": 844, "scrolled": 0 },
+  "blocking": [
+    {
+      "kind": "app_wall",
+      "label": "Get the blinkit app",
+      "covers": 38,
+      "items": [
+        { "kind": "img", "text": "blinkit" },
+        { "kind": "heading", "level": 2, "text": "Get the blinkit app" },
+        { "kind": "text", "text": "Rated 4.8 by 1 Cr+ users" },
+        { "kind": "element", "fresh": true, "ref": 300212, "role": "button", "name": "Open App", "attrs": {}, "options": [] },
+        { "kind": "element", "fresh": true, "ref": 300213, "role": "generic", "name": "Continue on web", "attrs": {}, "options": [] }
+      ]
+    }
+  ],
+  "content": {
+    "items": [
+      { "kind": "element", "fresh": false, "ref": 300003, "role": "button", "name": "Go back", "attrs": { "pos": "sticky_top" }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300004, "role": "textbox", "name": "Search \"milk\"", "attrs": { "field": "search", "pos": "sticky_top" }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300006, "role": "button", "name": "Share", "attrs": { "pos": "sticky_top" }, "options": [] },
+      { "kind": "img", "text": "Fast&Up Reload Electrolyte Drink - Lemon Flavour" },
+      { "kind": "element", "fresh": false, "ref": 300011, "role": "link", "name": "Fast&Up", "attrs": {}, "options": [] },
+      { "kind": "heading", "level": 1, "text": "Fast&Up Reload Electrolyte Drink - Lemon Flavour, 20 Effervescent Tablets" },
+      { "kind": "text", "text": "Select Unit" },
+      { "kind": "element", "fresh": false, "ref": 300015, "role": "radio", "name": "20 tablets ₹194", "attrs": { "checked": true }, "options": [] },
+      { "kind": "element", "fresh": false, "ref": 300016, "role": "radio", "name": "2 x 20 tablets ₹379", "attrs": {}, "options": [] },
+      { "kind": "text", "text": "₹194" },
+      { "kind": "text", "text": "MRP ₹349" },
+      { "kind": "text", "text": "44% OFF" },
+      { "kind": "text", "text": "(Inclusive of all taxes)" },
+      { "kind": "element", "fresh": false, "ref": 300019, "role": "generic", "name": "ADD", "attrs": {}, "options": [] }
+    ],
+    "truncated": 0
+  },
+  "offscreen": {
+    "above": 0,
+    "below": 64,
+    "landmarks_below": ["Product Details", "Highlights", "Info", "Similar products", "People also bought"]
+  },
+  "frames": [{ "origin": "https://td.doubleclick.net", "class": "other", "covers": 0 }],
+  "signals": { "cart_count": 0, "price_inr": 194, "out_of_stock": false, "app_wall": true }
+}

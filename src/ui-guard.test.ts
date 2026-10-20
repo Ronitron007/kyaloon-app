@@ -14,11 +14,6 @@ import productSheet from './components/chat/ProductSheet.tsx?raw'
 import toolCards from './components/chat/ToolCards.tsx?raw'
 import userMessageText from './components/chat/UserMessageText.tsx?raw'
 
-/**
- * Spec 04c R11 and R12: these files use kit components and theme classes only.
- * styles = how many style={{ … }} blocks the file may keep. Each one holds a safe-area inset or flex: 1,
- * or styles an enriched-html view, which takes no className. Colors in a style come from CSS variables.
- */
 const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'app/_layout.tsx', source: layout, styles: 1 },
   { file: 'app/sign-in.tsx', source: signIn, styles: 0 },
@@ -43,7 +38,6 @@ describe('04c UI guard', () => {
       expect(source).not.toMatch(/\bcolors\./)
       expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
       expect(source).not.toMatch(/\bActivityIndicator\b/)
-      // Spec 04c R18: gesture-handler 3 has no TextInput, so this component fails when it renders.
       expect(source).not.toMatch(/\bBottomSheetTextInput\b/)
       expect(source.match(/style=\{\{/g)?.length ?? 0).toBe(styles)
     })

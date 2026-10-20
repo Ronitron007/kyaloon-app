@@ -7,12 +7,14 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { Uniwind, useCSSVariable } from 'uniwind'
+import { AgentBrowserHost, createProductionAgent } from '../src/agent/client/production'
 import { ChatProvider } from '../src/components/chat/ChatProvider'
 import { cssColor } from '../src/lib/css-color'
 import { AuthProvider } from '../src/lib/auth-context'
+import { setChatAgentFactory } from '../src/lib/chat-api'
 
-// The app is light only (spec 04c R9).
 Uniwind.setTheme('light')
+setChatAgentFactory(createProductionAgent)
 
 export default function RootLayout() {
   const background = cssColor(useCSSVariable('--color-background'))
@@ -24,6 +26,7 @@ export default function RootLayout() {
             <AuthProvider>
               <ChatProvider>
                 <StatusBar style="dark" />
+                <AgentBrowserHost />
                 <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
               </ChatProvider>
             </AuthProvider>

@@ -110,14 +110,12 @@ async function getJson(path: string, signal: AbortSignal): Promise<FetchResult<u
   }
 }
 
-/** GET /autocomplete. The query is cut to 100 characters. No auth header. */
 export async function fetchAutocomplete(query: string, signal: AbortSignal): Promise<FetchResult<AutocompleteResult>> {
   const q = [...query.trim()].slice(0, MENTION_QUERY_LIMIT).join('')
   const result = await getJson(`/autocomplete?q=${encodeURIComponent(q)}&type=all`, signal)
   return result.ok ? { ok: true, data: parseAutocomplete(result.data) } : result
 }
 
-/** GET /product/:id/chat-context. 404 means the product is no longer listed. */
 export async function fetchProductSheet(id: string, signal: AbortSignal): Promise<FetchResult<ChatProductContext>> {
   const result = await getJson(`/product/${encodeURIComponent(id)}/chat-context`, signal)
   if (!result.ok) return result

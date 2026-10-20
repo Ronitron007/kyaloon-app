@@ -1,20 +1,19 @@
+import type { AgentHello, AgentResume } from '../../../agent/agent-contracts'
 import { MAX_MENTIONS, MESSAGE_TOO_LONG, TOO_MANY_MENTIONS } from '../../mentions/rules'
 import type { WorkerTurnFrame } from './worker-frames'
 
-/** Direct socket protocol, spec 1 sections 6, 8 and 10. */
 export const DIRECT_PROTOCOL = 1
 
 export interface SessionReadyFrame {
   type: 'session_ready'
   protocol: 1
   connection_id: string
-  /** Unix seconds. The server closes the socket with 4401 at this time. */
   expires_at: number
+  advertised: boolean
 }
 
 export interface ResumeBeginFrame {
   type: 'resume_begin'
-  /** Replay starts after this seq. The app rebuilds its provisional content above it. */
   after_seq: number
 }
 
@@ -70,7 +69,13 @@ export function parseSessionReady(raw: Record<string, unknown>): SessionReadyFra
   if (raw.type !== 'session_ready' || raw.protocol !== DIRECT_PROTOCOL) return null
   if (typeof raw.connection_id !== 'string' || raw.connection_id.length === 0) return null
   if (!isSeq(raw.expires_at) || raw.expires_at === 0) return null
-  return { type: 'session_ready', protocol: DIRECT_PROTOCOL, connection_id: raw.connection_id, expires_at: raw.expires_at }
+  return {
+    type: 'session_ready',
+    protocol: DIRECT_PROTOCOL,
+    connection_id: raw.connection_id,
+    expires_at: raw.expires_at,
+    advertised: raw.agent !== undefined,
+  }
 }
 
 export function parseResumeBegin(raw: Record<string, unknown>): ResumeBeginFrame | null {
@@ -88,7 +93,6 @@ export function parseResumeComplete(raw: Record<string, unknown>): ResumeComplet
   return { type: 'resume_complete', replayed_through: raw.replayed_through, resume_seq: raw.resume_seq, turn }
 }
 
-/** A direct terminal turn_end carries the stable cursor. Null when it has none. */
 export function terminalResumeSeq(raw: Record<string, unknown>): number | null {
   return isSeq(raw.resume_seq) ? raw.resume_seq : null
 }
@@ -100,11 +104,11 @@ export function buildDirectChatWsUrl(origin: string, chatId: string): string {
   return url.toString()
 }
 
-export function buildDirectResumeFrame(lastSeq: number, turnId: string | null): DirectResumeFrame {
-  return turnId ? { type: 'resume', last_seq: lastSeq, turn_id: turnId } : { type: 'resume', last_seq: lastSeq }
+export function buildDirectResumeFrame(lastSeq: number, turnId: string | null, hello: AgentHello | null): DirectResumeFrame | AgentResume {
+  const frame: DirectResumeFrame = turnId ? { type: 'resume', last_seq: lastSeq, turn_id: turnId } : { type: 'resume', last_seq: lastSeq }
+  return hello ? { ...frame, agent: hello } : frame
 }
 
-/** Spec 1 section 9, failure handling table. */
 export function classifyDirectClose(code: number | undefined, reason: string | undefined): DirectCloseAction {
   switch (code) {
     case 4401:
@@ -137,7 +141,6 @@ function utf8Bytes(text: string): number {
   return bytes
 }
 
-/** Spec 1 section 10. The server closes the socket with 1008 for a frame that fails these checks. */
 export function checkDirectClientFrame(frame: WorkerTurnFrame): string | null {
   if (utf8Bytes(JSON.stringify(frame)) > MAX_FRAME_BYTES) return TOO_LARGE
   if (frame.type !== 'user_msg') return null

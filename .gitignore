@@ -12,3 +12,5 @@ android/
 .DS_Store
 expo-env.d.ts
 .cursor/hooks/state/
+src/agent/runtime/.build/
+/test-results/

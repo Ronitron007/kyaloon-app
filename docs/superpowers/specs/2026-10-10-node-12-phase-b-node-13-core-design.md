@@ -66,7 +66,7 @@ Decision: vendor Playwright's reader. Its full-page output needs the visible-are
 
 | Source | License | Take | Change |
 |---|---|---|---|
-| Playwright v1.64.0: `injected/src/{ariaSnapshot,roleUtils,domUtils,ariaSnapshotDistiller}.ts`, `isomorphic/{ariaSnapshot,ariaSnapshotRenderer,stringUtils,cssTokenizer}.ts` | Apache-2.0, with NOTICE | The aria tree, roles and names, visibility, the AI-mode distiller | Relative imports instead of `@isomorphic/*`. A local type in place of the `yaml` type import. Integer refs from our registry. Each change is listed in `vendor/playwright/README.md`. |
+| Playwright v1.64.0: `injected/src/{ariaSnapshot,roleUtils,domUtils,ariaSnapshotDistiller}.ts`, `isomorphic/{ariaSnapshot,ariaSnapshotRenderer,stringUtils,cssTokenizer,yaml}.ts` | Apache-2.0, with NOTICE | The aria tree, roles and names, visibility, the AI-mode distiller | Relative imports instead of `@isomorphic/*`. A local type in place of the `yaml` type import. Integer refs from our registry. Each change is listed in `vendor/playwright/README.md`. |
 | Playwright `injectedScript.ts` (`checkElementStates`, `expectHitTarget`) | Apache-2.0 | Visible, stable, hit-test and enabled checks | Ported as functions, without the retry loop |
 | page-agent `clickElement` | MIT | The W3C pointer and mouse event order | Reference only |
 | browser-use `_build_search_page_js` | MIT | The text search of `extract` and `scroll_to_text` | Reference only |
@@ -128,8 +128,9 @@ The types live in `src/agent/runtime/bridge.ts` (zod) and in `RuntimeBridgeTypes
 ### 5.1 Refs
 
 - Swift keeps one document counter per controller. It rises on every main-frame commit in any tab. `ref_base = counter × 100,000`.
-- The runtime keeps the first `ref_base` it receives in each document. A ref is `ref_base + n`, where `n` is Playwright's per-document counter.
-- Playwright caches each element's ref on the element's wrapper in the private world, so a ref stays the same between reads while the element lives. The page cannot see the cache.
+- The runtime keeps the `ref_base` of the call that gives the first ref in each document. Before the first ref, each call sets the base again. So a late call of the old document that gives no ref does not keep the old base. A ref is `ref_base + n`. `n` counts the elements that the runtime has shown in this document, in reply order. The shown elements are the element items of each `observe` and the lines of each `find_elements`. A node that no reply shows gets no number.
+- The runtime keeps the number of each element in a `WeakMap` in the private world. So a ref stays the same between reads while the element lives. The page cannot see the map.
+- A document has 99,999 refs. When they are used up, a new element appears as a `text` item with no ref. A `find_elements` line then has no number. The runtime does not throw. The model can still target such an element by selector or by point.
 - A ref from an earlier document matches nothing and returns `not_run`, reason `ref_unknown`. Without the base, ref 12 of the old page could hit a different element on the new page.
 
 ### 5.2 Reading the page
@@ -155,6 +156,7 @@ Signals in phase B: `cart_count`, `price_inr`, `out_of_stock`, `challenge`, `log
 - Secret classes (contract `SECRET_FIELD_CLASSES`): `password`, `otp`, `card`, `cvv`, `upi_pin`, `pan`, `aadhaar`. A field gets a class from `type`, `autocomplete`, `inputmode`, `maxlength` groups, and its name, id, label and placeholder.
 - The value of a secret field is `{{secret}}` when it is not empty. A `password` field never shows a value.
 - `input_text` into a secret field or a `search` field returns `not_run`, reason `field_not_allowed`. The user types secrets in a handoff (#71, #73). Site search stays forbidden (#32).
+- `select_option` on a secret select returns `not_run`, reason `field_not_allowed`. So does a `press_key` that changes a value (ArrowUp, ArrowDown, Backspace, Delete) on a secret field. A read or a text match never reads the value of a field. A field gives no page text: an input, a text area, a select, or an element with `contenteditable`. Its value reaches the model only through the field path, masked when it is a secret.
 
 ### 5.5 Targets and actionability
 
@@ -198,7 +200,7 @@ After an action whose registry row has `settle: 'auto'`, unless the action has `
 - **Composer.** `ObservationComposer` renders format 2 from `PageFacts`, the runtime parts and the step's reads, and prunes to the budget in the release 4 order: content static text from the end, content elements from the end, landmarks, then read text. Target 8,000 units, maximum 16,000. The whole reply stays under 60 KiB, which leaves room for node 21's `[last]` within the 64 KiB result cap.
 - **Dead-tab watchdog.** A tab whose runtime has not answered for 120 s is rebuilt on its last committed GET page, when `TabRecovery.mayReload` allows it. Otherwise the action is `outcome_unknown`, reason `no_response`, detail `tab_unresponsive`, and the tab stays as it is.
 - **Scene observer.** On `willDeactivate` or `didEnterBackground`, the running action ends as `outcome_unknown`, reason `app_backgrounded`. No new action starts until `didBecomeActive`. Spec rule 1.4.3 becomes "a GCD timer on the steady clock (`DispatchTime`), never `Task.sleep`".
-- **Highlight box.** Before `click`, `input_text`, `select_option`, `hover` and a `press_key` with a target, Swift calls `locate` and draws a native box over the rect for 600 ms. Nothing goes into the page DOM.
+- **Highlight box.** After an ok `click`, `input_text`, `select_option`, `hover` or `press_key` with a target, Swift calls `locate`. It draws a native box over the rect for 600 ms. `locate` never scrolls, so the box lands where the action left the element. A refused action gets no box. The native overlay draws nothing for a rect outside the web view. Nothing goes into the page DOM.
 
 ## 7. Rules and their reasons
 
@@ -238,7 +240,7 @@ Fixture pages are synthetic copies of the structures seen in the spike: a Blinki
 
 | ID | Decision | Rejected |
 |---|---|---|
-| P1 | Vendor 8 Playwright files at v1.64.0 | page-agent (DOM writes, missed the dialog); the 328 KB prebuilt Playwright script (230 KB unused, private constructor, no way to change refs) |
+| P1 | Vendor 9 Playwright files at v1.64.0. The 9th file is `isomorphic/yaml.ts`, because `ariaSnapshotRenderer.ts` imports its two escape functions. | page-agent (DOM writes, missed the dialog); the 328 KB prebuilt Playwright script (230 KB unused, private constructor, no way to change refs) |
 | P2 | Refs `ref_base + n` with a per-controller document counter | Refs that restart at 1 on each page |
 | P3 | The runtime returns structured parts, and Swift renders the text | The runtime renders the text, so the budget logic would sit in two places |
 | P4 | One script in the main frame, no `signals.js`, no message handler in phase B | A script in every frame, and a handler that nothing uses yet |

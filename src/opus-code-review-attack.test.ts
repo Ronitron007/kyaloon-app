@@ -1,6 +1,3 @@
-// Adversarial scenarios from internal/opus-code-review.md (subagent bc-d817d896-36f2-5589-b9a2-7e4d78010286).
-// Ran against kyaloon-ios-chat@d30d5d6 via absolute imports: A1, A2, C, D, E fail; the positive case passes.
-// Drop into src/ as-is; imports are relative to src/.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatSession } from './lib/chat/stream/ChatSession'
 import { makeEmptyEntry, reduceEntry } from './lib/chat/reduce-entry'
@@ -137,7 +134,6 @@ describe('E: preconnect on an existing chat, send before the sentinel', () => {
     ws.emit({ type: 'turn_end', seq: 40 })
     ws.emit({ type: 'turn_end', turn_id: 'turn-1', seq: 42 })
     await done
-    // Needs preconnect(lastSeq) to pass the first half.
     expect({ resume_last_seq: resume.last_seq, rendered: render(events) }).toEqual({ resume_last_seq: 40, rendered: [] })
   })
 })

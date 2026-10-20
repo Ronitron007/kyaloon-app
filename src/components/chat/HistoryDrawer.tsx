@@ -19,7 +19,6 @@ export interface HistoryDrawerProps {
   onSignOut: () => void
 }
 
-/** The content of the history drawer on the right side (spec chat shell R9 to R14). */
 export function HistoryDrawer({ isOpen, conversations, activeChatId, drafts, email, onSelect, onNewChat, onSignOut }: HistoryDrawerProps) {
   const insets = useSafeAreaInsets()
   const [showAll, setShowAll] = useState(false)
@@ -30,7 +29,6 @@ export function HistoryDrawer({ isOpen, conversations, activeChatId, drafts, ema
   ]).map(cssColor)
   const { rows, hiddenCount } = historyRows(conversations, showAll)
 
-  // Spec chat shell R10: the list goes back to the short list when the drawer closes.
   useEffect(() => {
     if (!isOpen) setShowAll(false)
   }, [isOpen])
@@ -69,7 +67,6 @@ export function HistoryDrawer({ isOpen, conversations, activeChatId, drafts, ema
         ) : null}
       </ScrollView>
 
-      {/* Mirrored from the reference for a drawer on the right: the gear at the inner edge, "Chat" at the outer edge. */}
       <View className="flex-row items-center justify-between px-4 pt-2">
         <Menu>
           <Menu.Trigger asChild>

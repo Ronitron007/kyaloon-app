@@ -1,0 +1,4 @@
+status=0
+node scripts/comment-lint/cli.mts ts || status=1
+node scripts/comment-lint/cli.mts swift || status=1
+exit $status

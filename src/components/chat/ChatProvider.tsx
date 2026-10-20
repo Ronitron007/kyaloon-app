@@ -3,7 +3,8 @@ import { router } from 'expo-router'
 import { chatInitKey, leavesSignedInAccount } from '../../lib/auth-user'
 import * as Crypto from 'expo-crypto'
 import { useAuth } from '../../lib/auth-context'
-import { chatApi, setChatAuthFailedHandler } from '../../lib/chat-api'
+import { bindChatAgent, chatApi, setChatAuthFailedHandler, setChatRunListener } from '../../lib/chat-api'
+import type { AgentClient, AgentControls } from '../../agent/client'
 import {
   clearAccountDeviceState,
   forgetLastActiveChat,
@@ -23,7 +24,7 @@ import type {
 import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
 import { entryFromHistory } from '../../lib/chat/history-entry'
-import { makeEmptyEntry, reduceEntry } from '../../lib/chat/reduce-entry'
+import { makeEmptyEntry, reduceEntry, reduceRunEvent } from '../../lib/chat/reduce-entry'
 import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
 import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
@@ -52,6 +53,8 @@ async function resyncOn409(
   }
 }
 
+type ChatAgent = AgentControls & Pick<AgentClient, 'userId'>
+
 interface ChatContextType {
   chats: Map<string, ChatEntry>
   activeChatId: string | null
@@ -60,7 +63,6 @@ interface ChatContextType {
   isInitialized: boolean
   isHistoryOpen: boolean
   setHistoryOpen: (open: boolean) => void
-  /** Unsent text for each chat, in memory only (spec chat shell R19 to R22). */
   drafts: ReadonlyMap<string, ChatDraft>
   loadDraft: (key: string) => ChatDraft | undefined
   saveDraft: (key: string, draft: ChatDraft | null) => void
@@ -71,6 +73,7 @@ interface ChatContextType {
   switchConversation: (chatId: string) => Promise<void>
   createConversation: () => void
   endActiveChat: () => void
+  agent: ChatAgent | null
 }
 
 const ChatContext = createContext<ChatContextType | null>(null)
@@ -92,7 +95,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [isInitialized, setIsInitialized] = useState(false)
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ChatDraft>>(() => new Map())
-  // The composer reads a draft right after it saves one, before React renders again.
+  const [agent, setAgent] = useState<ChatAgent | null>(null)
   const draftsRef = useRef(drafts)
   const seenAuthId = useRef<string | null | undefined>(undefined)
   const getTokenRef = useRef(getToken)
@@ -107,6 +110,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setChatAuthFailedHandler(() => { router.replace('/sign-in') })
     return () => setChatAuthFailedHandler(null)
+  }, [])
+
+  useEffect(() => {
+    setChatRunListener((chatId, event, runId) => { setChats(prev => reduceRunEvent(prev, chatId, event, runId)) })
+    return () => setChatRunListener(null)
   }, [])
 
   useEffect(() => { void removeLegacyDeviceProfile() }, [])
@@ -145,9 +153,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         try {
           const { conversations: next } = await chatApi.history(user.id, token)
           if (!cancelled) setConversations(next)
-        } catch {
-          // An empty history list still leaves the composer usable.
-        }
+        } catch {}
 
         const lastId = await readLastActiveChat(user.id)
         if (lastId) {
@@ -176,6 +182,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const nextId = chatInitKey(user?.id)
     if (seenAuthId.current === undefined) {
       seenAuthId.current = nextId
+      setAgent(bindChatAgent(nextId, false))
       return
     }
     if (seenAuthId.current === nextId) return
@@ -191,7 +198,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setIsHistoryOpen(false)
     draftsRef.current = new Map()
     setDrafts(draftsRef.current)
-    if (leavesSignedInAccount(previousId, nextId)) void clearAccountDeviceState()
+    const leaving = leavesSignedInAccount(previousId, nextId)
+    setAgent(bindChatAgent(nextId, leaving))
+    if (leaving) void clearAccountDeviceState(previousId ?? null)
   }, [user?.id, authLoading])
 
   useEffect(() => {
@@ -217,7 +226,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const chatId = activeChatIdRef.current ?? (draftChatIdRef.current ??= Crypto.randomUUID())
     preconnectUserIdRef.current = userId
     const version = chatsRef.current.get(chatId)?.version ?? 0
-    try { chatApi.preconnect(chatId, userId, getTokenRef.current(), version) } catch { /* send() cold-opens */ }
+    try { chatApi.preconnect(chatId, userId, getTokenRef.current(), version) } catch {}
   }, [authLoading, currentUserId])
 
   useEffect(() => {
@@ -225,7 +234,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     preconnectActive()
   }, [isInitialized, preconnectActive])
 
-  /** Spec 1 section 8: load the server history again, so a new turn does not resume from a stale cursor. */
   const reloadEntry = useCallback(async (chatId: string, userId: string): Promise<ChatEntry | null> => {
     try {
       const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
@@ -310,7 +318,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (existing?.isStreaming && existing.messages.length > 0) return
     let versionAtSend = existing?.version ?? 0
     if (needsReloadBeforeSend(existing)) {
-      // On failure, the send goes ahead. The session drops replayed rows that are not part of the new turn.
       const reloaded = await reloadEntry(chatId, userId)
       if (reloaded) versionAtSend = reloaded.version
     }
@@ -429,7 +436,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }))
   }, [activeChatId, chats, submitToolUse, updateEntry])
 
-  /** Spec 1 section 9: send the failed turn again with the same turn id, so the server can dedupe it. */
   const retryLastTurn = useCallback(async () => {
     const chatId = activeChatId
     const userId = currentUserId()
@@ -525,6 +531,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     switchConversation,
     createConversation,
     endActiveChat,
+    agent,
   }), [
     chats,
     activeChatId,
@@ -542,6 +549,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     switchConversation,
     createConversation,
     endActiveChat,
+    agent,
   ])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>

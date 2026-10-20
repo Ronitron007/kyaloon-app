@@ -4,8 +4,6 @@ import type { AccessCheck } from '../direct-http'
 import type { ChatStreamEvent } from './events'
 import { DirectChatSession, type AppLifecycle, type DirectChatSessionDeps } from './DirectChatSession'
 
-/** Fakes for the DirectChatSession tests. No test runs in this file. */
-
 export const CHAT_ID = '11111111-1111-4111-8111-111111111111'
 export const ORIGIN = 'https://chat.example.com'
 export const NOW_S = 1_800_000_000
@@ -30,7 +28,6 @@ export class FakeSocket {
 
   send(data: string) { this.sent.push(data) }
 
-  /** A close that the app asks for. */
   close(code?: number, reason?: string) {
     if (this.readyState === 3) return
     this.readyState = 3
@@ -38,7 +35,6 @@ export class FakeSocket {
     this.onclose?.({ code: code ?? 1000, reason: reason ?? '' })
   }
 
-  /** A close that the server or the network causes. */
   serverClose(code: number, reason = '') {
     this.readyState = 3
     this.onclose?.({ code, reason })
@@ -55,7 +51,6 @@ export class FakeSocket {
     return this.sent.map(raw => JSON.parse(raw) as Record<string, unknown>)
   }
 
-  /** Open the socket and send session_ready. */
   ready(expiresAt = NOW_S + 3600, connectionId = 'conn-1') {
     this.open()
     this.emit({ type: 'session_ready', protocol: 1, connection_id: connectionId, expires_at: expiresAt })
@@ -125,7 +120,6 @@ export function latest(): FakeSocket {
   return socket
 }
 
-/** Run pending promise work and zero-delay timers under fake timers. */
 export async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0)
 }

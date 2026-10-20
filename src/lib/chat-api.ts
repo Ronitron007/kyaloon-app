@@ -1,25 +1,34 @@
 import * as Crypto from 'expo-crypto'
 import { isAuthRetryableFetchError, type AuthError, type Session } from '@supabase/supabase-js'
+import type { AgentClient } from '../agent/client'
 import type { ChatHistoryResponse, HistoryResponse } from './chat-types'
 import { apiBase } from './api-base'
 import { appLifecycle } from './app-lifecycle'
 import { supabase } from './supabase'
+import { createAgentBinding, type AgentFactory } from './chat/agent-binding'
 import { createChatAuth, type AuthSource, type AuthSourceResult } from './chat/auth-coordinator'
 import { ChatHttpError } from './chat/direct-http'
 import { createChatSocket } from './chat/socket'
 import { resolveChatTransport } from './chat/transport-config'
 import { ChatSession } from './chat/stream/ChatSession'
 import type { ChatTransportSession } from './chat/stream/ChatTransportSession'
+import type { RunEvent } from './chat/stream/events'
 import { ChatTurnError, DirectChatSession } from './chat/stream/DirectChatSession'
 
 let onChatAuthFailed: (() => void) | null = null
 
-/** The chat screen registers this. A failed auth retry shows sign-in. */
 export function setChatAuthFailedHandler(handler: (() => void) | null): void {
   onChatAuthFailed = handler
 }
 
-/** Spec 1 section 11: one value selects one transport for the socket, the list and the get. */
+type RunListener = (chatId: string, event: RunEvent, runId: string) => void
+
+let onChatRunEvent: RunListener | null = null
+
+export function setChatRunListener(listener: RunListener | null): void {
+  onChatRunEvent = listener
+}
+
 const chatTransport = resolveChatTransport({
   chatApiUrl: process.env.EXPO_PUBLIC_CHAT_API_URL,
   apiBase: apiBase(),
@@ -51,7 +60,6 @@ const supabaseAuthSource: AuthSource = {
 
 const chatAuth = createChatAuth(supabaseAuthSource)
 
-/** An invalid EXPO_PUBLIC_CHAT_API_URL makes chat unavailable. It never falls back to Railway. */
 class UnavailableChatSession implements ChatTransportSession {
   readonly isOpen = false
   readonly isClosed = false
@@ -101,6 +109,7 @@ async function chatGet<T>(path: string, token: string): Promise<T> {
 }
 
 const sessions = new Map<string, ChatTransportSession>()
+const agents = createAgentBinding<AgentClient>()
 
 function sessionKey(userId: string, chatId: string): string {
   return `${userId}::${chatId}`
@@ -125,7 +134,6 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       auth: chatAuth,
       createWebSocket: createChatSocket,
       makeTurnId: () => Crypto.randomUUID(),
-      // Phase 1: the RealDose get. Its version is a safe start, because the Worker clamps it to the stable boundary.
       fetchResumeSeq: async id => {
         const token = await chatAuth.token(userId)
         if (token.kind !== 'token') throw new Error('no session for the cursor reload')
@@ -136,6 +144,8 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       onAuthFailed: () => { onChatAuthFailed?.() },
       onChatIdChange,
       log: (event, fields) => { console.info(event, fields) },
+      agent: () => agents.current(userId),
+      onRunEvent: (id, event, runId) => { onChatRunEvent?.(id, event, runId) },
     })
   }
   return new ChatSession({
@@ -164,6 +174,7 @@ export const chatApi = {
     const key = sessionKey(userId, chatId)
     const cached = sessions.get(key)
     if (cached && !cached.isClosed) {
+      agents.retain(userId, chatId)
       if (cached instanceof ChatSession) cached.setAuthToken(authToken)
       return cached
     }
@@ -182,10 +193,7 @@ export const chatApi = {
   closeSession: (chatId: string, userId: string): void => {
     const key = sessionKey(userId, chatId)
     const session = sessions.get(key)
-    if (session) {
-      session.close()
-      sessions.delete(key)
-    }
+    if (session && agents.closeSession(userId, chatId, session) === 'closed') sessions.delete(key)
   },
 
   closeAllSessions: (): void => {
@@ -193,7 +201,6 @@ export const chatApi = {
     sessions.clear()
   },
 
-  /** POST /chat/get on the RealDose API. Phase 1 keeps chat HTTP there in both modes. */
   get: async (chat_id: string, user_id: string, _version?: number, token?: string | null): Promise<ChatHistoryResponse> => {
     if (chatTransport.kind === 'invalid') throw misconfigured()
     return chatPost<ChatHistoryResponse>('/chat/get', { chat_id, user_id }, token || undefined)
@@ -203,4 +210,17 @@ export const chatApi = {
     if (chatTransport.kind === 'invalid') throw misconfigured()
     return chatGet<HistoryResponse>('/chat/history', token)
   },
+}
+
+export function refreshAgentSessions(userId: string): void {
+  for (const [key, session] of sessions) {
+    if (key.startsWith(sessionKey(userId, '')) && session instanceof DirectChatSession) session.refreshAgent()
+  }
+}
+
+export const setChatAgentFactory = (factory: AgentFactory<AgentClient> | null): void => agents.setFactory(factory)
+
+export function bindChatAgent(userId: string | null, leaving: boolean): AgentClient | null {
+  if (chatTransport.kind !== 'direct') return null
+  return agents.bind(userId, leaving, (chatId, owner) => { chatApi.preconnect(chatId, owner) })
 }

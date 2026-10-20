@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Example Whey Protein 2 lb</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, Helvetica, sans-serif; color: #1f1f1f; font-size: 14px; }
+  .store { position: sticky; top: 0; z-index: 5; padding: 10px 12px; background: #fff; border-bottom: 1px solid #ddd; font-weight: 600; }
+  h1 { font-size: 18px; line-height: 24px; padding: 12px; }
+  .price { padding: 0 12px; font-weight: 600; }
+  .variants { display: flex; gap: 12px; padding: 12px; }
+  .add { display: inline-block; padding: 10px 28px; border: 1px solid #0c831f; border-radius: 6px; color: #0c831f; font-weight: 600; cursor: pointer; }
+  .add.sold { border-color: #999; color: #999; }
+  .size { display: block; padding: 8px 12px; }
+  .offers { display: inline-block; margin: 8px 12px; padding: 4px 8px; background: #eef; cursor: help; }
+  form { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+  form input { height: 36px; padding: 0 8px; }
+  section { min-height: 520px; padding: 12px; border-top: 8px solid #f3f3f3; }
+  h2 { font-size: 16px; margin-bottom: 8px; }
+  p { line-height: 20px; margin-bottom: 8px; }
+  .end { padding: 12px; }
+</style>
+</head>
+<body>
+<header class="store">Example Store</header>
+<h1>Example Whey Protein, Chocolate, 2 lb</h1>
+<div class="price">&#8377;2,499</div>
+<div class="variants">
+  <div class="add sold" data-variant="1kg">Notify me</div>
+  <div class="add" data-add>ADD</div>
+</div>
+<label class="size">Pack size
+  <select id="size">
+    <option>1 lb</option>
+    <option>2 lb</option>
+    <option>4 lb</option>
+  </select>
+</label>
+<span class="offers" id="offers">Offers</span>
+<form id="ask">
+  <input id="asker" placeholder="Your name">
+  <input id="question" placeholder="Your question">
+  <button type="submit">Send</button>
+  <button type="button" hidden>Old offer</button>
+</form>
+
+<section>
+  <h2>Product Details</h2>
+  <p>Example Whey Protein gives 24 g of protein per scoop. Mix one scoop with 200 ml of water or milk after a workout.</p>
+  <p>Store in a cool and dry place. Close the lid after use.</p>
+</section>
+
+<section>
+  <h2>Ingredients</h2>
+  <p>Whey protein concentrate, whey protein isolate, cocoa powder, emulsifier, sweetener.</p>
+</section>
+
+<section>
+  <h2>Reviews</h2>
+  <p>Mixes well and tastes good.</p>
+  <p>Good value for the price.</p>
+</section>
+
+<section>
+  <h2>Similar products</h2>
+  <p>Example Whey Protein, Vanilla, 2 lb</p>
+</section>
+
+<p class="end">End of the page</p>
+
+<script>
+  const state = { log: [], adds: 0, notifies: 0, hovers: 0, submits: 0, changes: [] }
+  window.__state = state
+  const add = document.querySelector('[data-add]')
+  for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    add.addEventListener(type, () => state.log.push(type))
+  }
+  add.addEventListener('click', () => { state.adds += 1 })
+  document.querySelector('[data-variant]').addEventListener('click', () => { state.notifies += 1 })
+  document.querySelector('#offers').addEventListener('mouseover', () => { state.hovers += 1 })
+  document.querySelector('#size').addEventListener('change', (event) => { state.changes.push(event.target.value) })
+  document.querySelector('#ask').addEventListener('submit', (event) => {
+    event.preventDefault()
+    state.submits += 1
+  })
+</script>
+</body>
+</html>

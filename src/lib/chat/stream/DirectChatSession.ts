@@ -1,7 +1,8 @@
+import type { AgentHello } from '../../../agent/agent-contracts'
 import type { ChatAuth, ChatTokenResult } from '../auth-coordinator'
 import type { AccessCheck } from '../direct-http'
 import type { ChatSocketOptions } from './ChatSession'
-import type { ChatTransportSendRequest, ChatTransportSession } from './ChatTransportSession'
+import type { AgentLink, ChatTransportSendRequest, ChatTransportSession, SessionAgent } from './ChatTransportSession'
 import {
   buildDirectChatWsUrl,
   buildDirectResumeFrame,
@@ -14,12 +15,11 @@ import {
   type DirectCloseAction,
   type ResumeCompleteFrame,
 } from './direct-frames'
-import type { ChatStreamEvent } from './events'
+import type { ChatStreamEvent, RunEvent } from './events'
 import { buildWorkerTurnFrame, isOutboundTextEcho, workerFrameToEvent, type WorkerTurnFrame } from './worker-frames'
 
 export type ChatTurnErrorKind = 'retryable' | 'auth' | 'unavailable' | 'invalid' | 'closed' | 'config'
 
-/** A turn that ended with no answer. The kind tells the chat screen what to offer. */
 export class ChatTurnError extends Error {
   readonly kind: ChatTurnErrorKind
 
@@ -36,24 +36,22 @@ export interface AppLifecycle {
 }
 
 export interface DirectChatSessionDeps {
-  /** HTTPS origin of the Worker, from EXPO_PUBLIC_CHAT_API_URL. */
   origin: string
   chatId: string
   userId: string
   auth: ChatAuth
   createWebSocket: (url: string, protocols?: string | string[], options?: ChatSocketOptions) => WebSocket
   makeTurnId: () => string
-  /** GET /v1/chat/access with the token of the failed upgrade. Phase 2 only. */
   checkAccess?: (chatId: string, token: string) => Promise<AccessCheck>
-  /** resume_seq of a new history get. The session uses it once after invalid_cursor. */
   fetchResumeSeq: (chatId: string) => Promise<number>
   lifecycle?: AppLifecycle
   onAuthFailed?: () => void
   onChatIdChange?: (oldId: string, newId: string) => void
   random?: () => number
   now?: () => number
-  /** Structured events only. Never pass a token, a header, or a frame body. */
   log?: (event: string, fields: Record<string, unknown>) => void
+  agent?: () => SessionAgent | null
+  onRunEvent?: (chatId: string, event: RunEvent, runId: string) => void
 }
 
 export const SETUP_DEADLINE_MS = 15_000
@@ -84,10 +82,13 @@ interface Connection {
   setupTimer: ReturnType<typeof setTimeout> | null
   renewTimer: ReturnType<typeof setTimeout> | null
   startedAt: number
-  /** after_seq of resume_begin. The rebuild waits for resume_complete. */
   rebuildAfter: number | null
-  /** Replayed rows. They wait for resume_complete, which says whether they belong to the open turn. */
   replay: Array<Record<string, unknown>>
+  agent: SessionAgent | null
+  hello: AgentHello | null
+  advertised: boolean
+  link: AgentLink | null
+  run: string | null
 }
 
 interface OpenTurn {
@@ -96,14 +97,11 @@ interface OpenTurn {
   onEvent: (event: ChatStreamEvent) => void
   resolve: () => void
   reject: (error: Error) => void
-  /** Texts of the user row, used to drop its echo while its seq is not known. */
   echoTexts: Map<string, number>
-  /** Seq of the user row of this turn, from turn_begin or the first echo. */
   triggerSeq: number | null
   timer: ReturnType<typeof setTimeout> | null
 }
 
-/** One recovery cycle ends at the next resume_complete. */
 interface RecoveryCycle {
   attempt: number
   refreshUsed: boolean
@@ -128,11 +126,6 @@ function textCounts(frame: WorkerTurnFrame): Map<string, number> {
   return counts
 }
 
-/**
- * Chat session on the Worker direct route (spec 1 sections 6, 8 and 9).
- * One socket at a time. The Connection object is the generation guard:
- * a callback of a replaced or closed socket finds `this.conn !== conn` and does nothing.
- */
 export class DirectChatSession implements ChatTransportSession {
   chatId: string
   private readonly deps: DirectChatSessionDeps
@@ -149,6 +142,7 @@ export class DirectChatSession implements ChatTransportSession {
   private foreground: boolean
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectDue = false
+  private refreshDue = false
 
   constructor(deps: DirectChatSessionDeps) {
     this.deps = deps
@@ -166,7 +160,6 @@ export class DirectChatSession implements ChatTransportSession {
   get isOpen(): boolean { return this.conn?.socket?.readyState === SOCKET_OPEN }
   get isClosed(): boolean { return this.closed }
   get inFlight(): boolean { return this.turn !== null }
-  /** The stable resume cursor. Only resume_seq values move it. */
   get confirmedSeq(): number { return this.stableSeq }
 
   preconnect(lastSeq = 0): void {
@@ -174,6 +167,11 @@ export class DirectChatSession implements ChatTransportSession {
     if (lastSeq > this.stableSeq) this.stableSeq = lastSeq
     if (this.conn || this.turn) return
     void this.connect()
+  }
+
+  refreshAgent(): void {
+    this.refreshDue = true
+    this.applyRefresh()
   }
 
   send(request: ChatTransportSendRequest, onEvent: (event: ChatStreamEvent) => void): Promise<void> {
@@ -196,12 +194,10 @@ export class DirectChatSession implements ChatTransportSession {
       if (!conn) {
         void this.connect()
       } else if (conn.phase === 'ready' && this.sentTurnIds.has(id)) {
-        // A retry of a turn that went out before: ask the server for its status on a new socket.
         this.replaceConnection(conn, 'resume_turn')
       } else if (conn.phase === 'ready') {
         this.sendTurn(conn, turn)
       }
-      // A socket in setup asks for the turn status at resume_complete.
     })
   }
 
@@ -229,7 +225,7 @@ export class DirectChatSession implements ChatTransportSession {
   private async connect(): Promise<void> {
     if (this.closed) return
     if (!this.foreground) {
-      if (this.turn) this.reconnectDue = true
+      if (this.wanted()) this.reconnectDue = true
       return
     }
     this.clearReconnectTimer()
@@ -245,6 +241,11 @@ export class DirectChatSession implements ChatTransportSession {
       startedAt: this.now(),
       rebuildAfter: null,
       replay: [],
+      agent: null,
+      hello: null,
+      advertised: false,
+      link: null,
+      run: null,
     }
     this.conn = conn
     const result = await this.deps.auth.token(this.userId)
@@ -255,6 +256,9 @@ export class DirectChatSession implements ChatTransportSession {
       return
     }
     conn.token = result.token
+    conn.agent = this.deps.agent?.() ?? null
+    conn.hello = await this.helloOf(conn.agent)
+    if (this.conn !== conn || this.closed) return
     let socket: WebSocket
     try {
       socket = this.deps.createWebSocket(
@@ -276,10 +280,19 @@ export class DirectChatSession implements ChatTransportSession {
     socket.onmessage = (event: MessageEvent) => {
       if (this.conn === conn) this.onMessage(conn, event.data)
     }
-    socket.onerror = () => { /* onclose decides */ }
+    socket.onerror = () => {}
     socket.onclose = (event: CloseEvent) => {
       if (this.conn !== conn) return
       this.lose(conn, classifyDirectClose(event?.code, event?.reason))
+    }
+  }
+
+  private async helloOf(agent: SessionAgent | null): Promise<AgentHello | null> {
+    if (!agent) return null
+    try {
+      return await agent.hello()
+    } catch {
+      return null
     }
   }
 
@@ -289,11 +302,10 @@ export class DirectChatSession implements ChatTransportSession {
       return
     }
     if (result.kind === 'signed_out') {
-      this.deps.onAuthFailed?.()
+      this.askSignIn()
       this.failTurn(new ChatTurnError('auth', SIGN_IN_TEXT))
       return
     }
-    // wrong_user: the account changed. ChatProvider closes this session.
     this.failTurn(new ChatTurnError('closed', CLOSED_TEXT))
   }
 
@@ -307,6 +319,7 @@ export class DirectChatSession implements ChatTransportSession {
     }
     if (!isRecord(parsed) || typeof parsed.type !== 'string') return
     const frame = parsed
+    if (conn.link && conn.agent?.receive(conn.link, frame) === 'consumed') return
     if (frame.type === 'error') {
       this.onErrorFrame(conn, frame)
       return
@@ -320,7 +333,7 @@ export class DirectChatSession implements ChatTransportSession {
       return
     }
     if (conn.phase === 'resuming') this.onResumeFrame(conn, frame)
-    else if (conn.phase === 'ready') this.onLiveFrame(frame)
+    else if (conn.phase === 'ready') this.onLiveFrame(conn, frame)
   }
 
   private onHandshakeFrame(conn: Connection, frame: Record<string, unknown>): void {
@@ -332,11 +345,13 @@ export class DirectChatSession implements ChatTransportSession {
     }
     conn.expiresAt = ready.expires_at
     conn.connectionId = ready.connection_id
+    conn.advertised = ready.advertised
+    if (!ready.advertised) conn.hello = null
     conn.phase = 'resuming'
     this.scheduleRenewal(conn)
     const turn = this.turn
     if (turn && turn.triggerSeq === null) turn.echoTexts = textCounts(turn.frame)
-    this.sendJson(conn, buildDirectResumeFrame(this.stableSeq, turn ? turn.id : null))
+    this.sendJson(conn, buildDirectResumeFrame(this.stableSeq, turn ? turn.id : null, conn.hello))
   }
 
   private onResumeFrame(conn: Connection, frame: Record<string, unknown>): void {
@@ -355,17 +370,20 @@ export class DirectChatSession implements ChatTransportSession {
         this.protocolFailure(conn)
         return
       }
-      this.onResumeComplete(conn, complete)
+      this.onResumeComplete(conn, complete, frame)
       return
     }
-    // Replay content waits for resume_complete. A preconnect without a turn drops it.
     if (this.turn) conn.replay.push(frame)
   }
 
-  private onResumeComplete(conn: Connection, complete: ResumeCompleteFrame): void {
+  private onResumeComplete(conn: Connection, complete: ResumeCompleteFrame, raw: Record<string, unknown>): void {
     this.clearTimer(conn.setupTimer)
     conn.setupTimer = null
     conn.phase = 'ready'
+    if (conn.agent && conn.connectionId !== null) {
+      conn.link = this.linkFor(conn, conn.connectionId)
+      conn.agent.receive(conn.link, raw)
+    }
     this.stableSeq = complete.resume_seq
     this.cycle = freshCycle()
     const turn = this.turn
@@ -377,13 +395,14 @@ export class DirectChatSession implements ChatTransportSession {
     })
     const replay = conn.replay
     conn.replay = []
-    if (!turn) return
+    if (!turn) {
+      this.applyRefresh()
+      return
+    }
     if (conn.rebuildAfter !== null) turn.onEvent({ type: 'rebuild', after_seq: conn.rebuildAfter })
     if (status === 'not_found') {
-      // The server has no trigger for this turn, so no replayed row is part of it.
       if (replay.length > 0) this.log('chat_direct.replay_not_for_turn', { frames: replay.length })
     } else {
-      // Replay content does not reset the turn timer.
       for (const frame of replay) this.forwardContent(turn, frame, false)
     }
     switch (status) {
@@ -405,9 +424,12 @@ export class DirectChatSession implements ChatTransportSession {
     }
   }
 
-  private onLiveFrame(frame: Record<string, unknown>): void {
+  private onLiveFrame(conn: Connection, frame: Record<string, unknown>): void {
     const turn = this.turn
-    if (!turn) return
+    if (!turn) {
+      this.onRunFrame(conn, frame)
+      return
+    }
     if (frame.type === 'turn_begin') {
       if (frame.turn_id === turn.id && typeof frame.seq === 'number') turn.triggerSeq = frame.seq
       this.armTurnTimer(turn)
@@ -436,6 +458,29 @@ export class DirectChatSession implements ChatTransportSession {
     if (live) this.armTurnTimer(turn)
     if ((event.type === 'text' || event.type === 'reasoning') && seq !== undefined) turn.onEvent({ ...event, seq })
     else turn.onEvent(event)
+  }
+
+  private onRunFrame(conn: Connection, frame: Record<string, unknown>): void {
+    const listener = this.deps.onRunEvent
+    if (!listener || !this.held()) return
+    if (frame.type === 'turn_begin') {
+      if (typeof frame.turn_id === 'string') conn.run = frame.turn_id
+      return
+    }
+    if (frame.type === 'turn_end') {
+      const runId = typeof frame.turn_id === 'string' ? frame.turn_id : conn.run
+      conn.run = null
+      const resumeSeq = terminalResumeSeq(frame)
+      if (resumeSeq !== null) this.stableSeq = resumeSeq
+      if (runId !== null) listener(this.chatId, { type: 'done', version: this.stableSeq }, runId)
+      return
+    }
+    const event = workerFrameToEvent(frame)
+    if (!event || event.type === 'error' || event.type === 'chat_meta' || event.type === 'rebuild') return
+    const runId = conn.run ?? `run-${conn.connectionId ?? 'unknown'}`
+    conn.run = runId
+    const seq = typeof frame.seq === 'number' ? frame.seq : undefined
+    listener(this.chatId, (event.type === 'text' || event.type === 'reasoning') && seq !== undefined ? { ...event, seq } : event, runId)
   }
 
   private onChatMeta(frame: Record<string, unknown>): void {
@@ -488,13 +533,12 @@ export class DirectChatSession implements ChatTransportSession {
     void this.connect()
   }
 
-  /** A loss that the app did not ask for. Spec 1 section 9, failure handling. */
   private lose(conn: Connection, action: DirectCloseAction): void {
     const opened = conn.opened
     const token = conn.token
     this.log('chat_direct.close', { category: action.kind, phase: conn.phase })
     this.dropConnection(conn, 'lost')
-    if (!this.turn) return
+    if (!this.wanted()) return
     switch (action.kind) {
       case 'auth':
         void this.recoverAuth()
@@ -517,7 +561,6 @@ export class DirectChatSession implements ChatTransportSession {
     }
   }
 
-  /** A native socket hides the HTTP status of a failed upgrade. Ask the access route once per cycle. */
   private async diagnose(token: string): Promise<void> {
     const checkAccess = this.deps.checkAccess
     if (checkAccess === undefined) {
@@ -550,12 +593,11 @@ export class DirectChatSession implements ChatTransportSession {
     }
   }
 
-  /** At most one forced refresh in one recovery cycle. A second auth rejection shows sign-in. */
   private async recoverAuth(): Promise<void> {
     const turn = this.turn
-    if (!turn) return
+    if (!this.wanted()) return
     if (this.cycle.refreshUsed) {
-      this.deps.onAuthFailed?.()
+      this.askSignIn()
       this.failTurn(new ChatTurnError('auth', SIGN_IN_TEXT))
       return
     }
@@ -570,12 +612,12 @@ export class DirectChatSession implements ChatTransportSession {
   }
 
   private scheduleRetry(hintMs: number | null): void {
-    if (!this.turn || this.closed) return
-    if (this.cycle.attempt >= RETRY_DELAYS_MS.length) {
+    if (!this.wanted() || this.closed) return
+    if (this.cycle.attempt >= RETRY_DELAYS_MS.length && this.turn) {
       this.log('chat_direct.retry_exhausted', { attempts: this.cycle.attempt })
       this.failTurn(new ChatTurnError('retryable', RETRY_TEXT))
-      return
     }
+    if (this.cycle.attempt >= RETRY_DELAYS_MS.length && !this.held()) return
     const base = hintMs ?? RETRY_DELAYS_MS[this.cycle.attempt] ?? 5000
     this.cycle.attempt++
     const delay = base + Math.floor(this.random() * base * 0.25)
@@ -586,7 +628,7 @@ export class DirectChatSession implements ChatTransportSession {
     }
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
-      if (this.closed || !this.turn || this.conn) return
+      if (this.closed || !this.wanted() || this.conn) return
       void this.connect()
     }, delay)
   }
@@ -598,7 +640,6 @@ export class DirectChatSession implements ChatTransportSession {
     const expiresMs = conn.expiresAt * 1000
     const renewAt = expiresMs - RENEW_BEFORE_EXPIRY_MS - Math.floor(this.random() * RENEW_JITTER_MS)
     const delay = Math.max(renewAt - this.now(), MIN_RENEW_DELAY_MS)
-    // Too late to renew: the server closes with 4401 at expiry, and the auth recovery runs.
     if (this.now() + delay >= expiresMs) return
     conn.renewTimer = setTimeout(() => {
       conn.renewTimer = null
@@ -622,7 +663,6 @@ export class DirectChatSession implements ChatTransportSession {
       conn.renewTimer = null
       conn.setupTimer = null
     }
-    // A suspended app reads no frames. The turn and setup limits count foreground time only.
     const turn = this.turn
     if (turn) {
       this.clearTimer(turn.timer)
@@ -638,7 +678,11 @@ export class DirectChatSession implements ChatTransportSession {
     if (conn?.socket && conn.phase !== 'ready' && conn.setupTimer === null) this.armSetupTimer(conn)
     if (this.reconnectDue) {
       this.reconnectDue = false
-      if (!conn && this.turn) void this.connect()
+      if (!conn && this.wanted()) void this.connect()
+      return
+    }
+    if (conn && conn.phase === 'ready' && !this.turn && this.held()) {
+      this.replaceConnection(conn, 'agent_foreground')
       return
     }
     if (conn && conn.phase === 'ready' && conn.expiresAt !== null) {
@@ -646,7 +690,7 @@ export class DirectChatSession implements ChatTransportSession {
       else this.scheduleRenewal(conn)
       return
     }
-    if (!conn && this.turn) void this.connect()
+    if (!conn && this.wanted()) void this.connect()
   }
 
   private armSetupTimer(conn: Connection): void {
@@ -664,7 +708,6 @@ export class DirectChatSession implements ChatTransportSession {
     void this.connect()
   }
 
-  /** Closes the socket on purpose. Its later callbacks do nothing, because this.conn changes first. */
   private dropConnection(conn: Connection, reason: string): void {
     if (this.conn === conn) this.conn = null
     this.clearTimer(conn.setupTimer)
@@ -676,9 +719,7 @@ export class DirectChatSession implements ChatTransportSession {
     if (socket && socket.readyState <= SOCKET_OPEN) {
       try {
         socket.close(1000, reason)
-      } catch {
-        // The socket is already closing.
-      }
+      } catch {}
     }
   }
 
@@ -696,9 +737,7 @@ export class DirectChatSession implements ChatTransportSession {
   private sendJson(conn: Connection, value: unknown): void {
     try {
       conn.socket?.send(JSON.stringify(value))
-    } catch {
-      // onclose starts the recovery.
-    }
+    } catch {}
   }
 
   private armTurnTimer(turn: OpenTurn): void {
@@ -714,6 +753,8 @@ export class DirectChatSession implements ChatTransportSession {
     if (this.turn === turn) this.turn = null
     this.clearTimer(turn.timer)
     turn.timer = null
+    this.applyRefresh()
+    if (this.wanted()) return
     this.clearReconnectTimer()
     this.reconnectDue = false
   }
@@ -729,6 +770,52 @@ export class DirectChatSession implements ChatTransportSession {
     if (!turn) return
     this.endTurn(turn)
     turn.reject(error)
+  }
+
+  private applyRefresh(): void {
+    const conn = this.conn
+    if (!this.refreshDue || this.closed || this.turn || !conn || conn.phase !== 'ready') return
+    this.refreshDue = false
+    if (conn.hello !== null || !conn.advertised || !this.deps.agent?.()) return
+    this.replaceConnection(conn, 'agent_hello')
+  }
+
+  private wanted(): boolean {
+    return this.turn !== null || this.held()
+  }
+
+  private askSignIn(): void {
+    if (this.turn !== null || !this.held()) this.deps.onAuthFailed?.()
+  }
+
+  private held(): boolean {
+    return this.deps.agent?.()?.holds(this.chatId) === true
+  }
+
+  private linkFor(conn: Connection, connectionId: string): AgentLink {
+    const chatId = (): string => this.chatId
+    const live = (): boolean => this.conn === conn && conn.phase === 'ready' && conn.socket?.readyState === SOCKET_OPEN
+    const replace = (reason: string): void => {
+      if (this.closed || this.conn !== conn) return
+      this.log('chat_direct.agent_replace', { reason })
+      this.replaceConnection(conn, reason)
+    }
+    return {
+      replace,
+      get chatId() { return chatId() },
+      connectionId,
+      get live() { return live() },
+      send(text: string): boolean {
+        const socket = conn.socket
+        if (!socket || !live()) return false
+        try {
+          socket.send(text)
+          return true
+        } catch {
+          return false
+        }
+      },
+    }
   }
 
   private clearReconnectTimer(): void {

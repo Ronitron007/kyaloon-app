@@ -1,0 +1,661 @@
+{
+  "commit": "f5136ae107172596176656cd6ce5087aaa869d0b",
+  "date": "2026-10-13",
+  "count": 109,
+  "comments": [
+    {
+      "file": "app/(dev)/browser-lab.tsx",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 12 developer screen (spec section 12). Development builds only."
+    },
+    {
+      "file": "app/(dev)/browser-lab.tsx",
+      "line": 2,
+      "language": "ts",
+      "text": "// Open it with: xcrun simctl openurl kyaloon-agent-browser kyaloon://browser-lab"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 1,
+      "language": "ts",
+      "text": "// Node 12: request builders for the developer screen (app/(dev)/browser-lab.tsx)."
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 2,
+      "language": "ts",
+      "text": "// Development builds only. The lab task is a copy of the node 06 fixture `nat-context`"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 3,
+      "language": "ts",
+      "text": "// with the page URL as its one target."
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 9,
+      "language": "ts",
+      "text": "/** A well-formed hash. The native layer does not check it in phase A. */"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 14,
+      "language": "ts",
+      "text": "/** A task id in the node 06 format: `task_`, one of 0-7, then 25 Crockford base32 characters. */"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 22,
+      "language": "ts",
+      "text": "/** One lab task for an https page, or null for any other URL. */"
+    },
+    {
+      "file": "src/agent/browser/lab.ts",
+      "line": 154,
+      "language": "ts",
+      "text": "/** The actions text box of the lab screen: a JSON array of 1 to 4 actions, checked as one StepRequest. */"
+    },
+    {
+      "file": "src/agent/runtime/act/index.ts",
+      "line": 46,
+      "language": "ts",
+      "text": "/** The rect of the target where it is now. It never scrolls: Swift draws the box after an ok act, where act left the element. */"
+    },
+    {
+      "file": "src/agent/runtime/act/keys.ts",
+      "line": 8,
+      "language": "ts",
+      "text": "/** `press` runs the default action of the key. A key that scrolls says whether anything moved. */"
+    },
+    {
+      "file": "src/agent/runtime/act/scroll.ts",
+      "line": 60,
+      "language": "ts",
+      "text": "/** Scrolls by `screens` × 90 % of the viewport. True when something moved. */"
+    },
+    {
+      "file": "src/agent/runtime/act/scroll.ts",
+      "line": 66,
+      "language": "ts",
+      "text": "/** Scrolls to the top (`up`) or the bottom (`down`). True when something moved. */"
+    },
+    {
+      "file": "src/agent/runtime/act/scroll.ts",
+      "line": 71,
+      "language": "ts",
+      "text": "/**\n * Moves the page, or the inner scroll box in view when the page is locked or already at its edge. A shop locks the\n * page with `overflow: hidden` while a sheet or a drawer is open, and a script can still move such a page, but the\n * user sees no change, so a locked page never counts as a move.\n */"
+    },
+    {
+      "file": "src/agent/runtime/act/scroll.ts",
+      "line": 91,
+      "language": "ts",
+      "text": "// The viewport takes the overflow of the root element, or of the body when the root element shows its overflow."
+    },
+    {
+      "file": "src/agent/runtime/act/scroll.ts",
+      "line": 96,
+      "language": "ts",
+      "text": "/**\n * The inner scroll box that a thumb would move: the nearest one around the center of the viewport, else the one that\n * covers the most of the viewport. Only a box that can still move in the direction counts.\n */"
+    },
+    {
+      "file": "src/agent/runtime/act/wait.ts",
+      "line": 44,
+      "language": "ts",
+      "text": "/** A `ref_gone` with a ref that this document never gave (another document, or no such number) does not run (spec 5.1). */"
+    },
+    {
+      "file": "src/agent/runtime/blocks.ts",
+      "line": 10,
+      "language": "ts",
+      "text": "/** Every read and every text match goes through this walker. A field gives no block, so a value never reaches the model as page text and a guess never matches one. */"
+    },
+    {
+      "file": "src/agent/runtime/reader/items.ts",
+      "line": 165,
+      "language": "ts",
+      "text": "// A secret select sends no options: the selected flag would show the choice."
+    },
+    {
+      "file": "src/agent/runtime/refs.ts",
+      "line": 40,
+      "language": "ts",
+      "text": "/** True when this document gave the ref, even when its element is gone. */"
+    },
+    {
+      "file": "tests/runtime/act.spec.ts",
+      "line": 367,
+      "language": "ts",
+      "text": "// Ref 12 has no document base, 200001 belongs to document 2, and 300001 is the first ref of this document before any read gives it."
+    },
+    {
+      "file": "tests/runtime/secrets.spec.ts",
+      "line": 219,
+      "language": "ts",
+      "text": "// Word bounds: a short value such as 07 also occurs inside a ref number."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "// Codable mirrors of the node 06 native types (agent-contracts@1, release 4, e13c35c, section 12)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "// Swift names are camelCase. ContractCoding converts them to the snake_case JSON keys."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "// The decoder ignores keys that phase A does not read."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 230,
+      "language": "swift",
+      "text": "/// The target fields that native code checks. TaskSpec keys are camelCase in the contract."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 271,
+      "language": "swift",
+      "text": "/// The errors that reject a whole call. Node 21 maps them (spec section 3)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift",
+      "line": 293,
+      "language": "swift",
+      "text": "/// Decodes one request. Any failure is `invalid_call`."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// What the native layer knows about the active tab."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "/// True after the web content process of the tab dies, until the next navigation commits."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 45,
+      "language": "swift",
+      "text": "/// User mode: no page data leaves the phone (D51)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 58,
+      "language": "swift",
+      "text": "/// The host and the raw path of an HTTPS page, or nil when the contract cannot carry it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 70,
+      "language": "swift",
+      "text": "/// Two or more DNS labels of lowercase ASCII, and a top label that is not all digits."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ObservationBuilder.swift",
+      "line": 82,
+      "language": "swift",
+      "text": "/// The contract path characters, and every `%` followed by two hex digits."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 3,
+      "language": "swift",
+      "text": "/// Page text rules of observation format 2 (node 06 `sanitizePageText` and `quote`)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "/// The cap of a label, such as the page title, in UTF-16 code units (`LABEL_UNITS`)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "/// Replaces page `<` with U+2039 and page `{` with U+FF5B."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 13,
+      "language": "swift",
+      "text": "/// Keeps at most `units` UTF-16 code units. It never cuts a surrogate pair."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 26,
+      "language": "swift",
+      "text": "/// One JSON string literal with the same bytes as JavaScript `JSON.stringify`,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 27,
+      "language": "swift",
+      "text": "/// plus `\\u` escapes for U+007F to U+009F, U+2028 and U+2029."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/PageString.swift",
+      "line": 51,
+      "language": "swift",
+      "text": "/// A page string for the observation: sanitize, cap, quote."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// Agent mode or user mode (spec section 10)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 10,
+      "language": "swift",
+      "text": "/// The current mode. The first user touch sets `.user`. Only Resume sets `.agent` again."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 58,
+      "language": "swift",
+      "text": "/// The web content process of the tab died before the navigation ended (spec section 11)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 62,
+      "language": "swift",
+      "text": "/// The native browser that the step runner drives. Node 12 implements it with WKWebView."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 63,
+      "language": "swift",
+      "text": "/// The runner calls it on its own queue, never on the main thread."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Ports.swift",
+      "line": 68,
+      "language": "swift",
+      "text": "/// The URL of the back item of the active tab, or nil when there is no history."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// Runs native calls in the order of spec section 4.1. Each call blocks the calling thread,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 5,
+      "language": "swift",
+      "text": "/// so the adapter calls it on a background queue."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 96,
+      "language": "swift",
+      "text": "// MARK: Task"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 98,
+      "language": "swift",
+      "text": "/// Installs the task scope. It does not navigate. A second call replaces the task."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 109,
+      "language": "swift",
+      "text": "// MARK: Calls"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 117,
+      "language": "swift",
+      "text": "/// Code-only load of a pinned target URL (node 06 section 12.1)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 210,
+      "language": "swift",
+      "text": "// MARK: Actions"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 316,
+      "language": "swift",
+      "text": "// The box follows an ok action, so it lands where act left the element. A refused action gets no box."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 424,
+      "language": "swift",
+      "text": "/// Contract I04: each result carries the ref of its action, and the target_id of a navigate"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 425,
+      "language": "swift",
+      "text": "/// action, for every status. The check of a result against its call needs both."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 439,
+      "language": "swift",
+      "text": "// The navigation may or may not have reached the server, so the outcome is unknown."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/StepRunner.swift",
+      "line": 444,
+      "language": "swift",
+      "text": "// MARK: State"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "/// The WKWebView side of `PageDriver` (spec sections 2, 6.1 and 7, phase A part)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "///"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 10,
+      "language": "swift",
+      "text": "/// Every WebKit call runs on the main thread. The step runner calls this class on its own"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 11,
+      "language": "swift",
+      "text": "/// queue and waits with `Deadline`. A call on the main thread returns `.failed` at once,"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 12,
+      "language": "swift",
+      "text": "/// because a wait on the main thread would block WebKit itself."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 17,
+      "language": "swift",
+      "text": "/// Pending navigations, keyed by the navigation, with the web view that started each one."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 19,
+      "language": "swift",
+      "text": "/// The HTTP method of the latest main-frame navigation of each web view."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 21,
+      "language": "swift",
+      "text": "/// The last committed page of each web view that a GET request made. A POST page is never kept."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 23,
+      "language": "swift",
+      "text": "/// Web views whose content process died. A commit clears the mark."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 29,
+      "language": "swift",
+      "text": "/// Called on the main thread when the active tab changes."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 31,
+      "language": "swift",
+      "text": "/// Called on the main thread after a web content process dies. The Bool says if the driver reloaded the page."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 34,
+      "language": "swift",
+      "text": "/// The number of pending navigations. Main thread only. The tests use it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 37,
+      "language": "swift",
+      "text": "/// Call on the main thread."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 48,
+      "language": "swift",
+      "text": "/// The web view of the active tab. Main thread only."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 51,
+      "language": "swift",
+      "text": "// MARK: PageDriver"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 144,
+      "language": "swift",
+      "text": "// MARK: WKNavigationDelegate"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 173,
+      "language": "swift",
+      "text": "/// Spec section 11 and owner decision of 2026-10-05: the web content process died."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 174,
+      "language": "swift",
+      "text": "/// End every pending navigation of this web view, and reload the last committed GET page"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 175,
+      "language": "swift",
+      "text": "/// only when `TabRecovery.mayReload` allows it for that page and for the page on screen."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 176,
+      "language": "swift",
+      "text": "/// Never reload a checkout, payment or cart-add page."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 192,
+      "language": "swift",
+      "text": "/// Phase A: `NavigationRule` decides. Phase C adds the full navigation policy."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 193,
+      "language": "swift",
+      "text": "/// The method of each main-frame navigation is kept, so a POST page is never reloaded."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 203,
+      "language": "swift",
+      "text": "// MARK: Private"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 214,
+      "language": "swift",
+      "text": "/// Starts a navigation on the main thread and waits for its finish or failure."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 215,
+      "language": "swift",
+      "text": "///"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 216,
+      "language": "swift",
+      "text": "/// `settlesAt`: WebKit sends no `didFinish` for a back navigation to an entry that"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 217,
+      "language": "swift",
+      "text": "/// `history.pushState` made (a single-page site). So the wait also ends when the web view"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 218,
+      "language": "swift",
+      "text": "/// shows that URL and does not load. Both properties are public and observable."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitPageDriver.swift",
+      "line": 260,
+      "language": "swift",
+      "text": "/// The observations of one wait. Main thread only."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitRuntime.swift",
+      "line": 101,
+      "language": "swift",
+      "text": "// The Objective-C forms (`__evaluateJavaScript`, `__callAsyncJavaScript`) do not link libswiftWebKit.dylib."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/AgentBrowserWebKit/WebKitRuntime.swift",
+      "line": 102,
+      "language": "swift",
+      "text": "// A build for iOS 17 links the Swift forms to that library, and the iOS 18.5 simulator does not have it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 4,
+      "language": "swift",
+      "text": "/// The repository root, found from the path of this file."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 6,
+      "language": "swift",
+      "text": "// logic-checks"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 7,
+      "language": "swift",
+      "text": "// Sources"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 8,
+      "language": "swift",
+      "text": "// Core"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 9,
+      "language": "swift",
+      "text": "// ios"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 10,
+      "language": "swift",
+      "text": "// agent-browser"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 11,
+      "language": "swift",
+      "text": "// modules"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 12,
+      "language": "swift",
+      "text": "// the repository root"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 14,
+      "language": "swift",
+      "text": "/// Owner decision, 2026-10-05: drift in the Swift types must fail a check."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 15,
+      "language": "swift",
+      "text": "/// Every valid native request fixture of the app mirror must decode in Swift."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 16,
+      "language": "swift",
+      "text": "/// A request that is invalid only by a bound (a deadline, a cap, an extra key) is the job of the"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 17,
+      "language": "swift",
+      "text": "/// TypeScript client: it refuses such a request before the request reaches native code (Task 7)."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Sources/logic-checks/MirrorFixtureChecks.swift",
+      "line": 53,
+      "language": "swift",
+      "text": "// Release 4 has 14 valid native request fixtures and 53 valid Action fixtures."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 61,
+      "language": "swift",
+      "text": "// UIKit ignores a state change outside a real touch event, so the state stays `.possible`"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 62,
+      "language": "swift",
+      "text": "// here. The test checks the settings that let every touch through to the page instead."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 94,
+      "language": "swift",
+      "text": "// Process death. The tests call the public delegate method directly, the same call that"
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 95,
+      "language": "swift",
+      "text": "// WebKit makes. `shop.example` never resolves, so a reload sends no request to a real merchant."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 118,
+      "language": "swift",
+      "text": "// Terminate as soon as the navigation is pending, before the network can fail it."
+    },
+    {
+      "file": "modules/agent-browser/ios/Core/Tests/AgentBrowserWebKitTests/AgentBrowserWebKitTests.swift",
+      "line": 133,
+      "language": "swift",
+      "text": "// Final review fixes."
+    }
+  ]
+}

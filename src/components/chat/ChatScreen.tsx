@@ -37,7 +37,6 @@ import {
 } from './ToolCards'
 import { UserMessageText } from './UserMessageText'
 
-// Spec 04b R10: the gap between the composer and the keyboard.
 const KEYBOARD_GAP = 8
 
 function toolContent(message: ChatMessage): ToolUseContent | null {
@@ -146,9 +145,7 @@ export function ChatScreen() {
 
   if (!loading && !user) return <Redirect href="/sign-in" />
 
-  // KeyboardController.dismiss() blurs the enriched field. Keyboard.dismiss() does not (spec 04b R11).
   const dismissKeyboard = () => { void KeyboardController.dismiss() }
-  // The composer moves up by the keyboard height less this value, so the gap above the keyboard is KEYBOARD_GAP.
   const keyboardOffset = insets.bottom - KEYBOARD_GAP
   const openHistory = () => {
     dismissKeyboard()
@@ -157,7 +154,6 @@ export function ChatScreen() {
 
   return (
     <>
-      {/* Spec chat shell R7 and R8: the history lives on the right and pushes the chat aside. The drawer takes no className. */}
       <Drawer
         open={isHistoryOpen}
         onOpen={() => setHistoryOpen(true)}
@@ -165,7 +161,6 @@ export function ChatScreen() {
         drawerPosition="right"
         drawerType="slide"
         keyboardDismissMode="on-drag"
-        // The drawer calls Keyboard.dismiss(), which does not blur the enriched field (spec 04b R11).
         onGestureStart={dismissKeyboard}
         drawerStyle={{ width: '80%', backgroundColor: background }}
         renderDrawerContent={() => (
@@ -300,7 +295,6 @@ export function ChatScreen() {
                 </View>
               ) : null}
 
-              {/* Spec chat shell R18: an ended chat keeps the composer mounted, so the draft switch still runs. */}
               {activeEntry.chatEnded ? (
                 <Button variant="ghost" className="mx-4 mt-2" onPress={createConversation}>
                   <Button.Label>Start a new chat</Button.Label>

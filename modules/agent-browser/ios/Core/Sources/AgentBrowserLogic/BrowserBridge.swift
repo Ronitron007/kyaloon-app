@@ -1,7 +1,5 @@
 import Foundation
 
-/// The string API that the Expo adapter calls. Each method takes one JSON request and returns
-/// one JSON envelope: `{"ok":true,"value":...}` or `{"ok":false,"error":"<code>"}` (spec section 3).
 public final class BrowserBridge {
   private let runner: StepRunner
 
@@ -22,7 +20,7 @@ public final class BrowserBridge {
   }
 
   public func step(_ json: String) -> String {
-    envelope { try runner.step(try ContractCoding.decode(StepRequest.self, from: json)) }
+    envelope { try runner.step(try ContractCoding.decodeStep(json)) }
   }
 
   public func cancel(_ json: String) -> String {
@@ -35,6 +33,10 @@ public final class BrowserBridge {
 
   public func getMode() -> String {
     envelope { runner.mode.mode.rawValue }
+  }
+
+  public func timeSignals(_ json: String) -> String {
+    envelope { try runner.timeSignals(try ContractCoding.decode(SignalsTimingRequest.self, from: json)) }
   }
 
   public static func error(_ code: BrowserError) -> String {
