@@ -10,9 +10,10 @@ import {
 import { createAgentBrowser } from '../../browser/agentBrowser'
 import { goldenText } from '../../browser/testSupport'
 import { AGENT_CONTRACT } from '../contract'
+import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from './control-seeds'
 import { createFakeNative } from './fake-native'
 import type { WorkerOut } from './fake-worker'
-import { createLabWorker, type LabWorker } from './lab-worker'
+import { LAB_USAGE_LINES, createLabWorker, type LabWorker } from './lab-worker'
 import { createSharedLog } from './log'
 
 const CHAT = '5b1c7e0a-8d2f-4c3b-9a1e-0f6d2c4b8a10'
@@ -29,6 +30,9 @@ function uuids(start: number): () => string {
 }
 
 interface LogLine {
+  readonly command?: string
+  readonly error?: string
+  readonly tool?: string
   readonly dir?: 'in' | 'out'
   readonly connection_id?: string
   readonly frame?: Record<string, unknown>
@@ -232,5 +236,101 @@ describe('the scripted lab Worker (N21-D43)', () => {
     const other = await stepResult(p.command('step'), uuid(201))
     p.send(conn, other.frame)
     expect(digestsOf(p, other.toolUseId)[0]).not.toBe(digests[0])
+  })
+})
+
+function issuedCall(out: readonly WorkerOut[]): { readonly name: string; readonly input: unknown } {
+  const delivery = deliveryIn(out)
+  return { name: delivery.block.name, input: delivery.block.input }
+}
+
+describe('the lab Worker control commands (N22-D14, N22-D53)', () => {
+  it.each(Object.entries(LISTING_SEEDS))('listing %s issues confirm_listing with the seed of that verdict', (verdict, seed) => {
+    const p = phone()
+    started(p)
+    expect(issuedCall(p.command(`listing ${verdict}`))).toEqual({ name: 'confirm_listing', input: seed })
+  })
+
+  it.each(Object.entries(HANDOFF_SEEDS))('handoff %s issues request_handoff with the seed of that kind', (kind, seed) => {
+    const p = phone()
+    started(p)
+    expect(issuedCall(p.command(`handoff ${kind}`))).toEqual({ name: 'request_handoff', input: seed })
+  })
+
+  it.each(Object.entries(APPROVAL_SEEDS))('approval %s issues kind approval with that approval', (approval, seed) => {
+    const p = phone()
+    started(p)
+    expect(issuedCall(p.command(`approval ${approval}`))).toEqual({ name: 'request_handoff', input: { ...seed, kind: 'approval', approval } })
+  })
+
+  it('pay and pay flagged issue stop_at_payment with the two payment seeds', () => {
+    const plain = phone()
+    started(plain)
+    const flagged = phone()
+    started(flagged)
+    expect([issuedCall(plain.command('pay')), issuedCall(flagged.command('  pay   flagged '))]).toEqual([
+      { name: 'stop_at_payment', input: PAYMENT_SEEDS.plain },
+      { name: 'stop_at_payment', input: PAYMENT_SEEDS.flagged },
+    ])
+  })
+
+  it('listing tall and pay tall issue the seeds at the contract maximum, and the Worker lists both at start (B3-1)', () => {
+    const listing = phone()
+    started(listing)
+    const pay = phone()
+    started(pay)
+    expect({ issued: [issuedCall(listing.command('listing tall')), issuedCall(pay.command('pay tall'))], listed: LAB_USAGE_LINES.filter((line) => line.endsWith(' tall')) }).toEqual({
+      issued: [
+        { name: 'confirm_listing', input: TALL_SEEDS.listing },
+        { name: 'stop_at_payment', input: TALL_SEEDS.payment },
+      ],
+      listed: ['listing tall', 'pay tall'],
+    })
+  })
+
+  it.each([
+    ['listing nope', ['listing exact', 'listing different_pack', 'listing different_product', 'listing unsure']],
+    ['listing', ['listing exact', 'listing unsure']],
+    ['handoff approve', ['handoff login', 'handoff outside_host', 'handoff stuck']],
+    ['approval login', ['approval unit_price_over_cap', 'approval commit_method_selected']],
+    ['pay now', ['pay', 'pay flagged']],
+    ['pay flagged twice', ['pay', 'pay flagged']],
+    ['task now', ['task']],
+    ['shop', ['task', 'listing', 'pay']],
+  ])('a bad argument writes one error line with the allowed values and issues nothing (%s)', (line, allowed) => {
+    const p = phone()
+    started(p)
+    const framesBefore = p.frames.length
+    const linesBefore = p.lines().length
+    expect(p.command(line)).toEqual([])
+    const written = p.lines().slice(linesBefore)
+    expect(written).toHaveLength(1)
+    expect(written[0]?.command).toBe(line.trim())
+    for (const value of allowed) expect(written[0]?.error).toContain(value)
+    expect(p.frames).toHaveLength(framesBefore)
+    expect(issuedCall(p.command('listing exact'))).toEqual({ name: 'confirm_listing', input: LISTING_SEEDS.exact })
+  })
+
+  it('the old commands task, step, step-drop-ack and status work as before', async () => {
+    const p = phone()
+    const conn = p.connect()
+    const state = parseContract('TaskStateFrame', only(p.command(' task '), 'task_state'))
+    expect(state.ok && state.value.task?.status).toBe('created')
+    if (!state.ok || state.value.task === null || state.value.task.pending === null) throw new Error('no open Start')
+    const task = state.value.task
+    const startId = task.pending?.tool_use_id ?? ''
+    p.send(conn, { type: 'task_start', request_id: uuid(100), task_id: task.task_id, tool_use_id: startId, executor_id: EXEC, contracts: AGENT_CONTRACT, target_id: 't1', settings: SETTINGS })
+    p.send(conn, resultFrame(uuid(101), startId, task.task_id, startedPayload(startId)))
+    const stepOut = p.command('step')
+    expect(issuedCall(stepOut).name).toBe('browser_step')
+    p.send(conn, (await stepResult(stepOut, uuid(200))).frame)
+    const dropOut = p.command('step-drop-ack')
+    expect(issuedCall(dropOut).name).toBe('browser_step')
+    const dropped = await stepResult(dropOut, uuid(201))
+    expect(p.send(conn, dropped.frame)).toEqual([])
+    const linesBefore = p.lines().length
+    expect(p.command('status')).toEqual([])
+    const status = p.lines().slice(linesBefore)
+    expect(status.map((line) => [line.command, line.error])).toEqual([['status', undefined]])
   })
 })

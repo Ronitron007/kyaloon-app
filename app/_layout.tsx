@@ -7,7 +7,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { Uniwind, useCSSVariable } from 'uniwind'
-import { AgentBrowserHost, createProductionAgent } from '../src/agent/client/production'
+import { createProductionAgent } from '../src/agent/client/production'
+import { ChatBrowserLayer } from '../src/components/agent/AgentBrowserLayer'
+import { ChatAgentUi } from '../src/components/agent/AgentUiProvider'
 import { ChatProvider } from '../src/components/chat/ChatProvider'
 import { cssColor } from '../src/lib/css-color'
 import { AuthProvider } from '../src/lib/auth-context'
@@ -26,8 +28,10 @@ export default function RootLayout() {
             <AuthProvider>
               <ChatProvider>
                 <StatusBar style="dark" />
-                <AgentBrowserHost />
-                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
+                <ChatAgentUi>
+                  <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: background } }} />
+                  <ChatBrowserLayer />
+                </ChatAgentUi>
               </ChatProvider>
             </AuthProvider>
           </HeroUINativeProvider>

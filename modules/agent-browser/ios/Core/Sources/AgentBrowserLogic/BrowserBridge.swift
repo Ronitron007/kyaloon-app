@@ -43,6 +43,10 @@ public final class BrowserBridge {
     ContractCoding.encode(ErrorEnvelope(ok: false, error: code.rawValue))
   }
 
+  public static func modeReply(_ mode: BrowserMode) -> String {
+    ContractCoding.encode(OkEnvelope(ok: true, value: mode.rawValue))
+  }
+
   private func envelope<T: Encodable>(_ body: () throws -> T) -> String {
     do {
       return ContractCoding.encode(OkEnvelope(ok: true, value: try body()))

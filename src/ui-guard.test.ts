@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import layout from '../app/_layout.tsx?raw'
 import callback from '../app/auth/callback.tsx?raw'
+import taskRoute from '../app/task/[id].tsx?raw'
 import signIn from '../app/sign-in.tsx?raw'
 import chatHeader from './components/chat/ChatHeader.tsx?raw'
 import chatMarkdown from './components/chat/ChatMarkdown.tsx?raw'
@@ -10,6 +11,11 @@ import chatComposer from './components/chat/composer/ChatComposer.tsx?raw'
 import mentionPickList from './components/chat/composer/MentionPickList.tsx?raw'
 import historyDrawer from './components/chat/HistoryDrawer.tsx?raw'
 import chatIcons from './components/icons/ChatIcons.tsx?raw'
+import agentAskSurface from './components/agent/AgentAskSurface.tsx?raw'
+import agentBrowserLayer from './components/agent/AgentBrowserLayer.tsx?raw'
+import agentUiProvider from './components/agent/AgentUiProvider.tsx?raw'
+import runScreen from './components/agent/RunScreen.tsx?raw'
+import startCard from './components/agent/StartCard.tsx?raw'
 import productSheet from './components/chat/ProductSheet.tsx?raw'
 import toolCards from './components/chat/ToolCards.tsx?raw'
 import userMessageText from './components/chat/UserMessageText.tsx?raw'
@@ -29,6 +35,12 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'src/components/chat/ChatHeader.tsx', source: chatHeader, styles: 0 },
   { file: 'src/components/chat/HistoryDrawer.tsx', source: historyDrawer, styles: 1 },
   { file: 'src/components/icons/ChatIcons.tsx', source: chatIcons, styles: 0 },
+  { file: 'src/components/agent/AgentUiProvider.tsx', source: agentUiProvider, styles: 0 },
+  { file: 'src/components/agent/AgentBrowserLayer.tsx', source: agentBrowserLayer, styles: 0 },
+  { file: 'src/components/agent/AgentAskSurface.tsx', source: agentAskSurface, styles: 0 },
+  { file: 'src/components/agent/StartCard.tsx', source: startCard, styles: 0 },
+  { file: 'src/components/agent/RunScreen.tsx', source: runScreen, styles: 0 },
+  { file: 'app/task/[id].tsx', source: taskRoute, styles: 0 },
 ]
 
 describe('04c UI guard', () => {
@@ -42,4 +54,32 @@ describe('04c UI guard', () => {
       expect(source.match(/style=\{\{/g)?.length ?? 0).toBe(styles)
     })
   }
+})
+
+describe('the ask sheet source', () => {
+  const askCard = agentAskSurface.slice(agentAskSurface.indexOf('function AskCard('), agentAskSurface.indexOf('function ignoreClose('))
+
+  it('the ask sheet content is not one accessibility element, so VoiceOver reaches the card text and the choice buttons (W2)', () => {
+    const content = agentAskSurface.slice(agentAskSurface.indexOf('<BottomSheet.Content'), agentAskSurface.indexOf('</BottomSheet.Content>'))
+    expect(/\saccessible=\{false\}/.test(content.slice(0, content.indexOf('>\n')))).toBe(true)
+  })
+
+  it('the ask sheet closes a React Native keyboard each time it opens, so the keyboard does not cover the footer (N1)', () => {
+    const askSheet = agentAskSurface.slice(agentAskSurface.indexOf('function AskSheet('), agentAskSurface.indexOf('function NoticeBlockView('))
+    expect({
+      imported: /import \{[^}]*\bKeyboard\b[^}]*\} from 'react-native'/.test(agentAskSurface),
+      onOpen: /useEffect\(\(\) => \{\s*if \(sheet\.open\) Keyboard\.dismiss\(\)\s*\}, \[sheet\.open\]\)/.test(askSheet),
+    }).toEqual({ imported: true, onOpen: true })
+  })
+
+  it('the ask card renders the pinned part after the scroll body and flashes the scroll indicators when it mounts (W1)', () => {
+    const scrollEnd = askCard.indexOf('</ScrollView>')
+    expect({ pinnedAfterScroll: scrollEnd >= 0 && askCard.indexOf('card.pinned') > scrollEnd, flash: /\.flashScrollIndicators\(\)/.test(askCard) }).toEqual({ pinnedAfterScroll: true, flash: true })
+  })
+})
+
+describe('the run screen source', () => {
+  it('the Watch target builds its tap with watchTapOf, so the tested tap rule is the rule on the screen (N6)', () => {
+    expect(runScreen).toMatch(/watchTapOf\(Gesture\.Tap\(\), canTakeOver, \(\) => dispatch\(\{ type: 'free_take_over' \}\)\)/)
+  })
 })

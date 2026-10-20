@@ -33,11 +33,10 @@ public final class AgentBrowserModule: Module {
       .runOnQueue(Self.work)
     AsyncFunction("timeSignals") { (json: String) -> String in Self.withBridge { $0.timeSignals(json) } }
       .runOnQueue(Self.work)
-    AsyncFunction("resume") { () -> String in
-      DispatchQueue.main.sync { AgentBrowserController.current?.resume() }
-      return Self.withBridge { $0.getMode() }
-    }
-    .runOnQueue(Self.work)
+    AsyncFunction("takeOver") { () -> String in DispatchQueue.main.sync { AgentBrowserController.modeReply { $0.takeOver() } } }
+      .runOnQueue(Self.work)
+    AsyncFunction("resume") { () -> String in DispatchQueue.main.sync { AgentBrowserController.modeReply { $0.resume() } } }
+      .runOnQueue(Self.work)
 
     View(AgentBrowserView.self) {
       Prop("dataStoreId") { (view: AgentBrowserView, id: String) in

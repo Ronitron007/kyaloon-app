@@ -1,0 +1,19 @@
+agent_ui.sheet_animate {"at": 1792165093548, "fromIndex": -1, "toIndex": 0}
+agent_ui.sheet_animate {"at": 1792165093559, "fromIndex": -1, "toIndex": 0}
+agent_ui.sheet_change {"at": 1792165094371, "index": 0}
+agent_ui.sheet_animate {"at": 1792165123227, "fromIndex": -1, "toIndex": 0}
+agent_ui.sheet_animate {"at": 1792165123244, "fromIndex": -1, "toIndex": 0}
+agent_ui.sheet_change {"at": 1792165124068, "index": 0}
+agent_ui.press_in {"at": 1792165134123, "choice": "paid", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "sheet"}
+agent_ui.press {"at": 1792165134125, "choice": "paid", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0", "where": "sheet"}
+[agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_7_0","choice":"paid","accepted":true,"at":1792165134125}
+agent_ui.sheet_animate {"at": 1792165134376, "fromIndex": 0, "toIndex": -1}
+agent_ui.sheet_change {"at": 1792165135203, "index": -1}
+agent_ui.sheet_animate {"at": 1792165212504, "fromIndex": -1, "toIndex": 0}
+agent_ui.sheet_animate {"at": 1792165212514, "fromIndex": -1, "toIndex": 0}
+agent_ui.sheet_change {"at": 1792165213342, "index": 0}
+agent_ui.sheet_animate {"at": 1792165241754, "fromIndex": -1, "toIndex": 0}
+agent_ui.sheet_animate {"at": 1792165241778, "fromIndex": -1, "toIndex": 0}
+agent_ui.press_in {"at": 1792165242300, "choice": "paid", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+agent_ui.press {"at": 1792165242301, "choice": "paid", "key": "ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0", "where": "sheet"}
+[agent-lab] agent_ui.choice {"key":"ask:a9e1c3f0-21d4-4b7e-9c58-2f6e0d4b7a21:tu_3_0","choice":"paid","accepted":true,"at":1792165242301}

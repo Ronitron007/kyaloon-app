@@ -1,6 +1,6 @@
 import type { SqlValue } from '../sql'
 
-export type NativeOp = 'configureTask' | 'loadUrl' | 'observe' | 'step' | 'clearTask'
+export type NativeOp = 'configureTask' | 'loadUrl' | 'observe' | 'step' | 'clearTask' | 'takeOver' | 'resume'
 
 export type LogEntry =
   | { readonly kind: 'sql'; readonly process: number; readonly sql: string; readonly params: readonly SqlValue[] }

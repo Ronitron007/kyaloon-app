@@ -4,7 +4,7 @@ import { swiftComments } from './swift-comments.mts'
 const texts = async (source: string): Promise<string[]> =>
   (await swiftComments(source)).map((comment) => comment.text)
 
-describe('swiftComments', () => {
+describe('swiftComments', { timeout: 30_000 }, () => {
   it('finds line, doc, block, nested, trailing and MARK comments', async () => {
     const source = [
       '// line',

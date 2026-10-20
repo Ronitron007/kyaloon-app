@@ -5,15 +5,21 @@ import {
   type ActionResult,
   type ActionType,
   type ContractType,
+  type LoadUrlReply,
   type NativeAction,
+  type NativeMode,
   type SchemaName,
   type StepReply,
   type StepRequest,
 } from '../../agent-contracts'
-import type { AgentBrowserNative, NativeErrorCode } from '../../browser/agentBrowser'
+import type { AgentBrowserModeNative, AgentBrowserNative, NativeErrorCode } from '../../browser/agentBrowser'
 import type { NativeOp, SharedLog } from './log'
 
 export type FakeFailure = NativeErrorCode | 'invalid_reply' | 'native_unresponsive'
+
+export type ModeFailure = 'no_view' | 'unresponsive'
+
+export type EchoOrder = 'before_reply' | 'after_reply'
 
 export interface FakeNative {
   forProcess(process: number): AgentBrowserNative
@@ -25,6 +31,12 @@ export interface FakeNative {
   steps(toolUseId: string): number
   loads(requestId: string): number
   held(): number
+  modeFor(process: number): AgentBrowserModeNative
+  touchPage(process: number): void
+  failModeNext(code: ModeFailure): void
+  mode(process: number): NativeMode
+  echoOrder(order: EchoOrder): void
+  touchAfterReply(): void
 }
 
 const GOLDEN_DIR = '../../../../modules/agent-browser/golden/'
@@ -58,6 +70,7 @@ const BASE_REPLY = goldenValue('StepReply', 'StepReply.navigate-ok.json')
 const WITHHELD_PAGE = goldenValue('StepReply', 'StepReply.takeover.json').page
 const LOADED = goldenValue('LoadUrlReply', 'LoadUrlReply.ok.json')
 const OBSERVED = goldenValue('PageSnapshot', 'PageSnapshot.basic.json')
+const REFUSED_LOAD: LoadUrlReply = { ok: false, error: 'user_control', page: WITHHELD_PAGE }
 const CONFIGURED = goldenValue('ConfigureTaskReply', 'ConfigureTaskReply.ok.json')
 const CLEARED = goldenValue('ClearTaskReply', 'ClearTaskReply.ok.json')
 const CANCEL_REPLY = goldenValue('CancelReply', 'CancelReply.not-running.json')
@@ -135,6 +148,11 @@ function idOf(op: NativeOp, json: string): string | null {
   return field(json, 'task_id')
 }
 
+interface PendingEvent {
+  readonly handle: ReturnType<typeof setImmediate>
+  readonly fire: () => void
+}
+
 interface Held {
   readonly process: number
   readonly op: 'step' | 'loadUrl' | 'observe'
@@ -152,6 +170,65 @@ export function createFakeNative(log: SharedLog): FakeNative {
   let failing: FakeFailure | null = null
   let touchAt: number | null = null
   let scripted: GoldenStep | null = null
+  const modes = new Map<number, NativeMode>()
+  const listeners = new Map<number, Set<(event: { mode: string }) => void>>()
+  let modeFailing: ModeFailure | null = null
+  let echo: EchoOrder = 'before_reply'
+  let pending: PendingEvent[] = []
+  let touchArmed = false
+
+  const modeOf = (process: number): NativeMode => modes.get(process) ?? 'agent'
+
+  const emit = (process: number, mode: NativeMode) => {
+    for (const listener of [...(listeners.get(process) ?? [])]) listener({ mode })
+  }
+
+  const later = (fire: () => void) => {
+    const event: PendingEvent = {
+      handle: setImmediate(() => {
+        pending = pending.filter((other) => other !== event)
+        fire()
+      }),
+      fire,
+    }
+    pending.push(event)
+  }
+
+  const flushPending = () => {
+    const due = pending
+    pending = []
+    for (const event of due) {
+      clearImmediate(event.handle)
+      event.fire()
+    }
+  }
+
+  const setMode = (process: number, mode: NativeMode, order: EchoOrder) => {
+    if (modeOf(process) === mode) return
+    modes.set(process, mode)
+    if (order === 'before_reply') return emit(process, mode)
+    later(() => emit(process, mode))
+  }
+
+  const touchPage = (process: number) => {
+    if (modeOf(process) === 'agent') setMode(process, 'user', 'before_reply')
+  }
+
+  const modeCall = (process: number, op: NativeOp | null, mode: NativeMode | null): Promise<string> => {
+    flushPending()
+    if (dead.has(process)) return Promise.reject(new Error('killed'))
+    if (op !== null) log.push({ kind: 'native', process, op, id: null })
+    const code = modeFailing
+    modeFailing = null
+    if (code === 'unresponsive') return new Promise<string>(() => {})
+    if (code === 'no_view') return Promise.resolve(JSON.stringify({ ok: false, error: 'no_view' }))
+    if (mode !== null) setMode(process, mode, echo)
+    if (mode !== null && touchArmed) {
+      touchArmed = false
+      later(() => touchPage(process))
+    }
+    return Promise.resolve(envelope(modeOf(process)))
+  }
 
   const bump = (counts: Map<string, number>, id: string | null) => {
     if (id !== null) counts.set(id, (counts.get(id) ?? 0) + 1)
@@ -173,11 +250,12 @@ export function createFakeNative(log: SharedLog): FakeNative {
   }
 
   const answer = (call: Held) => {
-    if (call.op === 'loadUrl') return call.resolve(envelope(LOADED))
-    if (call.op === 'observe') return call.resolve(envelope(OBSERVED))
+    const user = modeOf(call.process) === 'user'
+    if (call.op === 'loadUrl') return call.resolve(envelope(user ? REFUSED_LOAD : LOADED))
+    if (call.op === 'observe') return call.resolve(envelope(user ? WITHHELD_PAGE : OBSERVED))
     const request = parseContract('StepRequest', JSON.parse(call.json))
     if (!request.ok) return call.reject(new Error('the fake native got a step request that fails its schema'))
-    const reply = stepReply(request.value)
+    const reply = user ? takeoverReply(request.value.actions, 0) : stepReply(request.value)
     return reply instanceof Error ? call.reject(reply) : call.resolve(envelope(reply))
   }
 
@@ -215,10 +293,37 @@ export function createFakeNative(log: SharedLog): FakeNative {
       step: (json) => hold(process, 'step', json),
       cancel: (json) => quick(process, null, json, CANCEL_REPLY),
       clearTask: (json) => quick(process, 'clearTask', json, CLEARED),
-      getMode: () => quick(process, null, '', 'agent'),
+      getMode: () => quick(process, null, '', modeOf(process)),
     }),
+    modeFor: (process) => ({
+      takeOver: () => modeCall(process, 'takeOver', 'user'),
+      resume: () => modeCall(process, 'resume', 'agent'),
+      getMode: () => modeCall(process, null, null),
+      addListener: (_event, listener) => {
+        const set = listeners.get(process) ?? new Set()
+        set.add(listener)
+        listeners.set(process, set)
+        return {
+          remove: () => {
+            set.delete(listener)
+          },
+        }
+      },
+    }),
+    touchPage,
+    failModeNext: (code) => {
+      modeFailing = code
+    },
+    mode: modeOf,
+    echoOrder: (order) => {
+      echo = order
+    },
+    touchAfterReply: () => {
+      touchArmed = true
+    },
     kill: (process) => {
       dead.add(process)
+      listeners.delete(process)
       held = held.filter((call) => call.process !== process)
     },
     release: (id) => {
@@ -239,6 +344,6 @@ export function createFakeNative(log: SharedLog): FakeNative {
     },
     steps: (toolUseId) => stepCounts.get(toolUseId) ?? 0,
     loads: (requestId) => loadCounts.get(requestId) ?? 0,
-    held: () => held.length,
+    held: () => held.length + pending.length,
   }
 }
