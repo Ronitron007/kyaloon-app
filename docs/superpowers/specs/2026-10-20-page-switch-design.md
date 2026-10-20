@@ -154,7 +154,19 @@ Lab run 1 ran on the iPhone 17e simulator on 2026-10-20, with the lab Worker and
 - Check 4 ran with a login ask, not a payment review. See the page, the "?" circle with Show the question, Back to chat, then Answer in the bar. It found the bar fault of PS-R23. The fix passed the same steps. The panel shows Take over turned off, as PS-R7 says.
 - Checks 3 and 5, and check 4 with a payment review, did not run. The lab Worker has no payment command, and the lab has one chat.
 
-Device checks that stay open (numbers from the list below): 2 (a login that clears while tucked), 3, 4 (with a payment review), 5 and 6.
+Correction to run 1: the lab Worker has a payment command. `pay` issues `stop_at_payment` since commit `9a6cf50`. Run 1 did not use it. The lab had one chat.
+
+Lab run 2 ran on 2026-10-20 on branch `abhay/page-switch-lab-checks`, with the lab Worker, `task https://duckduckgo.com/` and `pay`. The screenshots are 15 to 31 in the same folder.
+
+- The lab change: the node 22 panel has a Chat button. "Chat: other chat" makes a second lab chat active (`LAB_OTHER_CHAT_ID`). The return bar and the ask sheet then read the task as in another chat. Open chat makes the task chat active again, as `switchConversation` does in the app.
+- The UPI fallback needs no Worker variant. `StopAtPaymentInput` has no payment method field, and the app adds `UPI_FALLBACK` to every paying label (`agent-ui-dock.ts`, `agent-ui-view.ts`).
+- The run moved from the shared iPhone 17e to a new iPhone 17e simulator (iOS 27.0) with a copy of the same app build. On the shared device, two presses came that this run did not send: "I will pay" at 12:30:26 and "I paid" at 12:31:01. All presses on the new device match the taps of this run.
+- Check 3 passed on the 17e. The paying panel keeps the UPI fallback and lists Back to chat last (20, 21). Back to chat tucks the page, and the bar says "You hold the page." with Show the page (22). Show the page opens the page again with the same paying label (23).
+- Check 3 on a small phone passed in part. On an iPhone SE (3rd generation), 375 by 667, the paying label and the paying panel fit with no keyboard. The panel body scrolls, and I paid, I did not pay, Give control back and Back to chat show (30, 31). The page keyboard did not show: the simulator control connects a hardware keyboard, so iOS shows no software keyboard.
+- Check 4 passed with a payment review on the 17e. See the page (15), the "?" circle with the label "Ready to pay." and Show the question (16), the panel with Show the question, Take over turned off and Back to chat (17), the bar "The agent needs you." with Show the page and Answer (18), then Answer shows the review sheet again (19). The sheet buttons turned on 318 ms after Answer opened the sheet, and 305 ms after Show the question opened it.
+- Check 5 passed on the 17e with "Chat: other chat". The bar adds "The task is in another chat." for a tucked paying hold (24), in Watch (25) and for a minimised ask (28). A login ask shows "Another chat needs you." and Open chat on the sheet (26). See the page minimises it (27). After Answer, Open chat makes the task chat active, and the sheet drops the other-chat line and Open chat (29).
+
+Device checks that stay open (numbers from the list below): 2 (a login that clears while tucked), 3 (the paying panel with the page keyboard up on a small phone, PS-R13) and 6.
 
 Device checks that stay open:
 
