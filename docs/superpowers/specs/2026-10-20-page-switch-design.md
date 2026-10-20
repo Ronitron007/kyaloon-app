@@ -126,6 +126,12 @@ Built on 2026-10-20 on `abhay/agent-page-switch`, from the plan `docs/superpower
 | PS-R14 | A sheet that reopens on the card it last showed stays off for 300 ms (`sheetOf`), also long after the close. N22-R73 now says so. | It covers Show the question, Answer, and a payment review that comes back after Give control back. |
 | PS-R15 | See the page is a small outline button above the card body, at the right, not in the footer. | It never answers, so it stays away from the answer buttons and from End task. |
 | PS-R16 | Plan task 5 (the lab) folded into tasks 1 and 2: the lab store routing came with the `backToChat` dependency, and its source checks came with the bar change. | No separate lab change was left. |
+| PS-R17 | The ask queue follows the hold as it is with no tuck (`queueHeld`). A held ask or a payment keeps every other ask off the sheet, also while the page is tucked. The bar then names the tucked hold ("You hold the page."), and the new ask waits in the queue, as it waited behind the frame. `returnOf` reads `asking` only when the sheet shows the ask. | Review F1: a tuck let an ask that waited behind a held login or a payment onto the sheet in chat, with End task live in the middle of a payment (N22-D34). |
+| PS-R18 | A minimise holds only while no held ask keeps the queue. PS-R12 stands: with PS-R17 and this rule, paying and a minimised ask cannot meet. | Review F2 and F3: a minimise made while a held login resumed outlived a refused resume. The minimised ask took the dock label from the login, and Show the question did nothing. |
+| PS-R19 | A tucked hold counts as a place for a minimised ask, so the sheet stays down between Back to chat and the blur of the run route. The visibility property checks the bar of that state after the blur. | Review F4: the sheet slid up over the closing run screen and down again. |
+| PS-R20 | `DockState.shownAt`: a `page_shown` within 300 ms of one that opened the run route opens nothing. A later tap opens the route again. | Review F5: a double tap on Show the page could push two run routes before the first came into focus. A time window, not a flag, so a lost navigation cannot hide the page for good. |
+| PS-R21 | A new property: while an ask is held or paying and no resume runs, no other ask is on the sheet, tucked or not. The visibility property takes "queued" from the asks, not from the tucked presentation. | Review F6: the old visibility property passed F1. |
+| PS-R22 | `returnSwapOf` and `returnWakeIn` are gone. The bar calls `swapOf` and `wakeIn`. Accepted, no change: VoiceOver reads See the page before the card title, because the button sits above the body (PS-R15). | Review F7. The reading order needs a device check. |
 
 Tests that changed meaning, in the open:
 
@@ -133,6 +139,18 @@ Tests that changed meaning, in the open:
 - The `returnOf` tests read `wait` in place of `needsYou`. The return bar view test reads the buttons.
 - The held login, paying and "one panel slot" tests list Back to chat last. The paying floor test checks the payment buttons at every spot, and names the one place where Back to chat can leave the box (PS-R13).
 - The bar source checks read `page_shown` and `ask_restored` in place of `onOpen`.
+- The `page_shown` test reads the effects of a running chat, because `page_shown` now stores `shownAt` (PS-R20).
 - `arbScript` has four more commands: `page_tucked`, `page_shown`, `ask_minimised` and `ask_restored`. `USER_ACTIONS` names them. The switch properties also start from a free hold, a held login and paying.
 
-Test count: 2622 tests in 83 files before, 2655 tests in 83 files after task 4.
+Test count: 2622 tests in 83 files before, 2660 tests in 83 files at the head.
+
+An independent Opus review at high effort ran on `28289a3..451a803`. It found no blocker, three major findings (F1 to F3), two minor findings (F4, F5), one test gap (F6) and one nit (F7). PS-R17 to PS-R22 fix all of them. Each fix has a test that failed before it. The reviewer probes P1 to P4 behave as the rows say after the fixes. The iOS bundle builds with `npx expo export --platform ios`.
+
+Device checks that stay open:
+
+1. Chat to page and back in Watch: the return bar, Show the page, then Back to chat in the panel.
+2. In a login hold: Back to chat, the bar line "You hold the page.", Show the page. Then a login that clears while the page is tucked: the page goes back to the agent after the settle, and the bar returns to the agent status.
+3. While paying: Back to chat, the bar, Show the page. The paying label keeps the UPI fallback. The paying panel with the page keyboard up on a small phone (PS-R13).
+4. A minimised payment review: See the page, the "?" circle, the label "Ready to pay." with Show the question. Then Back to chat, and Answer in the bar. The review sheet buttons stay off for 300 ms after each restore.
+5. From another chat: the bar line "The task is in another chat.", See the page on an ask of another chat, and the sheet "Open chat".
+6. VoiceOver: the bar buttons, the order of See the page and the card title, and no modal root over the chat while the page is tucked.
