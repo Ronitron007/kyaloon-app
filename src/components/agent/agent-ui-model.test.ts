@@ -3200,6 +3200,23 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
     ])
   })
 
+  it('a refused resume of a held login drops the minimise of the ask that waited during the resume, so the login keeps its label and the ask waits in the queue (review F2, F3)', () => {
+    const d = heldLogin()
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    d.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+    d.send({ type: 'ask_minimised', key: LISTING_KEY })
+    const during = d.state.dock.minimised
+    d.send({ type: 'mode_replied', seq: 2, reply: user(1) })
+    const dock = dockOf(d.state)
+    expect({ during, minimised: d.state.dock.minimised, surface: surfaceOf(d.state).kind, waiting: dock.kind === 'dock' ? dock.waiting : 'none', presentation: presentationOf(d.state).kind }).toEqual({
+      during: LISTING_KEY,
+      minimised: null,
+      surface: 'none',
+      waiting: null,
+      presentation: 'take_over',
+    })
+  })
+
   test.prop([arbSwitchStart, arbScript], params(300))('while an ask is held or paying and no resume runs, no other ask is on the sheet, tucked or not (review F6, N22-D34)', (start, commands) => {
     for (const { event, after } of traceFrom(start, commands)) {
       const held = after.modeCall?.call !== 'resume' && after.asks.some((ask) => ask.phase !== 'asking')

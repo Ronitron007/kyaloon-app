@@ -121,7 +121,7 @@ function queueHeld(state: AgentUiState): boolean {
 
 export function minimiseHolds(state: AgentUiState, key: AskKey): boolean {
   const ask = state.asks.find((candidate) => candidate.key === key)
-  return ask !== undefined && ask.phase === 'asking' && watchedStatus(state, ask.chatId)
+  return ask !== undefined && ask.phase === 'asking' && watchedStatus(state, ask.chatId) && !queueHeld(state)
 }
 
 function minimisedPlaced(state: AgentUiState, ask: OpenAsk): boolean {
