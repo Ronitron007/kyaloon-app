@@ -2592,12 +2592,21 @@ describe('M5: the selectors and the layer frame', () => {
     expect(paymentFlagsOf({ summary_line: 'Pay', lines: [{ ...line, unit_price_inr: 1000, line_total_inr: 3000 }], total_inr: 3000 }, task)).toEqual([])
     expect(paymentFlagsOf({ summary_line: 'Pay', lines: [{ ...line, unit_price_inr: 1000, line_total_inr: 3000.01 }], total_inr: 3000.01 }, task)).toEqual(['total_over_limit'])
     const floatSum = { summary_line: 'Pay', lines: [{ ...line, unit_price_inr: 1000.1, line_total_inr: 1000.1 }, { ...line, unit_price_inr: 1000.2, line_total_inr: 1000.2 }], total_inr: 1999.3 }
-    expect(paymentFlagsOf(floatSum, task)).toEqual(['quantity_differs'])
-    expect(paymentFlagsOf({ ...floatSum, total_inr: 1999.29 }, task)).toEqual(['quantity_differs', 'total_differs_from_lines'])
-    expect(paymentFlagsOf({ ...floatSum, fees_inr: 10, discount_inr: 10.5, total_inr: 1999.8 }, task)).toEqual(['quantity_differs'])
+    expect(paymentFlagsOf(floatSum, task)).toEqual(['extra_lines'])
+    expect(paymentFlagsOf({ ...floatSum, total_inr: 1999.29 }, task)).toEqual(['extra_lines', 'total_differs_from_lines'])
+    expect(paymentFlagsOf({ ...floatSum, fees_inr: 10, discount_inr: 10.5, total_inr: 1999.8 }, task)).toEqual(['extra_lines'])
     const unset = startTask()
     expect(paymentFlagsOf({ ...PAYMENT_SEEDS.flagged, total_inr: 90_000 }, unset)).toEqual(['total_over_limit', 'quantity_differs', 'total_differs_from_lines'])
     expect(paymentFlagsOf(PAYMENT_SEEDS.flagged, null)).toEqual(['total_differs_from_lines'])
+  })
+
+  it('paymentFlagsOf names a second cart line as an extra item, not as a quantity (2026-10-20 simulator run)', () => {
+    const task = cachedTask('at_payment')
+    const creatine = { title: 'MuscleBlaze Creatine 100 g', quantity: 1, unit_price_inr: 549, line_total_inr: 549 }
+    const extra = { title: 'Organic India Ashwagandha 60 pcs', quantity: 1, unit_price_inr: 270, line_total_inr: 270 }
+    expect(paymentFlagsOf({ summary_line: 'Pay', lines: [creatine, extra], fees_inr: 2, total_inr: 821 }, task)).toEqual(['extra_lines'])
+    expect(paymentFlagsOf({ summary_line: 'Pay', lines: [creatine], fees_inr: 2, total_inr: 551 }, task)).toEqual([])
+    expect(paymentFlagsOf({ summary_line: 'Pay', lines: [{ ...creatine, quantity: 2, line_total_inr: 1098 }], total_inr: 1098 }, task)).toEqual(['quantity_differs'])
     expect(paymentFlagsOf(PAYMENT_SEEDS.plain, null)).toEqual([])
   })
 

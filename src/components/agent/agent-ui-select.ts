@@ -387,7 +387,7 @@ export function chatsToRead(state: AgentUiState): readonly string[] {
   return [...new Set([...state.knownChats, ...state.asks.map((ask) => ask.chatId), ...route])]
 }
 
-const PAYMENT_FLAGS = ['total_over_limit', 'unit_over_cap', 'quantity_differs', 'total_differs_from_lines'] as const
+const PAYMENT_FLAGS = ['total_over_limit', 'unit_over_cap', 'extra_lines', 'quantity_differs', 'total_differs_from_lines'] as const
 
 export type PaymentFlag = (typeof PAYMENT_FLAGS)[number]
 
@@ -403,7 +403,8 @@ export function paymentFlagsOf(input: StopAtPaymentInput, task: TaskState | null
   const raised: { readonly [F in PaymentFlag]: boolean } = {
     total_over_limit: task !== null && total > toPaise(totalLimitOf(task)),
     unit_over_cap: task !== null && input.lines.some((line) => toPaise(line.unit_price_inr) > toPaise(task.spec.caps.max_unit_price_inr)),
-    quantity_differs: task !== null && input.lines.reduce((sum, line) => sum + line.quantity, 0) !== task.spec.caps.quantity,
+    extra_lines: task !== null && input.lines.length > 1,
+    quantity_differs: task !== null && input.lines.length === 1 && input.lines[0]?.quantity !== task.spec.caps.quantity,
     total_differs_from_lines: Math.abs(lines - total) > LINE_GAP_PAISE,
   }
   return PAYMENT_FLAGS.filter((flag) => raised[flag])

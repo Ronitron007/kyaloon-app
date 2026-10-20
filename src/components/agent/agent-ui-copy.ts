@@ -132,6 +132,7 @@ export const NOTICE_COPY: { readonly [N in AskNotice]: string } = {
 export const PAYMENT_FLAG_COPY: { readonly [F in PaymentFlag]: string } = {
   total_over_limit: 'The total is above your limit of ₹{max_total_inr}.',
   unit_over_cap: 'A unit price is above ₹{max_unit_price_inr}.',
+  extra_lines: 'The cart has an item that you did not ask for.',
   quantity_differs: 'The quantity is not {quantity}.',
   total_differs_from_lines: 'The total does not match the lines, fees and discount. Check the total on the page.',
 }

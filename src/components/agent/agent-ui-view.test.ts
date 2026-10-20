@@ -655,7 +655,7 @@ describe('a tall ask card scrolls its body and keeps its buttons in a fixed foot
           { kind: 'total', row: { label: 'Total', value: '₹60,000', strong: true } },
           { kind: 'flag', text: 'The total is above your limit of ₹3,000.' },
           { kind: 'flag', text: 'A unit price is above ₹2,873.85.' },
-          { kind: 'flag', text: 'The quantity is not 1.' },
+          { kind: 'flag', text: 'The cart has an item that you did not ask for.' },
           { kind: 'flag', text: 'The total does not match the lines, fees and discount. Check the total on the page.' },
         ],
         inBody: [],
