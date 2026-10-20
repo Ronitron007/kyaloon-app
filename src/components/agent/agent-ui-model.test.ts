@@ -2671,9 +2671,9 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     expect({ key, opened, open, closed, after: d.state.dock, panelOpen: panelOpenOf(d.state) }).toEqual({
       key: WATCH_KEY,
       opened: [],
-      open: { dock: { panel: { key: WATCH_KEY, openedAt: AT + 5 }, closedAt: null, tucked: null, minimised: null }, panelOpen: true },
+      open: { dock: { panel: { key: WATCH_KEY, openedAt: AT + 5 }, closedAt: null, tucked: null, minimised: null, shownAt: null }, panelOpen: true },
       closed: [],
-      after: { panel: null, closedAt: null, tucked: null, minimised: null },
+      after: { panel: null, closedAt: null, tucked: null, minimised: null, shownAt: null },
       panelOpen: false,
     })
   })
@@ -2692,7 +2692,7 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
   it('dock_closed closes an open panel and emits nothing', () => {
     const d = watching()
     d.send({ type: 'dock_toggled' })
-    expect({ effects: d.send({ type: 'dock_closed' }), dock: d.state.dock }).toEqual({ effects: [], dock: { panel: null, closedAt: null, tucked: null, minimised: null } })
+    expect({ effects: d.send({ type: 'dock_closed' }), dock: d.state.dock }).toEqual({ effects: [], dock: { panel: null, closedAt: null, tucked: null, minimised: null, shownAt: null } })
   })
 
   it('watch_tapped with the panel open only closes the panel: no effect and no other change, so a tap meant to close the panel never pauses the agent (CC-D4)', () => {
@@ -2731,9 +2731,9 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     d.send({ type: 'free_resume' })
     d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })
     expect({ during, held, after: d.state.dock, key: dockKeyOf(d.state) }).toEqual({
-      during: { panel: { key: WATCH_KEY, openedAt: AT }, closedAt: null, tucked: null, minimised: null },
-      held: { dock: { panel: null, closedAt: null, tucked: null, minimised: null }, key: `take_over:${CHAT}:free` },
-      after: { panel: null, closedAt: null, tucked: null, minimised: null },
+      during: { panel: { key: WATCH_KEY, openedAt: AT }, closedAt: null, tucked: null, minimised: null, shownAt: null },
+      held: { dock: { panel: null, closedAt: null, tucked: null, minimised: null, shownAt: null }, key: `take_over:${CHAT}:free` },
+      after: { panel: null, closedAt: null, tucked: null, minimised: null, shownAt: null },
       key: WATCH_KEY,
     })
   })
@@ -2989,13 +2989,13 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
     expect({
       shown,
       after: { tucked: tucked.state.dock.tucked, presentation: presentationOf(tucked.state).kind },
-      running: sameAfter(running, { type: 'page_shown', chatId: CHAT }),
+      running: running.send({ type: 'page_shown', chatId: CHAT }),
       routed: sameAfter(watching(), { type: 'page_shown', chatId: CHAT }),
       ended: sameAfter(ended, { type: 'page_shown', chatId: CHAT }),
     }).toEqual({
       shown: [{ type: 'open_run', chatId: CHAT }],
       after: { tucked: null, presentation: 'take_over' },
-      running: { same: true, effects: [{ type: 'open_run', chatId: CHAT }] },
+      running: [{ type: 'open_run', chatId: CHAT }],
       routed: { same: true, effects: [] },
       ended: { same: true, effects: [] },
     })
@@ -3227,6 +3227,15 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
     const between = surfaceOf(d.state).kind
     d.send({ type: 'route_blurred', chatId: CHAT })
     expect({ between, after: surfaceOf(d.state).kind, wait: returnOf(d.state, CHAT)?.wait }).toEqual({ between: 'none', after: 'none', wait: { kind: 'minimised', key: PAYMENT_KEY } })
+  })
+
+  it('a second Show the page within 300 ms of one that opened the run route opens nothing, and a tap 300 ms later opens it again (review F5, PS-D11)', () => {
+    const d = watching()
+    d.send({ type: 'route_blurred', chatId: CHAT })
+    const first = d.send({ type: 'page_shown', chatId: CHAT }, AT + 1_000)
+    const second = d.send({ type: 'page_shown', chatId: CHAT }, AT + 1_299)
+    const later = d.send({ type: 'page_shown', chatId: CHAT }, AT + 1_300)
+    expect({ first, second, later }).toEqual({ first: [{ type: 'open_run', chatId: CHAT }], second: [], later: [{ type: 'open_run', chatId: CHAT }] })
   })
 
   test.prop([arbSwitchStart, arbScript], params(300))('while an ask is held or paying and no resume runs, no other ask is on the sheet, tucked or not (review F6, N22-D34)', (start, commands) => {

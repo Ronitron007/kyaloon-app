@@ -272,9 +272,10 @@ export interface DockState {
   readonly closedAt: number | null
   readonly tucked: DockKey | null
   readonly minimised: AskKey | null
+  readonly shownAt: number | null
 }
 
-const CLOSED_DOCK: DockState = { panel: null, closedAt: null, tucked: null, minimised: null }
+const CLOSED_DOCK: DockState = { panel: null, closedAt: null, tucked: null, minimised: null, shownAt: null }
 
 export interface AgentUiState {
   readonly agent: AgentPhase

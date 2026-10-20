@@ -328,9 +328,12 @@ function untucked(state: AgentUiState): AgentUiState {
   return state.dock.tucked === null ? state : { ...state, dock: { ...state.dock, tucked: null } }
 }
 
-function pageShown(state: AgentUiState, chatId: string): Reduced {
+function pageShown(state: AgentUiState, chatId: string, at: number): Reduced {
   if (!watchedStatus(state, chatId)) return unchanged(state)
-  return { state: untucked(state), effects: state.route === null ? [{ type: 'open_run', chatId }] : [] }
+  const shownAt = state.dock.shownAt
+  if (state.route !== null || (shownAt !== null && Math.abs(at - shownAt) < SWAP_INERT_MS)) return unchanged(untucked(state))
+  const shown = untucked(state)
+  return { state: { ...shown, dock: { ...shown.dock, shownAt: at } }, effects: [{ type: 'open_run', chatId }] }
 }
 
 function routeFocused(state: AgentUiState, chatId: string): Reduced {
@@ -403,7 +406,7 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
     case 'page_tucked':
       return pageTucked(state)
     case 'page_shown':
-      return pageShown(state, event.chatId)
+      return pageShown(state, event.chatId, event.at)
     case 'ask_minimised':
       return askMinimised(state, event.key)
     case 'ask_restored':
