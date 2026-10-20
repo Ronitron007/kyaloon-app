@@ -113,6 +113,12 @@ export function canTuck(state: AgentUiState): boolean {
   return (presentation.kind === 'take_over' || presentation.kind === 'paying') && liveTaskIn(state, presentation.chatId)
 }
 
+function queueHeld(state: AgentUiState): boolean {
+  if (state.modeCall?.call === 'resume') return false
+  const hold = heldPresentationOf(state)
+  return hold !== null && hold.ask !== null
+}
+
 export function minimiseHolds(state: AgentUiState, key: AskKey): boolean {
   const ask = state.asks.find((candidate) => candidate.key === key)
   return ask !== undefined && ask.phase === 'asking' && watchedStatus(state, ask.chatId)
@@ -142,8 +148,7 @@ export type Surface =
 
 export function surfaceOf(state: AgentUiState): Surface {
   if (state.consent.openFor !== null) return { kind: 'consent' }
-  const presentation = presentationOf(state)
-  if (presentation.kind === 'paying' || (presentation.kind === 'take_over' && presentation.ask !== null)) return { kind: 'none' }
+  if (queueHeld(state)) return { kind: 'none' }
   const ask = state.asks.find((candidate) => candidate.phase === 'asking')
   if (ask === undefined || minimisedPlaced(state, ask)) return { kind: 'none' }
   return {
@@ -353,8 +358,8 @@ export interface ReturnTarget {
 function returnWaitOf(state: AgentUiState): { readonly chatId: string; readonly wait: ReturnWait } | null {
   const minimised = state.asks.find((ask) => ask.key === state.dock.minimised)
   if (minimised !== undefined) return { chatId: minimised.chatId, wait: { kind: 'minimised', key: minimised.key } }
-  const asking = state.asks.find((ask) => ask.phase === 'asking' && watchedStatus(state, ask.chatId))
-  if (asking !== undefined) return { chatId: asking.chatId, wait: { kind: 'asking' } }
+  const surface = surfaceOf(state)
+  if (surface.kind === 'ask' && watchedStatus(state, surface.ask.chatId)) return { chatId: surface.ask.chatId, wait: { kind: 'asking' } }
   const hold = tuckedOf(state) ? heldPresentationOf(state) : null
   if (hold !== null) return { chatId: hold.chatId, wait: { kind: 'held' } }
   const chatId = liveChat(state)

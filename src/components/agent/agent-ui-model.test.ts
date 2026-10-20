@@ -3169,8 +3169,7 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
 
   test.prop([arbSwitchStart, arbScript], params(300))('every ask in front of the queue stays visible: as the sheet, as the dock on the page, or as the return bar in chat, and a tucked hold on the chat route always has the return bar (safety invariant 7, PS-D5)', (start, commands) => {
     for (const { event, after } of traceFrom(start, commands)) {
-      const presentation = presentationOf(after)
-      const queued = presentation.kind === 'paying' || (presentation.kind === 'take_over' && presentation.ask !== null) || after.consent.openFor !== null
+      const queued = (after.modeCall?.call !== 'resume' && after.asks.some((ask) => ask.phase !== 'asking')) || after.consent.openFor !== null
       const first = after.asks.find((ask) => ask.phase === 'asking')
       if (first !== undefined && !queued) {
         const surface = surfaceOf(after)
@@ -3181,6 +3180,30 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
         expect({ event: event.type, lost: place === 'lost' }).toEqual({ event: event.type, lost: false })
       }
       if (after.dock.tucked !== null && after.route === null) expect({ event: event.type, bar: returnOf(after, CHAT) !== null }).toEqual({ event: event.type, bar: true })
+    }
+  })
+
+  it('a tucked held login and a tucked payment keep the ask queue: a new ask waits behind the hold and no sheet shows over the chat, and the bar says that you hold the page (review F1, N22-D34)', () => {
+    const rows = (
+      [
+        ['login', heldLogin()],
+        ['paying', paying()],
+      ] as const
+    ).map(([name, d]) => {
+      tuckedInChat(d)
+      d.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+      return { name, surface: surfaceOf(d.state).kind, wait: returnOf(d.state, CHAT)?.wait, minimise: sameAfter(d, { type: 'ask_minimised', key: LISTING_KEY }).same }
+    })
+    expect(rows).toEqual([
+      { name: 'login', surface: 'none', wait: { kind: 'held' }, minimise: true },
+      { name: 'paying', surface: 'none', wait: { kind: 'held' }, minimise: true },
+    ])
+  })
+
+  test.prop([arbSwitchStart, arbScript], params(300))('while an ask is held or paying and no resume runs, no other ask is on the sheet, tucked or not (review F6, N22-D34)', (start, commands) => {
+    for (const { event, after } of traceFrom(start, commands)) {
+      const held = after.modeCall?.call !== 'resume' && after.asks.some((ask) => ask.phase !== 'asking')
+      if (held) expect({ event: event.type, surface: surfaceOf(after).kind === 'ask' }).toEqual({ event: event.type, surface: false })
     }
   })
 
