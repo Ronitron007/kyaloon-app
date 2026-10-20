@@ -137,6 +137,7 @@ export interface RigProcess {
   readonly client: AgentClient
   readonly sql: NodeSqlPort
   readonly events: RigEvent[]
+  readonly delivered: Record<string, unknown>[]
   readonly opened: string[]
   readonly refreshes: number[]
   connect(): Promise<RigLink | null>
@@ -254,7 +255,9 @@ export function createRig(): Rig {
 
   const deliver = (item: WorkerOut) => {
     const route = routes.get(item.connectionId)
-    if (route !== undefined && route.link.live) route.process.client.receive(route.link, item.frame)
+    if (route === undefined || !route.link.live) return
+    route.process.delivered.push(item.frame)
+    route.process.client.receive(route.link, item.frame)
   }
 
   const settle = async (): Promise<void> => {
@@ -303,6 +306,7 @@ export function createRig(): Rig {
       const port = nodeSqlPort(path, log, id)
       ports.push(port)
       const events: RigEvent[] = []
+      const delivered: Record<string, unknown>[] = []
       const opened: string[] = []
       const refreshes: number[] = []
       const base = native.forProcess(id)
@@ -330,6 +334,7 @@ export function createRig(): Rig {
         detachUi,
         sql: port,
         events,
+        delivered,
         opened,
         refreshes,
         connect: () => connect(process),
