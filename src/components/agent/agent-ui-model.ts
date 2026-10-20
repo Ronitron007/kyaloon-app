@@ -62,6 +62,7 @@ export {
   type DockKey,
   type Dock,
   type ReturnTarget,
+  type ReturnWait,
   type StartCardView,
   type RunView,
   type PaymentFlag,

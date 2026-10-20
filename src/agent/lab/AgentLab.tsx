@@ -123,7 +123,7 @@ function LabNode22Panel(): ReactElement {
         <Button.Label>{routed ? 'Route: run screen' : 'Route: chat'}</Button.Label>
       </Button>
       {startId === null ? null : <StartCard chatId={LAB_CHAT_ID} toolUseId={startId} decoded={null} />}
-      <PageReturnBar activeChatId={LAB_CHAT_ID} onOpen={(chatId) => dispatch({ type: 'route_focused', chatId })} />
+      <PageReturnBar activeChatId={LAB_CHAT_ID} />
       <StepFeed chatId={LAB_CHAT_ID} />
     </View>
   )

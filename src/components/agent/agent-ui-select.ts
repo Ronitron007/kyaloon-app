@@ -333,24 +333,36 @@ export function watchTargetOf(state: AgentUiState, chatId: string): { readonly s
   return { shown: watchedStatus(state, chatId), enabled: canFreeTakeOver(state, chatId) || panelOpenOf(state) }
 }
 
+export type ReturnWait = { readonly kind: 'agent' } | { readonly kind: 'held' } | { readonly kind: 'asking' } | { readonly kind: 'minimised'; readonly key: AskKey }
+
 export interface ReturnTarget {
   readonly chatId: string
+  readonly wait: ReturnWait
   readonly status: TaskStatus
   readonly step: string | null
-  readonly needsYou: boolean
   readonly elsewhere: boolean
+}
+
+function returnWaitOf(state: AgentUiState): { readonly chatId: string; readonly wait: ReturnWait } | null {
+  const minimised = state.asks.find((ask) => ask.key === state.dock.minimised)
+  if (minimised !== undefined) return { chatId: minimised.chatId, wait: { kind: 'minimised', key: minimised.key } }
+  const asking = state.asks.find((ask) => ask.phase === 'asking' && watchedStatus(state, ask.chatId))
+  if (asking !== undefined) return { chatId: asking.chatId, wait: { kind: 'asking' } }
+  const hold = tuckedOf(state) ? heldPresentationOf(state) : null
+  if (hold !== null) return { chatId: hold.chatId, wait: { kind: 'held' } }
+  const chatId = liveChat(state)
+  return chatId === null ? null : { chatId, wait: { kind: 'agent' } }
 }
 
 export function returnOf(state: AgentUiState, activeChatId: string | null): ReturnTarget | null {
   if (state.route !== null || dockKeyOf(state) !== null) return null
-  const ask = state.asks.find((candidate) => watchedStatus(state, candidate.chatId))
-  const chatId = ask?.chatId ?? liveChat(state)
-  if (chatId === null) return null
-  const slice = state.chats.get(chatId) ?? EMPTY_SLICE
+  const target = returnWaitOf(state)
+  if (target === null) return null
+  const slice = state.chats.get(target.chatId) ?? EMPTY_SLICE
   const task = slice.task
   if (task === null || !STATUS_RULES[task.status].watch) return null
   const newest = slice.feed[slice.feed.length - 1]
-  return { chatId, status: task.status, step: newest?.statusLine ?? null, needsYou: ask !== undefined, elsewhere: chatId !== activeChatId }
+  return { chatId: target.chatId, wait: target.wait, status: task.status, step: newest?.statusLine ?? null, elsewhere: target.chatId !== activeChatId }
 }
 
 export function composerLockOf(state: AgentUiState, chatId: string): ComposerLock | null {

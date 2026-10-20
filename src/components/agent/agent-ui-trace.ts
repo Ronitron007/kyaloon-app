@@ -1,5 +1,7 @@
-import type { SlotKey } from './agent-ui-dock'
+import type { ReturnAction, ReturnSlot, SlotKey } from './agent-ui-dock'
 import type { AskKey, Choice } from './agent-ui-model'
+
+export type TraceChoice = Choice | 'free_resume' | 'keep_control' | 'back' | ReturnAction['kind']
 
 export interface PressHandlers {
   readonly onPress: () => void
@@ -11,7 +13,7 @@ export interface SheetMotion {
   readonly onChange?: (index: number) => void
 }
 
-export function pressHandlers(where: 'sheet' | 'dock', key: AskKey | SlotKey, choice: Choice | 'free_resume' | 'keep_control' | 'back', press: () => void): PressHandlers {
+export function pressHandlers(where: 'sheet' | 'dock' | 'bar', key: AskKey | SlotKey | ReturnSlot, choice: TraceChoice, press: () => void): PressHandlers {
   if (typeof __DEV__ === 'undefined' || !__DEV__) return { onPress: press }
   return {
     onPressIn: () => console.info('agent_ui.press_in', { where, key, choice, at: Date.now() }),

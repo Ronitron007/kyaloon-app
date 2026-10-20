@@ -1,4 +1,4 @@
-import { BANNER_COPY, CHOICE_LABEL, DOCK_COPY, HAND_BACK_COPY, KEEP_CONTROL, NOTICE_COPY, RETURN_COPY, RUN_COPY, STATUS_COPY, UPI_FALLBACK } from './agent-ui-copy'
+import { BANNER_COPY, CHOICE_LABEL, DOCK_COPY, HAND_BACK_COPY, KEEP_CONTROL, NOTICE_COPY, PAGE_SWITCH_COPY, RETURN_COPY, RUN_COPY, STATUS_COPY, UPI_FALLBACK } from './agent-ui-copy'
 import type { Style } from './agent-ui-layer'
 import {
   SWAP_INERT_MS,
@@ -14,6 +14,7 @@ import {
   type HeldChoice,
   type Rect,
   type ReturnTarget,
+  type ReturnWait,
   type RunView,
   type UiAction,
 } from './agent-ui-model'
@@ -76,10 +77,12 @@ export interface DockButton {
   readonly disabled: boolean
 }
 
-export interface SlotSwap {
-  readonly key: SwapKey | null
+export interface Swap<K extends string> {
+  readonly key: K | null
   readonly settleAt: number | null
 }
+
+export type SlotSwap = Swap<SwapKey>
 
 export const NO_SLOT: SlotSwap = { key: null, settleAt: null }
 
@@ -207,7 +210,7 @@ function slotOf(dock: DockShown, parts: LabelParts): SlotKey {
   return `${dock.key}|${parts.button?.action.kind ?? 'none'}`
 }
 
-function slotSwapOf(swap: SlotSwap, key: SwapKey | null, now: number): SlotSwap {
+function swapOf<K extends string>(swap: Swap<K>, key: K | null, now: number): Swap<K> {
   if (key === swap.key) return swap
   return { key, settleAt: key === null ? null : now + SWAP_INERT_MS }
 }
@@ -278,8 +281,8 @@ export function dockKeysOf(dock: DockShown, place: CirclePlace | null): DockKeys
 
 export function dockSwapsOf(swaps: DockSwaps, dock: DockShown | null, place: CirclePlace | null, now: number): DockSwaps {
   const keys = dock === null ? null : dockKeysOf(dock, place)
-  const label = slotSwapOf(swaps.label, keys?.label ?? null, now)
-  const panel = slotSwapOf(swaps.panel, keys?.panel ?? null, now)
+  const label = swapOf(swaps.label, keys?.label ?? null, now)
+  const panel = swapOf(swaps.panel, keys?.panel ?? null, now)
   return label === swaps.label && panel === swaps.panel ? swaps : { label, panel }
 }
 
@@ -293,7 +296,7 @@ function markOf(dock: DockShown): DockMark {
   return banner !== null && !(banner.kind === 'ask' && banner.handingBack) ? 'you' : 'agent'
 }
 
-function swapLive(swap: SlotSwap, key: SwapKey | null, now: number): boolean {
+function swapLive<K extends string>(swap: Swap<K>, key: K | null, now: number): boolean {
   return key !== null && swap.key === key && liveAt(swap.settleAt, now)
 }
 
@@ -398,18 +401,76 @@ export function uiActionOf(action: DockAction): UiAction | null {
   }
 }
 
+export type ReturnSlot = `${string}|${ReturnWait['kind']}|${AskKey | 'none'}`
+
+export type ReturnSwap = Swap<ReturnSlot>
+
+export const NO_RETURN_SWAP: ReturnSwap = { key: null, settleAt: null }
+
+export type ReturnAction = { readonly kind: 'show'; readonly chatId: string } | { readonly kind: 'answer'; readonly key: AskKey }
+
+export interface ReturnButton {
+  readonly action: ReturnAction
+  readonly label: string
+  readonly tone: ChoiceTone
+  readonly disabled: boolean
+}
+
 export interface ReturnView {
+  readonly slot: ReturnSlot
   readonly mark: DockMark
   readonly line: string
   readonly sub: string | null
+  readonly buttons: readonly ReturnButton[]
 }
 
-export function returnViewOf(target: ReturnTarget): ReturnView {
-  return {
-    mark: target.needsYou ? 'needs_you' : 'agent',
-    line: target.needsYou ? RETURN_COPY.needs_you : STATUS_COPY[target.status],
-    sub: target.elsewhere ? RETURN_COPY.elsewhere : target.step,
+const RETURN_MARK: { readonly [K in ReturnWait['kind']]: DockMark } = { agent: 'agent', held: 'you', asking: 'needs_you', minimised: 'needs_you' }
+
+function returnLineOf(target: ReturnTarget): string {
+  switch (target.wait.kind) {
+    case 'agent':
+      return STATUS_COPY[target.status]
+    case 'held':
+      return PAGE_SWITCH_COPY.held
+    case 'asking':
+    case 'minimised':
+      return PAGE_SWITCH_COPY.needs_you
   }
+}
+
+function slotOfTarget(target: ReturnTarget): ReturnSlot {
+  const { wait } = target
+  return `${encodeURIComponent(target.chatId)}|${wait.kind}|${wait.kind === 'minimised' ? wait.key : 'none'}`
+}
+
+export function returnSlotOf(target: ReturnTarget | null): ReturnSlot | null {
+  return target === null ? null : slotOfTarget(target)
+}
+
+export function returnSwapOf(swap: ReturnSwap, slot: ReturnSlot | null, now: number): ReturnSwap {
+  return swapOf(swap, slot, now)
+}
+
+export function returnWakeIn(swap: ReturnSwap, now: number): number | null {
+  return wakeIn(swap.settleAt, now)
+}
+
+export function returnViewOf(target: ReturnTarget, swap: ReturnSwap, now: number): ReturnView {
+  const slot = slotOfTarget(target)
+  const live = swapLive(swap, slot, now)
+  const show: ReturnButton = { action: { kind: 'show', chatId: target.chatId }, label: RETURN_COPY.open, tone: 'secondary', disabled: !live }
+  const { wait } = target
+  return {
+    slot,
+    mark: RETURN_MARK[wait.kind],
+    line: returnLineOf(target),
+    sub: target.elsewhere ? RETURN_COPY.elsewhere : target.step,
+    buttons: wait.kind === 'minimised' ? [show, { action: { kind: 'answer', key: wait.key }, label: PAGE_SWITCH_COPY.answer, tone: 'primary', disabled: !live }] : [show],
+  }
+}
+
+export function returnActionOf(action: ReturnAction): UiAction {
+  return action.kind === 'show' ? { type: 'page_shown', chatId: action.chatId } : { type: 'ask_restored', key: action.key }
 }
 
 export interface DockPanEvent {

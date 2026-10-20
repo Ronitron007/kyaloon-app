@@ -2760,7 +2760,7 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
   }
 
   it('returnOf points the bar at a live task in another chat, with its newest step (CC-D7)', () => {
-    expect(returnOf(chatScreen('ordered', 'running').state, CHAT)).toEqual({ chatId: CHAT_B, status: 'running', step: 'step s1', needsYou: false, elsewhere: true })
+    expect(returnOf(chatScreen('ordered', 'running').state, CHAT)).toEqual({ chatId: CHAT_B, wait: { kind: 'agent' }, status: 'running', step: 'step s1', elsewhere: true })
   })
 
   it('returnOf prefers the chat of an open ask over the first live chat, and marks that an answer waits', () => {
@@ -2768,8 +2768,8 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     const before = returnOf(d.state, CHAT)
     d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.address, 'toolu_b'), CHAT_B) })
     expect({ before, asking: returnOf(d.state, CHAT_B) }).toEqual({
-      before: { chatId: CHAT, status: 'running', step: null, needsYou: false, elsewhere: false },
-      asking: { chatId: CHAT_B, status: 'needs_user', step: 'step s1', needsYou: true, elsewhere: false },
+      before: { chatId: CHAT, wait: { kind: 'agent' }, status: 'running', step: null, elsewhere: false },
+      asking: { chatId: CHAT_B, wait: { kind: 'asking' }, status: 'needs_user', step: 'step s1', elsewhere: false },
     })
   })
 
@@ -3145,6 +3145,41 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
       taken: [null, 'taken_over'],
       ended: [null, 'ask'],
     })
+  })
+
+  it('returnOf leads back to a tucked hold, a minimised ask over a tucked hold, and a minimised ask in another chat over a running task (PS-D5, PS-D8)', () => {
+    const tucked = tuckedInChat(heldLogin())
+    const held = returnOf(tucked.state, CHAT)
+    const over = tuckedInChat(freeHold())
+    over.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    over.send({ type: 'ask_minimised', key: PAYMENT_KEY })
+    over.send({ type: 'page_tucked' })
+    const other = driver()
+    other.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+    other.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: cachedTask('needs_user'), step: null }] })
+    other.send({ type: 'ask_opened', request: inChat(listing(LISTING_SEEDS.unsure, 'toolu_b'), CHAT_B) })
+    other.send({ type: 'ask_minimised', key: askKey(CHAT_B, 'toolu_b') })
+    other.send({ type: 'route_blurred', chatId: CHAT_B })
+    expect({ held, over: returnOf(over.state, CHAT), other: returnOf(other.state, CHAT) }).toEqual({
+      held: { chatId: CHAT, wait: { kind: 'held' }, status: 'running', step: null, elsewhere: false },
+      over: { chatId: CHAT, wait: { kind: 'minimised', key: PAYMENT_KEY }, status: 'running', step: null, elsewhere: false },
+      other: { chatId: CHAT_B, wait: { kind: 'minimised', key: askKey(CHAT_B, 'toolu_b') }, status: 'needs_user', step: null, elsewhere: true },
+    })
+  })
+
+  test.prop([arbSwitchStart, arbScript], params(300))('every ask in front of the queue stays visible: as the sheet, as the dock on the page, or as the return bar in chat, and a tucked hold on the chat route always has the return bar (safety invariant 7, PS-D5)', (start, commands) => {
+    for (const { event, after } of traceFrom(start, commands)) {
+      const presentation = presentationOf(after)
+      const queued = presentation.kind === 'paying' || (presentation.kind === 'take_over' && presentation.ask !== null) || after.consent.openFor !== null
+      const first = after.asks.find((ask) => ask.phase === 'asking')
+      if (first !== undefined && !queued) {
+        const surface = surfaceOf(after)
+        const bar = returnOf(after, CHAT)
+        const place = surface.kind === 'ask' && surface.ask.key === first.key ? 'sheet' : after.dock.minimised !== first.key ? 'lost' : dockKeyOf(after) !== null ? 'dock' : bar?.wait.kind === 'minimised' && bar.wait.key === first.key ? 'bar' : 'lost'
+        expect({ event: event.type, lost: place === 'lost' }).toEqual({ event: event.type, lost: false })
+      }
+      if (after.dock.tucked !== null && after.route === null) expect({ event: event.type, bar: returnOf(after, CHAT) !== null }).toEqual({ event: event.type, bar: true })
+    }
   })
 
   it('the general script reaches each switch state, so the switch properties are not empty: a tuck of each hold kind, a minimise, a restore, a tuck that a hold change ends and a minimise that an answer ends', () => {

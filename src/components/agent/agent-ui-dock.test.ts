@@ -20,7 +20,12 @@ import {
   dockViewOf,
   dockWakeIn,
   panelFloorOf,
+  NO_RETURN_SWAP,
+  returnActionOf,
+  returnSlotOf,
+  returnSwapOf,
   returnViewOf,
+  returnWakeIn,
   spotOf,
   uiActionOf,
   type CirclePlace,
@@ -31,9 +36,11 @@ import {
   type DockSpot,
   type DockSwaps,
   type DockView,
+  type ReturnSwap,
+  type ReturnView,
   type SlotSwap,
 } from './agent-ui-dock'
-import { askKey, dockOf, initialState, reduceAgentUi, type AgentUiState, type HandBackView, type SystemEvent, type UiAction } from './agent-ui-model'
+import { askKey, dockOf, initialState, reduceAgentUi, type AgentUiState, type HandBackView, type ReturnTarget, type SystemEvent, type UiAction } from './agent-ui-model'
 import type { WatchTapBuilder } from './agent-ui-view'
 
 const CHAT = 'chat-a'
@@ -845,15 +852,64 @@ describe('the dock actions and the return bar', () => {
     ]).toEqual([{ type: 'choose', key: LOGIN, choice: 'resume' }, { type: 'free_resume' }, { type: 'keep_control', key: LOGIN }, { type: 'free_take_over' }, null])
   })
 
-  it('the return bar shows the status and the newest step, or that the agent needs you, or that the task is in another chat', () => {
+  function barOf(view: ReturnView) {
+    return { mark: view.mark, line: view.line, sub: view.sub, buttons: view.buttons.map((button) => [button.label, button.action.kind, button.tone, button.disabled]) }
+  }
+
+  function settledBar(target: ReturnTarget): ReturnView {
+    return returnViewOf(target, { key: returnSlotOf(target), settleAt: null }, T)
+  }
+
+  it('the return bar shows the status and the newest step, that you hold the page, or that the agent needs you, and it offers Show the page, and Answer only for a minimised ask (PS-D5, PS-D8)', () => {
     expect([
-      returnViewOf({ chatId: CHAT, status: 'running', step: 'Added to cart', needsYou: false, elsewhere: false }),
-      returnViewOf({ chatId: CHAT, status: 'needs_user', step: null, needsYou: true, elsewhere: false }),
-      returnViewOf({ chatId: CHAT, status: 'at_payment', step: 'Opened checkout', needsYou: false, elsewhere: true }),
+      barOf(settledBar({ chatId: CHAT, wait: { kind: 'agent' }, status: 'running', step: 'Added to cart', elsewhere: false })),
+      barOf(settledBar({ chatId: CHAT, wait: { kind: 'held' }, status: 'needs_user', step: null, elsewhere: false })),
+      barOf(settledBar({ chatId: CHAT, wait: { kind: 'asking' }, status: 'needs_user', step: null, elsewhere: false })),
+      barOf(settledBar({ chatId: CHAT, wait: { kind: 'minimised', key: PAY }, status: 'at_payment', step: 'Opened checkout', elsewhere: true })),
     ]).toEqual([
-      { mark: 'agent', line: 'The agent works in the store.', sub: 'Added to cart' },
-      { mark: 'needs_you', line: 'The agent needs you.', sub: null },
-      { mark: 'agent', line: 'Ready to pay.', sub: 'The task is in another chat.' },
+      { mark: 'agent', line: 'The agent works in the store.', sub: 'Added to cart', buttons: [['Show the page', 'show', 'secondary', false]] },
+      { mark: 'you', line: 'You hold the page.', sub: null, buttons: [['Show the page', 'show', 'secondary', false]] },
+      { mark: 'needs_you', line: 'The agent needs you.', sub: null, buttons: [['Show the page', 'show', 'secondary', false]] },
+      {
+        mark: 'needs_you',
+        line: 'The agent needs you.',
+        sub: 'The task is in another chat.',
+        buttons: [
+          ['Show the page', 'show', 'secondary', false],
+          ['Answer', 'answer', 'primary', false],
+        ],
+      },
     ])
+  })
+
+  it('Show the page sends page_shown for the bar chat, and Answer sends ask_restored for the minimised ask', () => {
+    expect([returnActionOf({ kind: 'show', chatId: CHAT }), returnActionOf({ kind: 'answer', key: PAY })]).toEqual([
+      { type: 'page_shown', chatId: CHAT },
+      { type: 'ask_restored', key: PAY },
+    ])
+  })
+
+  it('a bar that appears, or whose wait changes, keeps every button off at 299 ms and on at 300 ms, and the same slot keeps the same swap (PS-D11)', () => {
+    const running: ReturnTarget = { chatId: CHAT, wait: { kind: 'agent' }, status: 'running', step: null, elsewhere: false }
+    const minimised: ReturnTarget = { ...running, wait: { kind: 'minimised', key: PAY } }
+    const appeared = returnSwapOf(NO_RETURN_SWAP, returnSlotOf(running), T)
+    const changed = returnSwapOf(appeared, returnSlotOf(minimised), T + 1_000)
+    const off = (target: ReturnTarget, swap: ReturnSwap, now: number) => returnViewOf(target, swap, now).buttons.map((button) => button.disabled)
+    expect({
+      appeared: [off(running, appeared, T + 299), off(running, appeared, T + 300)],
+      changed: [off(minimised, changed, T + 1_299), off(minimised, changed, T + 1_300)],
+      same: returnSwapOf(changed, returnSlotOf(minimised), T + 5_000) === changed,
+      stale: off(minimised, appeared, T + 5_000),
+      wake: [returnWakeIn(changed, T + 1_100), returnWakeIn(changed, T + 1_300)],
+    }).toEqual({
+      appeared: [[true], [false]],
+      changed: [
+        [true, true],
+        [false, false],
+      ],
+      same: true,
+      stale: [true, true],
+      wake: [200, null],
+    })
   })
 })
