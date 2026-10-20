@@ -2,9 +2,11 @@ import {
   toPaise,
   type StopAtPaymentInput,
   type TaskState,
+  type TaskStatus,
 } from '../../agent/agent-contracts'
 import type { AgentPhase, StartRequest } from '../../agent/client'
 import { RUN_COPY } from './agent-ui-copy'
+import { handBackOf, type HandBackView } from './agent-ui-hand-back'
 import {
   EMPTY_SLICE,
   STATUS_RULES,
@@ -12,6 +14,7 @@ import {
   choicesOf,
   isHeld,
   isIdle,
+  liveChat,
   openStartRequest,
   ruleOf,
   startKey,
@@ -126,14 +129,50 @@ function resumingAsk(state: AgentUiState): OpenAsk | null {
   return state.asks.find((ask) => ask.key === key && isHeld(ask)) ?? null
 }
 
-export function bannerOf(state: AgentUiState): Banner | null {
+function bannerIn(state: AgentUiState, presentation: Presentation): Banner | null {
   const resuming = resumingAsk(state)
   if (resuming !== null) return askBanner(state, resuming, true)
-  const presentation = presentationOf(state)
   if (presentation.kind === 'hidden' || presentation.kind === 'watch') return null
   if (presentation.ask === null) return { kind: 'free', canResume: canFreeResume(state), notice: state.freeNotice, stopped: userHold(state)?.kind === 'stopped' }
   const ask = state.asks.find((candidate) => candidate.key === presentation.ask)
   return ask === undefined ? null : askBanner(state, ask, false)
+}
+
+export function bannerOf(state: AgentUiState): Banner | null {
+  return bannerIn(state, presentationOf(state))
+}
+
+export type BannerKey = AskKey | 'free'
+
+export function bannerKeyOf(banner: Banner | null): BannerKey | null {
+  if (banner === null) return null
+  return banner.kind === 'free' ? 'free' : banner.ask.key
+}
+
+export type DockKey = `${Presentation['kind']}:${string}:${BannerKey | 'none'}`
+
+interface DockPlace {
+  readonly key: DockKey
+  readonly chatId: string
+  readonly presentation: Presentation
+  readonly banner: Banner | null
+}
+
+function dockPlaceOf(state: AgentUiState): DockPlace | null {
+  const presentation = presentationOf(state)
+  const banner = bannerIn(state, presentation)
+  const chatId = presentation.kind !== 'hidden' ? presentation.chatId : banner?.kind === 'ask' ? banner.ask.chatId : null
+  if (chatId === null) return null
+  return { key: `${presentation.kind}:${encodeURIComponent(chatId)}:${bannerKeyOf(banner) ?? 'none'}`, chatId, presentation, banner }
+}
+
+export function dockKeyOf(state: AgentUiState): DockKey | null {
+  return dockPlaceOf(state)?.key ?? null
+}
+
+export function panelOpenOf(state: AgentUiState): boolean {
+  const panel = state.dock.panel
+  return panel !== null && panel.key === dockKeyOf(state)
 }
 
 export type StartCardView =
@@ -203,6 +242,68 @@ function nowLineOf(state: AgentUiState, chatId: string, task: TaskState | null):
 export function runViewOf(state: AgentUiState, chatId: string): RunView {
   const slice = state.chats.get(chatId) ?? EMPTY_SLICE
   return { agent: state.agent, task: slice.task, feed: slice.feed, nowLine: nowLineOf(state, chatId, slice.task), canTakeOver: canFreeTakeOver(state, chatId) }
+}
+
+export type Dock =
+  | { readonly kind: 'none' }
+  | {
+      readonly kind: 'dock'
+      readonly key: DockKey
+      readonly presentation: Presentation['kind']
+      readonly run: RunView
+      readonly banner: Banner | null
+      readonly handBack: HandBackView | null
+      readonly asking: boolean
+      readonly notice: AskNotice | null
+      readonly panel: { readonly openedAt: number } | null
+    }
+
+function noticeOf(state: AgentUiState, banner: Banner | null): AskNotice | null {
+  if (banner === null) return state.freeNotice
+  if (banner.kind === 'free') return banner.notice
+  return banner.handingBack ? null : banner.ask.notice
+}
+
+export function dockOf(state: AgentUiState): Dock {
+  const place = dockPlaceOf(state)
+  if (place === null) return { kind: 'none' }
+  const { banner } = place
+  const panel = state.dock.panel
+  return {
+    kind: 'dock',
+    key: place.key,
+    presentation: place.presentation.kind,
+    run: runViewOf(state, place.chatId),
+    banner,
+    handBack: banner?.kind === 'ask' ? handBackOf(state, banner.ask.key) : null,
+    asking: surfaceOf(state).kind === 'ask',
+    notice: noticeOf(state, banner),
+    panel: panel !== null && panel.key === place.key ? { openedAt: panel.openedAt } : null,
+  }
+}
+
+export function watchTargetOf(state: AgentUiState, chatId: string): { readonly shown: boolean; readonly enabled: boolean } {
+  return { shown: watchedStatus(state, chatId), enabled: canFreeTakeOver(state, chatId) || panelOpenOf(state) }
+}
+
+export interface ReturnTarget {
+  readonly chatId: string
+  readonly status: TaskStatus
+  readonly step: string | null
+  readonly needsYou: boolean
+  readonly elsewhere: boolean
+}
+
+export function returnOf(state: AgentUiState, activeChatId: string | null): ReturnTarget | null {
+  if (state.route !== null || dockKeyOf(state) !== null) return null
+  const ask = state.asks.find((candidate) => watchedStatus(state, candidate.chatId))
+  const chatId = ask?.chatId ?? liveChat(state)
+  if (chatId === null) return null
+  const slice = state.chats.get(chatId) ?? EMPTY_SLICE
+  const task = slice.task
+  if (task === null || !STATUS_RULES[task.status].watch) return null
+  const newest = slice.feed[slice.feed.length - 1]
+  return { chatId, status: task.status, step: newest?.statusLine ?? null, needsYou: ask !== undefined, elsewhere: chatId !== activeChatId }
 }
 
 export function composerLockOf(state: AgentUiState, chatId: string): ComposerLock | null {

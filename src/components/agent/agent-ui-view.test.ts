@@ -4,7 +4,7 @@ import type { ControlRequest } from '../../agent/client'
 import { rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
 import { APPROVAL_SEEDS, HANDOFF_SEEDS, LISTING_SEEDS, PAYMENT_SEEDS, TALL_SEEDS } from '../../agent/client/testing/control-seeds'
 import { UPI_FALLBACK } from './agent-ui-copy'
-import { askKey, bannerOf, choicesOf, initialState, askOrAnswerOf, presentationOf, reduceAgentUi, startKey, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
+import { SWAP_INERT_MS, askKey, bannerOf, choicesOf, initialState, askOrAnswerOf, presentationOf, reduceAgentUi, startKey, startRequestOf, surfaceOf, type AgentUiState, type Banner, type OpenAsk, type UiAction, type SystemEvent } from './agent-ui-model'
 import {
   CLOSED_SHEET,
   askCopyOf,
@@ -19,13 +19,8 @@ import {
   listingRowsOf,
   reviewOf,
   rupees,
-  NO_BANNER,
-  SWAP_INERT_MS,
   agentUiCovers,
   askCardOf,
-  bannerSwapOf,
-  bannerViewOf,
-  bannerWakeIn,
   sheetBoundsOf,
   sheetCardOf,
   sheetLive,
@@ -36,7 +31,6 @@ import {
   startFactsOf,
   watchTapOf,
   type AskSurface,
-  type BannerSwap,
   type CardBlock,
   type SheetState,
   type WatchTapBuilder,
@@ -287,10 +281,10 @@ describe('the review card', () => {
 })
 
 describe('the take-over banner', () => {
-  it('a paying banner shows Tap Pay and the UPI fallback text on every payment take-over', () => {
+  it('a paying banner shows Tap Pay, and gives the UPI fallback apart from the lines, so the panel can pin it below its body on every payment take-over (m1)', () => {
     const ask = heldAsk(askOf({ tool: 'stop_at_payment', input: PAYMENT_SEEDS.plain }))
     const text = bannerTextOf({ kind: 'ask', ask, choices: ['paid', 'not_paid', 'give_back'], pending: false, enabled: ['paid', 'not_paid', 'give_back'], handingBack: false }, runningTask())
-    expect(text.lines).toEqual(['You are in control. Pay on the page.', 'Tap Pay on the page. Kyaloon never pays for you.', UPI_FALLBACK])
+    expect({ lines: text.lines, fallback: text.fallback }).toEqual({ lines: ['You are in control. Pay on the page.', 'Tap Pay on the page. Kyaloon never pays for you.'], fallback: UPI_FALLBACK })
   })
 
   it('a login banner names the card and tells the user to tap Resume', () => {
@@ -299,6 +293,7 @@ describe('the take-over banner', () => {
       title: 'Log in to the store',
       lines: ['You are in control. The agent cannot see the page. Tap Resume when you finish.'],
       notice: null,
+      fallback: null,
     })
   })
 
@@ -323,8 +318,8 @@ describe('the take-over banner', () => {
       return banner?.kind === 'ask' ? { text: bannerTextOf(banner, runningTask()), enabled: banner.enabled } : banner
     }
     expect({ login: shown(resuming), pay: shown(givingBack) }).toEqual({
-      login: { text: { title: 'Log in to the store', lines: ['The page goes back to the agent.'], notice: null }, enabled: ['cannot', 'end'] },
-      pay: { text: { title: null, lines: ['The page goes back to the agent.'], notice: null }, enabled: ['paid', 'not_paid'] },
+      login: { text: { title: 'Log in to the store', lines: ['The page goes back to the agent.'], notice: null, fallback: null }, enabled: ['cannot', 'end'] },
+      pay: { text: { title: null, lines: ['The page goes back to the agent.'], notice: null, fallback: null }, enabled: ['paid', 'not_paid'] },
     })
   })
 
@@ -333,6 +328,7 @@ describe('the take-over banner', () => {
       title: null,
       lines: ['You are in control. The agent waits.'],
       notice: 'The browser is not ready. Try again.',
+      fallback: null,
     })
   })
 })
@@ -547,103 +543,6 @@ describe('the ask sheet between two asks (B2-5, C3-4)', () => {
     const swapped = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(both), T), surfaceOf(after(both, approveAddress)), T + 10)
     const card = swapped.card
     expect(card === null ? null : sheetOf(swapped, card, T + 900)).toBe(swapped)
-  })
-})
-
-describe('the take-over banner between a free hold and an ask (B3-2)', () => {
-  const T = 1_760_000_000_000
-  const user = { kind: 'mode', mode: 'user', gen: 1 } as const
-  const holding: readonly (UiAction | SystemEvent)[] = [
-    { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT },
-    { type: 'route_focused', chatId: CHAT },
-    { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: runningTask(), step: null }] },
-    { type: 'free_take_over' },
-    { type: 'mode_replied', seq: 1, reply: user },
-  ]
-  const login: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_login', recovered: false, input: HANDOFF_SEEDS.login } }
-  const otp: SystemEvent = { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_otp', recovered: false, input: HANDOFF_SEEDS.otp } }
-
-  function slotZero(banner: Banner | null, swap: BannerSwap, now: number) {
-    if (banner === null) return null
-    const view = bannerViewOf(banner, null, swap, now)
-    if (view.kind === 'free') return { label: view.label, disabled: view.disabled }
-    const [first] = view.buttons
-    return { label: first?.label, disabled: first?.disabled }
-  }
-
-  it('the swap from Resume agent to the Resume of a login ask keeps the ask buttons off for 300 ms, so one tap cannot answer an ask that the user did not read', () => {
-    const free = bannerOf(stateAfter(holding))
-    const shown = bannerSwapOf(NO_BANNER, free, T)
-    const ask = bannerOf(stateAfter([...holding, login]))
-    const swapped = bannerSwapOf(shown, ask, T + 40)
-    expect({
-      free: slotZero(free, shown, T),
-      swapped: [slotZero(ask, swapped, T + 40), slotZero(ask, swapped, T + 339), slotZero(ask, swapped, T + 340)],
-      wake: [bannerWakeIn(swapped, T + 40), bannerWakeIn(swapped, T + 340)],
-    }).toEqual({
-      free: { label: 'Resume agent', disabled: false },
-      swapped: [
-        { label: 'Resume', disabled: true },
-        { label: 'Resume', disabled: true },
-        { label: 'Resume', disabled: false },
-      ],
-      wake: [300, null],
-    })
-  })
-
-  it('a swap from one ask to another ask restarts the window, and a banner that comes back after none is live at once', () => {
-    const first = bannerOf(stateAfter([...holding, login, otp]))
-    const shown = bannerSwapOf(NO_BANNER, first, T)
-    const second: Banner | null = first?.kind === 'ask' ? { ...first, ask: { ...first.ask, key: askKey(CHAT, 'toolu_otp') } } : null
-    const swapped = bannerSwapOf(shown, second, T + 100)
-    const gone = bannerSwapOf(swapped, null, T + 150)
-    expect({
-      shown: [shown.key, shown.settleAt],
-      swapped: [swapped.key, swapped.settleAt],
-      gone,
-      back: bannerSwapOf(gone, first, T + 160).settleAt,
-    }).toEqual({
-      shown: [askKey(CHAT, 'toolu_login'), null],
-      swapped: [askKey(CHAT, 'toolu_otp'), T + 400],
-      gone: NO_BANNER,
-      back: null,
-    })
-  })
-
-  it('a swap from an ask banner to the free banner keeps Close off for 300 ms too, so a second tap on an ask button cannot close the page', () => {
-    const ask = bannerOf(stateAfter([...holding, login]))
-    const shown = bannerSwapOf(NO_BANNER, ask, T)
-    const stopped: Banner = { kind: 'free', canResume: true, notice: null, stopped: true }
-    const swapped = bannerSwapOf(shown, stopped, T + 40)
-    expect([slotZero(stopped, swapped, T + 40), slotZero(stopped, swapped, T + 339), slotZero(stopped, swapped, T + 340)]).toEqual([
-      { label: 'Close', disabled: true },
-      { label: 'Close', disabled: true },
-      { label: 'Close', disabled: false },
-    ])
-  })
-
-  it('a banner view gives the trace its key and its live flag: free for the free banner, the ask key for an ask banner, and not live inside the window (N3)', () => {
-    const free = bannerOf(stateAfter(holding))
-    const shown = bannerSwapOf(NO_BANNER, free, T)
-    const ask = bannerOf(stateAfter([...holding, login]))
-    const swapped = bannerSwapOf(shown, ask, T + 40)
-    const traced = (banner: Banner | null, swap: BannerSwap, now: number) => {
-      if (banner === null) return null
-      const view = bannerViewOf(banner, null, swap, now)
-      return { key: view.key, live: view.live }
-    }
-    expect([traced(free, shown, T), traced(ask, swapped, T + 339), traced(ask, swapped, T + 340)]).toEqual([
-      { key: 'free', live: true },
-      { key: askKey(CHAT, 'toolu_login'), live: false },
-      { key: askKey(CHAT, 'toolu_login'), live: true },
-    ])
-  })
-
-  it('a new banner object for the same key keeps the same swap state, so the render-phase update cannot loop', () => {
-    const ask = bannerOf(stateAfter([...holding, login]))
-    const shown = bannerSwapOf(bannerSwapOf(NO_BANNER, bannerOf(stateAfter(holding)), T), ask, T + 10)
-    const again = ask?.kind === 'ask' ? bannerSwapOf(shown, { ...ask, pending: true }, T + 900) : null
-    expect(again).toBe(shown)
   })
 })
 

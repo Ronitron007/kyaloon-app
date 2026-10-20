@@ -1,7 +1,5 @@
 import type { Presentation } from './agent-ui-select'
 
-const WATCH_FRACTION = 0.55
-
 export type HiddenPlacement = 'transparent' | 'offscreen'
 
 const HIDDEN_PLACEMENT: HiddenPlacement = 'transparent'
@@ -13,41 +11,35 @@ export interface Rect {
   readonly height: number
 }
 
+export interface Size {
+  readonly width: number
+  readonly height: number
+}
+
+export interface Insets {
+  readonly top: number
+  readonly bottom: number
+}
+
 export interface LayerFrame {
   readonly opacity: 0 | 1
   readonly full: boolean
   readonly clip: Rect
-  readonly view: Rect
 }
 
-export function frameOf(
-  presentation: Presentation,
-  screen: { readonly width: number; readonly height: number },
-  insets: { readonly top: number; readonly bottom: number },
-  bannerHeight: number,
-  hidden: HiddenPlacement = HIDDEN_PLACEMENT,
-): LayerFrame {
-  const width = screen.width
-  const below = screen.height - insets.top
-  const page: Rect = { x: 0, y: 0, width, height: below }
+export function frameOf(presentation: Presentation, screen: Size, hidden: HiddenPlacement = HIDDEN_PLACEMENT): LayerFrame {
+  const window: Rect = { x: 0, y: 0, width: screen.width, height: screen.height }
   switch (presentation.kind) {
     case 'hidden':
-      return hidden === 'transparent'
-        ? { opacity: 0, full: false, clip: { x: 0, y: insets.top, width, height: below }, view: page }
-        : { opacity: 1, full: false, clip: { x: width, y: insets.top, width, height: below }, view: page }
+      return hidden === 'transparent' ? { opacity: 0, full: false, clip: window } : { opacity: 1, full: false, clip: { ...window, x: screen.width } }
     case 'watch':
-      return { opacity: 1, full: false, clip: { x: 0, y: insets.top, width, height: watchHeight(screen, insets) }, view: page }
+      return { opacity: 1, full: false, clip: window }
     case 'take_over':
     case 'paying':
-      return {
-        opacity: 1,
-        full: true,
-        clip: { x: 0, y: 0, width, height: screen.height },
-        view: { x: 0, y: insets.top + bannerHeight, width, height: screen.height - insets.top - bannerHeight - insets.bottom },
-      }
+      return { opacity: 1, full: true, clip: window }
   }
 }
 
-export function watchHeight(screen: { readonly height: number }, insets: { readonly top: number }): number {
-  return Math.round((screen.height - insets.top) * WATCH_FRACTION)
+export function pageRectOf(screen: Size, insets: Insets): Rect {
+  return { x: 0, y: insets.top, width: screen.width, height: screen.height - insets.top - insets.bottom }
 }

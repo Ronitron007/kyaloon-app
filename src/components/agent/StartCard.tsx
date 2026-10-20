@@ -1,7 +1,7 @@
 import { memo, useCallback, type ReactElement } from 'react'
 import { Text, View } from 'react-native'
 import { Button, Card, Separator, Spinner } from 'heroui-native'
-import { START_CARD_COPY, startFailureCopy } from './agent-ui-copy'
+import { RETURN_COPY, START_CARD_COPY, startFailureCopy } from './agent-ui-copy'
 import { openRun } from './agent-routes'
 import type { AgentUiState, DecodedStart } from './agent-ui-model'
 import { busyLineOf, closedLineOf, startCardFor, startDeadlineOf, startFactsOf, type ClosedStartCard } from './agent-ui-view'
@@ -21,7 +21,7 @@ function StartCardClosed({ card, chatId }: { readonly card: ClosedStartCard; rea
       {card.kind === 'closed' && card.canWatch ? (
         <Card.Footer className="pt-3">
           <Button variant="secondary" onPress={() => openRun(chatId)}>
-            <Button.Label>{START_CARD_COPY.watch}</Button.Label>
+            <Button.Label>{RETURN_COPY.open}</Button.Label>
           </Button>
         </Card.Footer>
       ) : null}

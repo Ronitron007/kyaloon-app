@@ -1,67 +1,67 @@
 import { useCallback, useMemo, type ReactElement } from 'react'
-import { ScrollView, Text, View, useWindowDimensions, type ViewProps } from 'react-native'
+import { ScrollView, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useFocusEffect } from 'expo-router'
 import { Button, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ACTION_STATUS_COPY, NOTICE_COPY, RUN_COPY, START_CARD_COPY, STATUS_COPY } from './agent-ui-copy'
-import { STATUS_RULES, runViewOf, watchHeight, type AskNotice, type RunView } from './agent-ui-model'
+import { RUN_COPY, START_CARD_COPY, STATUS_COPY } from './agent-ui-copy'
+import { runViewOf, watchTargetOf, type AgentUiState, type RunView } from './agent-ui-model'
 import { watchTapOf } from './agent-ui-view'
 import { backToChat } from './agent-routes'
-import { useAgentUiDispatch, useAgentUiState } from './AgentUiProvider'
+import { FeedLines } from './AgentDock'
+import { useAgentUiDispatch, useAgentUiSelector, useAgentUiState } from './AgentUiProvider'
+import { sameData } from './same-data'
 
 export function StepFeed({ chatId }: { readonly chatId: string }): ReactElement | null {
   const state = useAgentUiState()
   const feed = state === null ? [] : runViewOf(state, chatId).feed
   if (feed.length === 0) return null
-  return (
-    <View className="gap-2">
-      {feed.map((line) => (
-        <View key={line.toolUseId} className="flex-row justify-between gap-4">
-          <Text className="shrink text-base text-foreground">{line.statusLine}</Text>
-          {line.outcome === 'ok' ? (
-            <Text accessibilityLabel={ACTION_STATUS_COPY.ok} className="text-base text-success">
-              ✓
-            </Text>
-          ) : (
-            <Text className="shrink text-right text-sm text-warning">{ACTION_STATUS_COPY[line.outcome]}</Text>
-          )}
-        </View>
-      ))}
-    </View>
-  )
+  return <FeedLines lines={feed} />
 }
 
-function RunStatus({ view, notice }: { readonly view: RunView | null; readonly notice: AskNotice | null }): ReactElement {
-  if (view === null) return <Text className="text-base text-muted">{START_CARD_COPY.noAgent}</Text>
-  if (view.agent !== 'running') return <Text className="text-base text-danger">{RUN_COPY.halted}</Text>
-  if (view.task === null) return <Text className="text-base text-muted">{RUN_COPY.noTask}</Text>
-  return (
-    <View className="gap-1">
-      <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">
-        {STATUS_COPY[view.task.status]}
-      </Text>
-      {view.nowLine === null ? null : <Text className="text-base text-muted">{view.nowLine}</Text>}
-      {notice === null ? null : <Text className="text-base text-warning">{NOTICE_COPY[notice]}</Text>}
-    </View>
-  )
-}
-
-export function WatchTarget({ canTakeOver, style }: { readonly canTakeOver: boolean; readonly style: ViewProps['style'] }): ReactElement {
+export function WatchTarget({ enabled }: { readonly enabled: boolean }): ReactElement {
   const dispatch = useAgentUiDispatch()
-  const tap = useMemo(() => watchTapOf(Gesture.Tap(), canTakeOver, () => dispatch({ type: 'free_take_over' })), [canTakeOver, dispatch])
+  const tap = useMemo(() => watchTapOf(Gesture.Tap(), enabled, () => dispatch({ type: 'watch_tapped' })), [enabled, dispatch])
   return (
     <GestureDetector gesture={tap}>
-      <View collapsable={false} style={style} />
+      <View collapsable={false} accessible={false} className="absolute inset-0" />
     </GestureDetector>
   )
 }
 
-export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement {
+function RunStatus({ view }: { readonly view: RunView | null }): ReactElement {
+  if (view === null) return <Text className="text-base text-muted">{START_CARD_COPY.noAgent}</Text>
+  if (view.agent !== 'running') return <Text className="text-base text-danger">{RUN_COPY.halted}</Text>
+  if (view.task === null) return <Text className="text-base text-muted">{RUN_COPY.noTask}</Text>
+  return (
+    <Text accessibilityRole="header" className="text-xl font-semibold text-foreground">
+      {STATUS_COPY[view.task.status]}
+    </Text>
+  )
+}
+
+function RunEnd({ chatId }: { readonly chatId: string }): ReactElement {
   const state = useAgentUiState()
-  const dispatch = useAgentUiDispatch()
-  const screen = useWindowDimensions()
   const insets = useSafeAreaInsets()
+  const safeArea = { paddingTop: insets.top, paddingBottom: insets.bottom }
+  return (
+    <View className="flex-1" style={safeArea}>
+      <ScrollView className="flex-1" contentContainerClassName="gap-3 px-5 py-4">
+        <RunStatus view={state === null ? null : runViewOf(state, chatId)} />
+        <Separator />
+        <StepFeed chatId={chatId} />
+      </ScrollView>
+      <View className="border-t border-separator px-5 py-3">
+        <Button variant="secondary" onPress={backToChat}>
+          <Button.Label>{RUN_COPY.back}</Button.Label>
+        </Button>
+      </View>
+    </View>
+  )
+}
+
+export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement {
+  const dispatch = useAgentUiDispatch()
 
   useFocusEffect(
     useCallback(() => {
@@ -70,29 +70,7 @@ export function RunScreen({ chatId }: { readonly chatId: string }): ReactElement
     }, [dispatch, chatId]),
   )
 
-  const view = state === null ? null : runViewOf(state, chatId)
-  const watching = view !== null && view.task !== null && STATUS_RULES[view.task.status].watch
-  const safeArea = { paddingTop: insets.top, paddingBottom: insets.bottom }
-  const spacer = { height: watchHeight(screen, insets) }
-  const takeOver = () => dispatch({ type: 'free_take_over' })
-  return (
-    <View className="flex-1 bg-background" style={safeArea}>
-      {watching ? <WatchTarget canTakeOver={view.canTakeOver} style={spacer} /> : null}
-      <ScrollView className="flex-1" contentContainerClassName="gap-3 px-5 py-4">
-        <RunStatus view={view} notice={state?.freeNotice ?? null} />
-        <Separator />
-        <StepFeed chatId={chatId} />
-      </ScrollView>
-      <View className="flex-row gap-3 border-t border-separator px-5 py-3">
-        <Button className="flex-1" variant="secondary" onPress={backToChat}>
-          <Button.Label>{RUN_COPY.back}</Button.Label>
-        </Button>
-        {watching ? (
-          <Button className="flex-1" isDisabled={!view.canTakeOver} onPress={takeOver}>
-            <Button.Label>{RUN_COPY.takeOver}</Button.Label>
-          </Button>
-        ) : null}
-      </View>
-    </View>
-  )
+  const select = useCallback((state: AgentUiState) => watchTargetOf(state, chatId), [chatId])
+  const target = useAgentUiSelector(select, sameData)
+  return <View className="flex-1 bg-background">{target?.shown ? <WatchTarget enabled={target.enabled} /> : <RunEnd chatId={chatId} />}</View>
 }

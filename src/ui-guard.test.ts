@@ -13,11 +13,14 @@ import historyDrawer from './components/chat/HistoryDrawer.tsx?raw'
 import chatIcons from './components/icons/ChatIcons.tsx?raw'
 import agentAskSurface from './components/agent/AgentAskSurface.tsx?raw'
 import agentBrowserLayer from './components/agent/AgentBrowserLayer.tsx?raw'
+import agentDock from './components/agent/AgentDock.tsx?raw'
+import pageReturnBar from './components/agent/PageReturnBar.tsx?raw'
 import agentUiProvider from './components/agent/AgentUiProvider.tsx?raw'
 import runScreen from './components/agent/RunScreen.tsx?raw'
 import startCard from './components/agent/StartCard.tsx?raw'
 import productSheet from './components/chat/ProductSheet.tsx?raw'
 import toolCards from './components/chat/ToolCards.tsx?raw'
+import agentLab from './agent/lab/AgentLab.tsx?raw'
 import userMessageText from './components/chat/UserMessageText.tsx?raw'
 
 const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
@@ -37,6 +40,8 @@ const MIGRATED: Array<{ file: string; source: string; styles: number }> = [
   { file: 'src/components/icons/ChatIcons.tsx', source: chatIcons, styles: 0 },
   { file: 'src/components/agent/AgentUiProvider.tsx', source: agentUiProvider, styles: 0 },
   { file: 'src/components/agent/AgentBrowserLayer.tsx', source: agentBrowserLayer, styles: 0 },
+  { file: 'src/components/agent/AgentDock.tsx', source: agentDock, styles: 0 },
+  { file: 'src/components/agent/PageReturnBar.tsx', source: pageReturnBar, styles: 0 },
   { file: 'src/components/agent/AgentAskSurface.tsx', source: agentAskSurface, styles: 0 },
   { file: 'src/components/agent/StartCard.tsx', source: startCard, styles: 0 },
   { file: 'src/components/agent/RunScreen.tsx', source: runScreen, styles: 0 },
@@ -79,7 +84,51 @@ describe('the ask sheet source', () => {
 })
 
 describe('the run screen source', () => {
-  it('the Watch target builds its tap with watchTapOf, so the tested tap rule is the rule on the screen (N6)', () => {
-    expect(runScreen).toMatch(/watchTapOf\(Gesture\.Tap\(\), canTakeOver, \(\) => dispatch\(\{ type: 'free_take_over' \}\)\)/)
+  it('the Watch target builds its tap with watchTapOf and sends watch_tapped, so the tested tap rule is the rule on the screen (N6, CC-D4)', () => {
+    expect(runScreen).toMatch(/watchTapOf\(Gesture\.Tap\(\), enabled, \(\) => dispatch\(\{ type: 'watch_tapped' \}\)\)/)
+  })
+
+  it('the run screen is bare: a full-screen Watch target while the page shows, and no status, step or button over the page (CC-D3)', () => {
+    const target = runScreen.slice(runScreen.indexOf('export function WatchTarget('), runScreen.indexOf('function RunStatus('))
+    const screen = runScreen.slice(runScreen.indexOf('export function RunScreen('))
+    expect({
+      fill: /<View collapsable=\{false\} accessible=\{false\} className="absolute inset-0" \/>/.test(target),
+      bare: /\{target\?\.shown \? <WatchTarget enabled=\{target\.enabled\} \/> : <RunEnd chatId=\{chatId\} \/>\}/.test(screen),
+    }).toEqual({ fill: true, bare: true })
+  })
+})
+
+describe('the return bar source (CC-D7)', () => {
+  it('the return bar sits in the KeyboardStickyView right above the composer, so it never scrolls away', () => {
+    const sticky = chatScreen.slice(chatScreen.indexOf('<KeyboardStickyView'), chatScreen.indexOf('</KeyboardStickyView>'))
+    expect(/<PageReturnBar activeChatId=\{activeChatId\} onOpen=\{openRun\} \/>\s*<ChatComposer/.test(sticky)).toBe(true)
+  })
+
+  it('the bar opens the page of its target chat with the opener that the screen gives, openRun on the chat screen, and does not switch the chat', () => {
+    expect({
+      open: /onPress=\{\(\) => onOpen\(target\.chatId\)\}/.test(pageReturnBar),
+      chat: /import \{ openRun \} from '\.\.\/agent\/agent-routes'/.test(chatScreen),
+      switch: /switchConversation|openChat/.test(pageReturnBar),
+    }).toEqual({ open: true, chat: true, switch: false })
+  })
+
+  it('the closed Start card says Show the page, like the return bar', () => {
+    expect({ open: /RETURN_COPY\.open/.test(startCard), watch: /START_CARD_COPY\.watch/.test(startCard) }).toEqual({ open: true, watch: false })
+  })
+})
+
+describe('the agent lab source (CC open question 3)', () => {
+  it('the lab panel shows the return bar, and the bar maps Show the page to route_focused, so a device check sees the bar when the lab route is chat (D3)', () => {
+    const panel = agentLab.slice(agentLab.indexOf('function LabNode22Panel('), agentLab.indexOf('function LabWatchTarget('))
+    expect(/<PageReturnBar activeChatId=\{LAB_CHAT_ID\} onOpen=\{\(chatId\) => dispatch\(\{ type: 'route_focused', chatId \}\)\} \/>/.test(panel)).toBe(true)
+  })
+
+  it('the lab maps Back to chat to route_blurred, and puts its Watch target over the whole lab only while the page shows in Watch, so the lab controls stay reachable when the page hides', () => {
+    const target = agentLab.slice(agentLab.indexOf('function LabWatchTarget('), agentLab.indexOf('export default function AgentLab('))
+    expect({
+      back: /const labBack = useCallback\(\(\) => store\?\.dispatch\(\{ type: 'route_blurred', chatId: LAB_CHAT_ID \}\), \[store\]\)/.test(agentLab) && /<AgentBrowserLayer [^>]*onBack=\{labBack\}/.test(agentLab),
+      watchOnly: /presentationOf\(state\)\.kind !== 'watch'\) return null/.test(target),
+      afterControls: agentLab.indexOf('<LabWatchTarget />') > agentLab.indexOf('Ledger of'),
+    }).toEqual({ back: true, watchOnly: true, afterControls: true })
   })
 })

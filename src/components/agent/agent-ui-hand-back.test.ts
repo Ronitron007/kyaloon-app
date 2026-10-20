@@ -11,6 +11,7 @@ import {
   choreGuardOf,
   choreWakeAtOf,
   countdownSeconds,
+  dockOf,
   handBackOf,
   handBackWakeIn,
   initialState,
@@ -21,7 +22,8 @@ import {
   type SystemEvent,
   type UiAction,
 } from './agent-ui-model'
-import { handBackLineOf, handBackTextOf } from './agent-ui-view'
+import { NO_SWAPS, dockViewOf } from './agent-ui-dock'
+import { handBackTextOf } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const AT = 1_760_000_000_000
@@ -215,6 +217,43 @@ describe('H: the hand-back rows', () => {
     expect(resumeEffects(d.effects())).toEqual([{ type: 'resume', seq: d.modeSeq(), quietMs: 2_500 }])
   })
 
+  it('an open control panel holds the return: no countdown and no automatic resume while it is open, and its close starts the settle again (M7)', () => {
+    const d = settledLogin()
+    d.send({ type: 'dock_toggled' }, 2_500)
+    const open = { resumes: resumeEffects(d.read(facts(), 5_100)), step: d.state.chore?.step, guard: choreGuardOf(d.state.chore ?? fail(), d.state), view: handBackOf(d.state, KEY) }
+    const held = resumeEffects(d.read(facts(), 9_100))
+    d.send({ type: 'dock_closed' }, 9_200)
+    d.read(facts(), 10_100)
+    const closed = { step: d.state.chore?.step, guard: choreGuardOf(d.state.chore ?? fail(), d.state) }
+    expect({ open, held, closed, early: resumeEffects(d.read(facts(), 12_100)), due: resumeEffects(d.read(facts(), 13_100)) }).toEqual({
+      open: { resumes: [], step: { kind: 'watching' }, guard: 'panel', view: { kind: 'watching' } },
+      held: [],
+      closed: { step: { kind: 'settling', doneSince: AT + 10_100 }, guard: null },
+      early: [],
+      due: [{ type: 'resume', seq: d.modeSeq(), quietMs: 2_500 }],
+    })
+  })
+
+  it('a panel that opens during the countdown shows the watching line at once and stops the return, also when it closes again before the next read (n2)', () => {
+    const row = (state: AgentUiState, now: number) => {
+      const dock = dockOf(state)
+      return dock.kind === 'dock' ? dockViewOf(dock, NO_SWAPS, null, now).panel?.handBack?.line : 'no dock'
+    }
+    const open = settledLogin()
+    const before = handBackOf(open.state, KEY)
+    open.send({ type: 'dock_toggled' }, 2_500)
+    const opened = { view: handBackOf(open.state, KEY), row: row(open.state, AT + 2_500), resumes: resumeEffects(open.read(facts(), 5_100)), step: open.state.chore?.step }
+    const brief = settledLogin()
+    brief.send({ type: 'dock_toggled' }, 2_500)
+    brief.send({ type: 'dock_closed' }, 2_800)
+    const closed = { view: handBackOf(brief.state, KEY), resumes: resumeEffects(brief.read(facts(), 5_100)), step: brief.state.chore?.step }
+    expect({ before, opened, closed }).toEqual({
+      before: { kind: 'countdown', endsAt: AT + 5_000 },
+      opened: { view: { kind: 'watching' }, row: null, resumes: [], step: { kind: 'watching' } },
+      closed: { view: { kind: 'watching' }, resumes: [], step: { kind: 'settling', doneSince: AT + 5_100 } },
+    })
+  })
+
   it.each([8_000, 9_000, 60_000])('a keyboard that is up blocks the return at an idle of %i ms, as the native quiet check does, so no resume goes out that the native must refuse', (idleMs) => {
     const d = settledLogin()
     for (let offset = 5_100; offset <= 12_100; offset += 1_000) expect(resumeEffects(d.read(facts({}, { keyboard: true, idleMs: idleMs + offset }), offset))).toEqual([])
@@ -378,18 +417,6 @@ describe('H: the hand-back banner', () => {
       { line: null, keep: null },
       { line: null, keep: null },
     ])
-  })
-
-  it('the hand-back line keeps its one-line slot in every step, also with no text, so the take-over page below the banner does not move when the text comes or goes', () => {
-    const views: readonly HandBackView[] = [{ kind: 'watching' }, { kind: 'countdown', endsAt: AT + 3_000 }, { kind: 'kept' }, { kind: 'returning' }, { kind: 'spent' }]
-    expect(views.map((view) => handBackLineOf(view, AT + 500))).toEqual([
-      { text: '' },
-      { text: 'The agent continues in 3 s.' },
-      { text: 'You keep control. Tap Resume when you are done.' },
-      { text: '' },
-      { text: '' },
-    ])
-    expect(handBackLineOf(null, AT)).toBeNull()
   })
 })
 

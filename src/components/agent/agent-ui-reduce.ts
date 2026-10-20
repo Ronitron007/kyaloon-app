@@ -2,6 +2,7 @@ import type { ActionStatus, NativeMode } from '../../agent/agent-contracts'
 import type { ChoreRead, ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
 import {
+  SWAP_INERT_MS,
   EMPTY_SLICE,
   FEED_LIMIT,
   TAKES_USER_HOLD,
@@ -38,8 +39,8 @@ import {
   type StartPhase,
   type UserHold,
 } from './agent-ui-state'
-import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, presentationOf } from './agent-ui-select'
-import { HAND_BACK_MS, choreKeptBy, choreOpened, choreReplied, choreReturning, choreRuleOf, choreSeen, choreWakeAtOf, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
+import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, dockKeyOf, panelOpenOf, presentationOf } from './agent-ui-select'
+import { HAND_BACK_MS, choreKeptBy, choreOpened, chorePanelOpened, choreReplied, choreReturning, choreRuleOf, choreSeen, choreWakeAtOf, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
 
 function unchanged(state: AgentUiState): Reduced {
   return { state, effects: [] }
@@ -297,6 +298,24 @@ function keepControl(state: AgentUiState, key: AskKey): Reduced {
   return kept === watch ? unchanged(state) : unchanged({ ...state, chore: kept })
 }
 
+function dockToggled(state: AgentUiState, at: number): Reduced {
+  const key = dockKeyOf(state)
+  if (key === null) return unchanged(state)
+  if (panelOpenOf(state)) return unchanged({ ...state, dock: { ...state.dock, panel: null } })
+  return unchanged({ ...state, dock: { ...state.dock, panel: { key, openedAt: at } }, chore: state.chore === null ? null : chorePanelOpened(state.chore) })
+}
+
+function dockClosed(state: AgentUiState): Reduced {
+  return state.dock.panel === null ? unchanged(state) : unchanged({ ...state, dock: { ...state.dock, panel: null } })
+}
+
+function watchTapped(state: AgentUiState, at: number): Reduced {
+  if (panelOpenOf(state)) return unchanged({ ...state, dock: { panel: null, closedAt: at } })
+  const closedAt = state.dock.closedAt
+  if (closedAt !== null && Math.abs(at - closedAt) < SWAP_INERT_MS) return unchanged(state)
+  return freeTakeOver(state)
+}
+
 function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
   switch (event.type) {
     case 'ask_opened':
@@ -343,6 +362,12 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
       return choreRead(state, event.seq, event.read, event.at)
     case 'keep_control':
       return keepControl(state, event.key)
+    case 'dock_toggled':
+      return dockToggled(state, event.at)
+    case 'dock_closed':
+      return dockClosed(state)
+    case 'watch_tapped':
+      return watchTapped(state, event.at)
     case 'clock':
       return unchanged(state)
   }
@@ -482,6 +507,12 @@ function handedBack(reduced: Reduced): Reduced {
   return { state: handback.state, effects: [...handback.effects, ...reduced.effects] }
 }
 
+function dockKept(reduced: Reduced): Reduced {
+  const panel = reduced.state.dock.panel
+  if (panel === null || panel.key === dockKeyOf(reduced.state)) return reduced
+  return { state: { ...reduced.state, dock: { ...reduced.state.dock, panel: null } }, effects: reduced.effects }
+}
+
 export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {
-  return startsSent(handedBack(pageKept(choreKept(rowOf(state, event), event))))
+  return dockKept(startsSent(handedBack(pageKept(choreKept(rowOf(state, event), event)))))
 }

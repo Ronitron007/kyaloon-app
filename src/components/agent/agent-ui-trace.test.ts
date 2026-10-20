@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { askKey } from './agent-ui-model'
-import { bannerTouch, pressHandlers, sheetMotion, sheetTouch, traceSheetState } from './agent-ui-trace'
+import { dockTouch, pressHandlers, sheetMotion, sheetTouch, traceSheetState } from './agent-ui-trace'
 
 const KEY = askKey('chat-a', 'toolu_pay')
 
@@ -42,7 +42,7 @@ describe('the Debug touch trace of the ask buttons and the ask sheet (round-2 it
 
   it('without __DEV__, a button gets only its press and the sheet gets no handler, so nothing logs', () => {
     const press = (): void => undefined
-    expect({ handlers: pressHandlers('banner', KEY, 'resume', press), motion: sheetMotion() }).toEqual({ handlers: { onPress: press }, motion: {} })
+    expect({ handlers: pressHandlers('dock', KEY, 'resume', press), motion: sheetMotion() }).toEqual({ handlers: { onPress: press }, motion: {} })
   })
 })
 
@@ -79,39 +79,42 @@ describe('the Debug trace of a touch on the sheet and of the sheet state (A3-4, 
   })
 })
 
-describe('the Debug trace of a touch on the take-over banner (N3)', () => {
-  it('in a Debug build, a touch on the banner logs the banner key, live and the time, also for the free banner and an inert banner', () => {
+const SLOT = `take_over:chat-a:free|free_resume` as const
+const PANEL = `watch:chat-a:none|panel` as const
+
+describe('the Debug trace of a touch on the dock (N3)', () => {
+  it('in a Debug build, a touch on the label or the panel logs the slot, live and the time, also for an inert slot', () => {
     Reflect.set(globalThis, '__DEV__', true)
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
     vi.spyOn(Date, 'now').mockReturnValue(1_760_000_000_654)
-    bannerTouch(KEY, false).onTouchStart?.()
-    bannerTouch('free', true).onTouchStart?.()
+    dockTouch(SLOT, false).onTouchStart?.()
+    dockTouch(PANEL, true).onTouchStart?.()
     expect(info.mock.calls).toEqual([
-      ['agent_ui.banner_touch', { key: KEY, live: false, at: 1_760_000_000_654 }],
-      ['agent_ui.banner_touch', { key: 'free', live: true, at: 1_760_000_000_654 }],
+      ['agent_ui.dock_touch', { key: SLOT, live: false, at: 1_760_000_000_654 }],
+      ['agent_ui.dock_touch', { key: PANEL, live: true, at: 1_760_000_000_654 }],
     ])
   })
 
-  it('in a Debug build, the free banner button logs press_in and press with the free key, and the press still dispatches', () => {
+  it('in a Debug build, a dock button logs press_in and press with its slot, and the press still dispatches', () => {
     Reflect.set(globalThis, '__DEV__', true)
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
     vi.spyOn(Date, 'now').mockReturnValue(1_760_000_000_987)
     const pressed: string[] = []
-    const handlers = pressHandlers('banner', 'free', 'free_resume', () => pressed.push('dispatch'))
+    const handlers = pressHandlers('dock', SLOT, 'free_resume', () => pressed.push('dispatch'))
     handlers.onPressIn?.()
     handlers.onPress()
     expect({ logs: info.mock.calls, pressed }).toEqual({
       logs: [
-        ['agent_ui.press_in', { where: 'banner', key: 'free', choice: 'free_resume', at: 1_760_000_000_987 }],
-        ['agent_ui.press', { where: 'banner', key: 'free', choice: 'free_resume', at: 1_760_000_000_987 }],
+        ['agent_ui.press_in', { where: 'dock', key: SLOT, choice: 'free_resume', at: 1_760_000_000_987 }],
+        ['agent_ui.press', { where: 'dock', key: SLOT, choice: 'free_resume', at: 1_760_000_000_987 }],
       ],
       pressed: ['dispatch'],
     })
   })
 
-  it('without __DEV__, the banner gets no touch handler and the free button gets only its press, so nothing logs', () => {
+  it('without __DEV__, the dock gets no touch handler and a dock button gets only its press, so nothing logs', () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
     const press = (): void => undefined
-    expect({ touch: bannerTouch('free', true), handlers: pressHandlers('banner', 'free', 'free_resume', press), logs: info.mock.calls }).toEqual({ touch: {}, handlers: { onPress: press }, logs: [] })
+    expect({ touch: dockTouch(SLOT, true), handlers: pressHandlers('dock', PANEL, 'back', press), logs: info.mock.calls }).toEqual({ touch: {}, handlers: { onPress: press }, logs: [] })
   })
 })

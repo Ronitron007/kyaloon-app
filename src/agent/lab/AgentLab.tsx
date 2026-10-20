@@ -8,9 +8,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AgentBrowserModule, AgentBrowserView } from '../../../modules/agent-browser'
 import { AgentBrowserLayer } from '../../components/agent/AgentBrowserLayer'
 import { AgentUiProvider, useAgentUiDispatch, useAgentUiState } from '../../components/agent/AgentUiProvider'
+import { PageReturnBar } from '../../components/agent/PageReturnBar'
 import { StepFeed, WatchTarget } from '../../components/agent/RunScreen'
 import { StartCard } from '../../components/agent/StartCard'
-import { runViewOf, watchHeight } from '../../components/agent/agent-ui-model'
+import { presentationOf, watchTargetOf } from '../../components/agent/agent-ui-model'
 import { createAgentUiStore, type AgentUiStore } from '../../components/agent/agent-ui-store'
 import { consentStoreOf } from '../../components/agent/consent-notice'
 import { useChatContext } from '../../components/chat/ChatProvider'
@@ -38,6 +39,7 @@ const CHECK_DATABASE = 'kyaloon-agent-lab-check.db'
 const MAX_LOG_LINES = 200
 const MAX_LINE_CHARS = 400
 const LEDGER_POLL_MS = 1000
+const LAB_VIEW_FRACTION = 0.55
 
 const CHECK_STATEMENTS = {
   drop: 'DROP TABLE IF EXISTS lab_check',
@@ -113,15 +115,16 @@ function LabNode22Panel(): ReactElement {
         <Button.Label>{routed ? 'Route: run screen' : 'Route: chat'}</Button.Label>
       </Button>
       {startId === null ? null : <StartCard chatId={LAB_CHAT_ID} toolUseId={startId} decoded={null} />}
+      <PageReturnBar activeChatId={LAB_CHAT_ID} onOpen={(chatId) => dispatch({ type: 'route_focused', chatId })} />
       <StepFeed chatId={LAB_CHAT_ID} />
     </View>
   )
 }
 
-function LabWatchTarget({ top }: { readonly top: number }): ReactElement {
+function LabWatchTarget(): ReactElement | null {
   const state = useAgentUiState()
-  const canTakeOver = state !== null && runViewOf(state, LAB_CHAT_ID).canTakeOver
-  return <WatchTarget canTakeOver={canTakeOver} style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0 }} />
+  if (state === null || presentationOf(state).kind !== 'watch') return null
+  return <WatchTarget enabled={watchTargetOf(state, LAB_CHAT_ID).enabled} />
 }
 
 export default function AgentLab() {
@@ -269,14 +272,14 @@ export default function AgentLab() {
 
   const viewStore = labViewStore(productionAgent, dataStoreId)
   const openLabChat = useCallback((chatId: string) => write(`openChat ${chatId}`), [write])
+  const labBack = useCallback(() => store?.dispatch({ type: 'route_blurred', chatId: LAB_CHAT_ID }), [store])
 
   return (
     <View style={{ flex: 1 }}>
       <AgentUiProvider store={store} openChat={openLabChat}>
-        <View style={{ height: insets.top + watchHeight(screen, insets), paddingTop: insets.top }}>
+        <View style={{ height: insets.top + Math.round((screen.height - insets.top) * LAB_VIEW_FRACTION), paddingTop: insets.top }}>
           <Text style={{ padding: 12, fontSize: 17, fontWeight: '600' }}>{AGENT_LAB_TITLE}</Text>
           {node22 || viewStore === null ? null : <AgentBrowserView dataStoreId={viewStore} style={{ flex: 1 }} />}
-          {node22 ? <LabWatchTarget top={insets.top} /> : null}
         </View>
         <View style={{ flex: 1, padding: 12, gap: 8 }}>
           {blocked ? <Text style={{ color: 'red' }}>{LAB_BLOCKED_TEXT}</Text> : null}
@@ -314,7 +317,8 @@ export default function AgentLab() {
             ))}
           </ScrollView>
         </View>
-        {node22 ? <AgentBrowserLayer userId={blocked ? null : LAB_USER_ID} /> : null}
+        {node22 ? <LabWatchTarget /> : null}
+        {node22 ? <AgentBrowserLayer userId={blocked ? null : LAB_USER_ID} onBack={labBack} /> : null}
       </AgentUiProvider>
     </View>
   )

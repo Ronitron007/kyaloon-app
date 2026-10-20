@@ -1,7 +1,7 @@
 import type { ViewProps } from 'react-native'
 import type { LayerFrame, Rect } from './agent-ui-model'
 
-type Style = ViewProps['style']
+export type Style = ViewProps['style']
 
 export interface LayerProps {
   readonly root: {
@@ -26,21 +26,18 @@ function rectStyle(rect: Rect): Style {
   return { position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height }
 }
 
-export function layerProps(frame: LayerFrame): LayerProps {
+export function layerProps(frame: LayerFrame, page: Rect, panelOpen: boolean): LayerProps {
   const { clip } = frame
+  const reachable = frame.full && !panelOpen
   return {
     root: { pointerEvents: 'box-none', collapsable: false, accessibilityViewIsModal: frame.full, style: ROOT_STYLE },
     clip: {
       pointerEvents: frame.full ? 'auto' : 'none',
       collapsable: false,
-      accessibilityElementsHidden: !frame.full,
-      importantForAccessibility: frame.full ? 'auto' : 'no-hide-descendants',
+      accessibilityElementsHidden: !reachable,
+      importantForAccessibility: reachable ? 'auto' : 'no-hide-descendants',
       style: { position: 'absolute', left: clip.x, top: clip.y, width: clip.width, height: clip.height, opacity: frame.opacity, overflow: 'hidden' },
     },
-    page: { style: rectStyle(frame.view) },
+    page: { style: rectStyle(page) },
   }
-}
-
-export function bannerSlotStyle(top: number): Style {
-  return { position: 'absolute', left: 0, right: 0, top }
 }

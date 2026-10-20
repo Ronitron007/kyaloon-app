@@ -16,10 +16,12 @@ import type { AgentStep } from '../../lib/chat/agent-steps'
 import { canEndChat, chatTitle, draftKeyFor, isChatDirty } from '../../lib/chat/chat-shell'
 import type { ChatMessage, ToolUseContent, UserProfile } from '../../lib/chat-types'
 import { cssColor } from '../../lib/css-color'
+import { openRun } from '../agent/agent-routes'
 import { COMPOSER_LOCK_COPY } from '../agent/agent-ui-copy'
 import { composerLockOf, type AgentUiState } from '../agent/agent-ui-model'
 import { agentUiCovers } from '../agent/agent-ui-view'
 import { useAgentUiSelector } from '../agent/AgentUiProvider'
+import { PageReturnBar } from '../agent/PageReturnBar'
 import { StartCard } from '../agent/StartCard'
 import { ChatHeader } from './ChatHeader'
 import { ChatMarkdown } from './ChatMarkdown'
@@ -314,6 +316,7 @@ export function ChatScreen() {
                   <Button.Label>Start a new chat</Button.Label>
                 </Button>
               ) : null}
+              <PageReturnBar activeChatId={activeChatId} onOpen={openRun} />
               <ChatComposer
                 disabled={composerDisabled}
                 placeholder={placeholder}

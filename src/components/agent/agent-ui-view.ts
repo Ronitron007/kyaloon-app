@@ -22,6 +22,7 @@ import {
   type CardCopy,
 } from './agent-ui-copy'
 import {
+  SWAP_INERT_MS,
   UNAVAILABLE_CARD,
   agentTargetOf,
   countdownSeconds,
@@ -81,6 +82,7 @@ export interface BannerText {
   readonly title: string | null
   readonly lines: readonly string[]
   readonly notice: string | null
+  readonly fallback: string | null
 }
 
 export type ChoiceTone = 'primary' | 'secondary' | 'danger-soft'
@@ -280,16 +282,17 @@ const BANNER_LINES: { readonly [F in AskFamily]: readonly string[] } = {
   approve: [],
   resolve: [BANNER_COPY.resolve],
   commit: [BANNER_COPY.commit],
-  payment: [BANNER_COPY.payment, TAP_PAY, UPI_FALLBACK],
+  payment: [BANNER_COPY.payment, TAP_PAY],
 }
 
 export function bannerTextOf(banner: Banner, task: TaskState | null): BannerText {
-  if (banner.kind === 'free') return { title: null, lines: [banner.stopped ? BANNER_COPY.stopped : BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice] }
+  if (banner.kind === 'free') return { title: null, lines: [banner.stopped ? BANNER_COPY.stopped : BANNER_COPY.free], notice: banner.notice === null ? null : NOTICE_COPY[banner.notice], fallback: null }
   const { ask } = banner
   return {
     title: ask.family === 'payment' ? null : askCopyOf(ask, task).title,
     lines: banner.handingBack ? [BANNER_COPY.handingBack] : BANNER_LINES[ask.family],
     notice: banner.handingBack || ask.notice === null ? null : NOTICE_COPY[ask.notice],
+    fallback: banner.handingBack || ask.family !== 'payment' ? null : UPI_FALLBACK,
   }
 }
 
@@ -389,8 +392,6 @@ export function askCardOf(surface: AskSurface, live: boolean): AskCardView {
   return { key: ask.key, live, body, pinned: family.pinned, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
 }
 
-export const SWAP_INERT_MS = 300
-
 const REOPEN_INERT_MS = 1000
 
 export interface SheetState {
@@ -412,11 +413,11 @@ function settleOnOpen(sheet: SheetState, next: AskKey, now: number): number | nu
   return sheet.closedAt !== null && now - sheet.closedAt < REOPEN_INERT_MS ? now + SWAP_INERT_MS : null
 }
 
-function liveAt(settleAt: number | null, now: number): boolean {
+export function liveAt(settleAt: number | null, now: number): boolean {
   return settleAt === null || now >= settleAt
 }
 
-function wakeIn(settleAt: number | null, now: number): number | null {
+export function wakeIn(settleAt: number | null, now: number): number | null {
   return settleAt === null || now >= settleAt ? null : settleAt - now
 }
 
@@ -452,41 +453,6 @@ export function sheetBoundsOf(screen: { readonly height: number }, insets: { rea
   return { sheet, content: sheet - SHEET_HANDLE_HEIGHT }
 }
 
-export type BannerKey = AskKey | 'free'
-
-export interface BannerSwap {
-  readonly key: BannerKey | null
-  readonly settleAt: number | null
-}
-
-export const NO_BANNER: BannerSwap = { key: null, settleAt: null }
-
-function bannerKeyOf(banner: Banner | null): BannerKey | null {
-  if (banner === null) return null
-  return banner.kind === 'free' ? 'free' : banner.ask.key
-}
-
-export function bannerSwapOf(swap: BannerSwap, banner: Banner | null, now: number): BannerSwap {
-  const key = bannerKeyOf(banner)
-  if (key === swap.key) return swap
-  return { key, settleAt: key === null ? null : settleAfterSwap(swap.key, swap.settleAt, key, now) }
-}
-
-export function bannerWakeIn(swap: BannerSwap, now: number): number | null {
-  return wakeIn(swap.settleAt, now)
-}
-
-export type BannerView =
-  | { readonly kind: 'free'; readonly key: 'free'; readonly live: boolean; readonly text: BannerText; readonly label: string; readonly disabled: boolean }
-  | { readonly kind: 'ask'; readonly key: AskKey; readonly live: boolean; readonly text: BannerText; readonly buttons: readonly ChoiceButton[] }
-
-export function bannerViewOf(banner: Banner, task: TaskState | null, swap: BannerSwap, now: number): BannerView {
-  const live = liveAt(swap.settleAt, now)
-  const text = bannerTextOf(banner, task)
-  if (banner.kind === 'free') return { kind: 'free', key: 'free', live, text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
-  return { kind: 'ask', key: banner.ask.key, live, text, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
-}
-
 export interface HandBackText {
   readonly line: string | null
   readonly keep: string | null
@@ -499,15 +465,7 @@ export function handBackTextOf(view: HandBackView | null, now: number): HandBack
   return { line: HAND_BACK_COPY[view.kind].line, keep }
 }
 
-export interface HandBackLine {
-  readonly text: string
-}
-
-export function handBackLineOf(view: HandBackView | null, now: number): HandBackLine | null {
-  return view === null ? null : { text: handBackTextOf(view, now).line ?? '' }
-}
-
-const WATCH_TAP_SLOP = 10
+export const TAP_SLOP = 10
 
 const WATCH_TAP_HOLD_MS = 60_000
 
@@ -523,7 +481,7 @@ export function watchTapOf<T extends WatchTapBuilder<T>>(tap: T, canTakeOver: bo
   return tap
     .runOnJS(true)
     .enabled(canTakeOver)
-    .maxDistance(WATCH_TAP_SLOP)
+    .maxDistance(TAP_SLOP)
     .maxDuration(WATCH_TAP_HOLD_MS)
     .onEnd((_event, success) => {
       if (success) takeOver()
