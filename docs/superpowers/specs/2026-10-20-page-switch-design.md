@@ -106,4 +106,33 @@ Reuse `RETURN_COPY.open` ("Show the page") and `STATUS_COPY`.
 
 ## Implementation reconciliation
 
-Empty at the start. The build records each accepted deviation here as PS-R1 onward.
+Built on 2026-10-20 on `abhay/agent-page-switch`, from the plan `docs/superpowers/plans/2026-10-20-page-switch.md`. Each row is a deviation from the shape above, or a detail that the shape leaves out. No row changes safety invariants 1 to 6 or 8 to 19, or the payment rules N22-R25, N22-D9, N22-D8 and N22-D5. No Swift change.
+
+| ID | Change | Why |
+|---|---|---|
+| PS-R1 | The tuck key is the key of the hold with no resume in flight (`holdKeyOf`). A tucked hold stays tucked while its own resume runs, and after a refused resume. PS-D4 listed "a resume starts" as a reason to clear the tuck. The dock of a tucked hold stays hidden during that resume too, and the return bar says "You hold the page.". | The automatic hand-back runs while the page is tucked (PS-D10). A refused automatic resume (a touch or a keyboard at the native quiet check) showed the login page over the chat. The tuck still ends when the resume succeeds, because the hold ends. |
+| PS-R2 | A tuck needs a live task: the agent runs and the hold chat has a watched status, the rule of `pageKept`. `dockKept` drops a tuck whose task ended, also when the hold key stays the same (a free hold that turns stopped). The panel of a stopped hold whose task ended has no Back to chat, only Close. | With no live task the return bar does not show (PS-D12). A tucked page would have no way back, and the native mode would stay user. |
+| PS-R3 | `page_tucked` sends `back_to_chat` only from a run route. On the chat route (a hold that started from the sheet in chat) the tuck only hides the frame. `page_shown` sends `open_run` only from the chat route. | Else the effect pops the chat route itself, or pushes a second run route. |
+| PS-R4 | A run route that comes into focus clears the tuck (`route_focused` with a new route). The run route that sent Back to chat keeps the tuck until its blur. | The Start card "Show the page" opens a run route with no `page_shown`. A tucked hold on a run route showed a blank screen with no dock. |
+| PS-R5 | The model hides a minimised ask only while it has a place: the dock shows, or the route is chat, where the return bar carries it. Else the sheet shows it (`surfaceOf`). `canMinimise` offers See the page only when a place exists after the minimise: the ask chat has a watched status, and the page shows or the route is chat. `dockKept` also drops a minimise whose task ended (PS-D12). | Safety invariant 7 by construction. A property over random sequences checks that the ask in front of the queue is on the sheet, in the dock or in the return bar after every event. |
+| PS-R6 | `ask_minimised` takes only the ask on the sheet, not any asking ask. It clears a tuck, so a minimise over a tucked hold shows the held page with no navigation. It sends `open_run` for the ask chat only when the page would not show. | One ask at a time (N22-D34). The page of a hold is the place of the ask. |
+| PS-R7 | A minimised ask turns off the free take-over and the Watch target (`canFreeTakeOver`), as candidate A said. N22-D52 now says so. | N22-D52 needs an empty ask surface, and a minimised ask still waits. |
+| PS-R8 | `ReturnTarget.needsYou` becomes `wait`: `agent`, `held`, `asking`, or `minimised` with its ask key. The order is minimised, asking, held, agent. A held ask that is not tucked shows no bar, because its dock shows. | One field per fact. The bar needs the key of the ask for Answer. |
+| PS-R9 | The return bar is a frame with the mark, the lines and a row of buttons, in place of one full-width button. The bar takes no `onOpen`. Its buttons send `page_shown` and `ask_restored` to the model, and the store runs `open_run`. The lab store maps `openRun` to `route_focused` and `backToChat` to `route_blurred`, each in a microtask. | Two buttons need two targets (PS-D8). The model owns the tuck that `page_shown` clears. |
+| PS-R10 | The bar buttons are off for 300 ms also when the bar appears after none, as the dock label (CC-R3). The bar slot is the chat, the wait kind and the key of a minimised ask. | One inert rule with no exception (PS-D11). |
+| PS-R11 | `RETURN_COPY.needs_you` moves to `PAGE_SWITCH_COPY.needs_you`. `RUN_COPY.back` and `PAGE_SWITCH_COPY.back` share one constant. Show the page is secondary and Answer is primary. | One source per sentence (CC-R19). |
+| PS-R12 | The minimised ask wins the dock label over every label but the paying label, which keeps "Pay on the page." and the UPI fallback. The panel holds Show the question first, then the other buttons. | N22-D9. Paying and a minimised ask cannot meet: a minimise needs the ask on the sheet, and paying hides the sheet. So the paying rule only guards. |
+| PS-R13 | Back to chat comes last in each hold panel, after Keep control. The paying panel floor is now 320 pt. On 375 by 667 with a 336 pt keyboard the full span is 287 pt, so Back to chat can leave the box there. The three payment buttons and the UPI fallback still fit at every tested spot. | The footer keeps one shape across the hand-back steps (CC-R15). The 336 pt keyboard on a 667 pt phone needs a device check. |
+| PS-R14 | A sheet that reopens on the card it last showed stays off for 300 ms (`sheetOf`), also long after the close. N22-R73 now says so. | It covers Show the question, Answer, and a payment review that comes back after Give control back. |
+| PS-R15 | See the page is a small outline button above the card body, at the right, not in the footer. | It never answers, so it stays away from the answer buttons and from End task. |
+| PS-R16 | Plan task 5 (the lab) folded into tasks 1 and 2: the lab store routing came with the `backToChat` dependency, and its source checks came with the bar change. | No separate lab change was left. |
+
+Tests that changed meaning, in the open:
+
+- The dock shape tests carry `tucked` and `minimised`.
+- The `returnOf` tests read `wait` in place of `needsYou`. The return bar view test reads the buttons.
+- The held login, paying and "one panel slot" tests list Back to chat last. The paying floor test checks the payment buttons at every spot, and names the one place where Back to chat can leave the box (PS-R13).
+- The bar source checks read `page_shown` and `ask_restored` in place of `onOpen`.
+- `arbScript` has four more commands: `page_tucked`, `page_shown`, `ask_minimised` and `ask_restored`. `USER_ACTIONS` names them. The switch properties also start from a free hold, a held login and paying.
+
+Test count: 2622 tests in 83 files before, 2655 tests in 83 files after task 4.
