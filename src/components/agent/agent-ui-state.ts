@@ -270,9 +270,11 @@ export const SWAP_INERT_MS = 300
 export interface DockState {
   readonly panel: { readonly key: DockKey; readonly openedAt: number } | null
   readonly closedAt: number | null
+  readonly tucked: DockKey | null
+  readonly minimised: AskKey | null
 }
 
-const CLOSED_DOCK: DockState = { panel: null, closedAt: null }
+const CLOSED_DOCK: DockState = { panel: null, closedAt: null, tucked: null, minimised: null }
 
 export interface AgentUiState {
   readonly agent: AgentPhase
@@ -307,6 +309,10 @@ export type UiAction =
   | { readonly type: 'dock_toggled' }
   | { readonly type: 'dock_closed' }
   | { readonly type: 'watch_tapped' }
+  | { readonly type: 'page_tucked' }
+  | { readonly type: 'page_shown'; readonly chatId: string }
+  | { readonly type: 'ask_minimised'; readonly key: AskKey }
+  | { readonly type: 'ask_restored'; readonly key: AskKey }
 
 export interface ChatRead {
   readonly chatId: string
@@ -341,6 +347,7 @@ export type AgentUiEffect =
   | { readonly type: 'save_consent' }
   | { readonly type: 'open_run'; readonly chatId: string }
   | { readonly type: 'read_chore'; readonly seq: number }
+  | { readonly type: 'back_to_chat' }
 
 export interface Reduced {
   readonly state: AgentUiState
@@ -447,6 +454,10 @@ export function openStartRequest(state: AgentUiState, chatId: string, toolUseId:
 export function watchedStatus(state: AgentUiState, chatId: string): boolean {
   const status = state.chats.get(chatId)?.task?.status
   return status !== undefined && STATUS_RULES[status].watch
+}
+
+export function liveTaskIn(state: AgentUiState, chatId: string): boolean {
+  return state.agent === 'running' && watchedStatus(state, chatId)
 }
 
 export function liveChat(state: AgentUiState): string | null {

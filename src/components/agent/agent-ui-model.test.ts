@@ -53,6 +53,7 @@ import {
   totalLimitOf,
   agentTargetOf,
   surfaceOf,
+  tuckHolds,
   watchTargetOf,
   type AgentUiEffect,
   type AgentUiEvent,
@@ -972,6 +973,10 @@ type Command =
   | { readonly kind: 'dock_toggled' }
   | { readonly kind: 'dock_closed' }
   | { readonly kind: 'watch_tapped' }
+  | { readonly kind: 'page_tucked' }
+  | { readonly kind: 'page_shown'; readonly chat: number }
+  | { readonly kind: 'ask_minimised'; readonly chat: number; readonly id: number; readonly current: boolean }
+  | { readonly kind: 'ask_restored'; readonly chat: number; readonly id: number; readonly current: boolean }
 
 function mostly(value: boolean, odds: number): fc.Arbitrary<boolean> {
   return fc.nat(odds).map((n) => (n === 0 ? !value : value))
@@ -1032,6 +1037,10 @@ const arbCommand: fc.Arbitrary<{ readonly command: Command; readonly at: number 
     { arbitrary: fc.constant({ kind: 'dock_toggled' as const }), weight: 2 },
     { arbitrary: fc.constant({ kind: 'dock_closed' as const }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'watch_tapped' as const }), weight: 2 },
+    { arbitrary: fc.constant({ kind: 'page_tucked' as const }), weight: 2 },
+    { arbitrary: fc.record({ kind: fc.constant('page_shown' as const), chat: fc.nat(1) }), weight: 2 },
+    { arbitrary: fc.record({ kind: fc.constant('ask_minimised' as const), chat: fc.nat(1), id: fc.nat(1), current: mostly(true, 3) }), weight: 2 },
+    { arbitrary: fc.record({ kind: fc.constant('ask_restored' as const), chat: fc.nat(1), id: fc.nat(1), current: mostly(true, 3) }), weight: 1 },
   ),
   at: arbAt,
 })
@@ -1076,7 +1085,16 @@ function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent 
     case 'dock_toggled':
     case 'dock_closed':
     case 'watch_tapped':
+    case 'page_tucked':
       return { type: command.kind }
+    case 'page_shown':
+      return { type: 'page_shown', chatId: chatOf(command.chat) }
+    case 'ask_minimised': {
+      const surface = surfaceOf(state)
+      return { type: 'ask_minimised', key: command.current && surface.kind === 'ask' ? surface.ask.key : askKey(chatOf(command.chat), ASK_IDS[command.id] ?? 'toolu_a') }
+    }
+    case 'ask_restored':
+      return { type: 'ask_restored', key: command.current && state.dock.minimised !== null ? state.dock.minimised : askKey(chatOf(command.chat), ASK_IDS[command.id] ?? 'toolu_a') }
     case 'chore_read': {
       const reading = state.chore?.reading ?? null
       return { type: 'chore_read', seq: command.current && reading !== null ? reading : command.seq % (state.choreSeq + 2), read: command.read }
@@ -1179,6 +1197,10 @@ const USER_ACTIONS: { readonly [T in UiAction['type']]: true } = {
   dock_toggled: true,
   dock_closed: true,
   watch_tapped: true,
+  page_tucked: true,
+  page_shown: true,
+  ask_minimised: true,
+  ask_restored: true,
 }
 
 function isUserAction(type: AgentUiEvent['type']): boolean {
@@ -2649,9 +2671,9 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     expect({ key, opened, open, closed, after: d.state.dock, panelOpen: panelOpenOf(d.state) }).toEqual({
       key: WATCH_KEY,
       opened: [],
-      open: { dock: { panel: { key: WATCH_KEY, openedAt: AT + 5 }, closedAt: null }, panelOpen: true },
+      open: { dock: { panel: { key: WATCH_KEY, openedAt: AT + 5 }, closedAt: null, tucked: null, minimised: null }, panelOpen: true },
       closed: [],
-      after: { panel: null, closedAt: null },
+      after: { panel: null, closedAt: null, tucked: null, minimised: null },
       panelOpen: false,
     })
   })
@@ -2670,7 +2692,7 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
   it('dock_closed closes an open panel and emits nothing', () => {
     const d = watching()
     d.send({ type: 'dock_toggled' })
-    expect({ effects: d.send({ type: 'dock_closed' }), dock: d.state.dock }).toEqual({ effects: [], dock: { panel: null, closedAt: null } })
+    expect({ effects: d.send({ type: 'dock_closed' }), dock: d.state.dock }).toEqual({ effects: [], dock: { panel: null, closedAt: null, tucked: null, minimised: null } })
   })
 
   it('watch_tapped with the panel open only closes the panel: no effect and no other change, so a tap meant to close the panel never pauses the agent (CC-D4)', () => {
@@ -2678,7 +2700,7 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     d.send({ type: 'dock_toggled' })
     const before = d.state
     const effects = d.send({ type: 'watch_tapped' })
-    expect({ effects, state: d.state }).toEqual({ effects: [], state: { ...before, dock: { panel: null, closedAt: AT } } })
+    expect({ effects, state: d.state }).toEqual({ effects: [], state: { ...before, dock: { ...before.dock, panel: null, closedAt: AT } } })
   })
 
   it('a double tap on the page that closes the panel never takes over: a second tap 120 ms later does nothing, and a tap 300 ms after the close takes over (M2)', () => {
@@ -2709,9 +2731,9 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     d.send({ type: 'free_resume' })
     d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })
     expect({ during, held, after: d.state.dock, key: dockKeyOf(d.state) }).toEqual({
-      during: { panel: { key: WATCH_KEY, openedAt: AT }, closedAt: null },
-      held: { dock: { panel: null, closedAt: null }, key: `take_over:${CHAT}:free` },
-      after: { panel: null, closedAt: null },
+      during: { panel: { key: WATCH_KEY, openedAt: AT }, closedAt: null, tucked: null, minimised: null },
+      held: { dock: { panel: null, closedAt: null, tucked: null, minimised: null }, key: `take_over:${CHAT}:free` },
+      after: { panel: null, closedAt: null, tucked: null, minimised: null },
       key: WATCH_KEY,
     })
   })
@@ -2793,7 +2815,7 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
     for (const { event, before, after, effects } of traceOf(commands)) {
       if (event.type === 'dock_toggled' || event.type === 'dock_closed') expect({ event: event.type, effects }).toEqual({ event: event.type, effects: [] })
       if (event.type !== 'watch_tapped') continue
-      if (panelOpenOf(before)) expect({ effects, after }).toEqual({ effects: [], after: { ...before, dock: { panel: null, closedAt: event.at } } })
+      if (panelOpenOf(before)) expect({ effects, after }).toEqual({ effects: [], after: { ...before, dock: { ...before.dock, panel: null, closedAt: event.at } } })
       else if (inCloseWindow(before, event.at)) expect({ effects, same: after === before }).toEqual({ effects: [], same: true })
       else expect({ effects, after }).toEqual(((reduced) => ({ effects: reduced.effects, after: reduced.state }))(reduceAgentUi(before, { type: 'free_take_over', at: event.at })))
     }
@@ -2845,6 +2867,326 @@ describe('CC: the dock state (CC-D4, CC-D7, CC-D8)', () => {
       const dock = dockOf(after)
       if (dock.kind !== 'dock') continue
       expect({ presentation: dock.presentation, scrim: openView(dock).scrim }).toEqual({ presentation: dock.presentation, scrim: dock.presentation !== 'watch' })
+    }
+  })
+})
+
+describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
+  const SWITCH_EVENTS: ReadonlySet<AgentUiEvent['type']> = new Set(['page_tucked', 'page_shown', 'ask_minimised', 'ask_restored'])
+  const ROUTE_EFFECTS: ReadonlySet<AgentUiEffect['type']> = new Set(['open_run', 'back_to_chat'])
+  const LOGIN_HOLD = `take_over:${CHAT}:${HANDOFF_KEY}`
+  const LISTING_KEY = askKey(CHAT, 'toolu_listing')
+  const SWITCH_STARTS: readonly AgentUiState[] = [
+    initialState(true),
+    seededStart(() => undefined),
+    seededStart((d) => {
+      d.send({ type: 'free_take_over' })
+      d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    }),
+    seededStart((d) => {
+      d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login, 'toolu_a') })
+      d.send({ type: 'choose', key: askKey(CHAT, 'toolu_a'), choice: 'take_over' })
+      d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    }),
+    seededStart((d) => {
+      d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain, 'toolu_a') })
+      d.send({ type: 'choose', key: askKey(CHAT, 'toolu_a'), choice: 'pay' })
+      d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    }),
+  ]
+  const arbSwitchStart = fc.constantFrom(...SWITCH_STARTS)
+
+  function freeHold(): Driver {
+    const d = watching()
+    d.send({ type: 'free_take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    return d
+  }
+
+  function heldLogin(): Driver {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    return d
+  }
+
+  function paying(): Driver {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    return d
+  }
+
+  function tuckedInChat(d: Driver): Driver {
+    d.send({ type: 'page_tucked' })
+    d.send({ type: 'route_blurred', chatId: CHAT })
+    return d
+  }
+
+  function sameAfter(d: Driver, event: UiAction | SystemEvent): { readonly same: boolean; readonly effects: readonly AgentUiEffect[] } {
+    const before = d.state
+    const effects = d.send(event)
+    return { same: d.state === before, effects }
+  }
+
+  it('page_tucked in a free hold, a held login and paying tucks the hold key, closes the panel, keeps the native mode user and every ask, and on the run route sends only back_to_chat (PS-D3)', () => {
+    const rows = (
+      [
+        ['free', freeHold()],
+        ['login', heldLogin()],
+        ['paying', paying()],
+      ] as const
+    ).map(([name, d]) => {
+      d.send({ type: 'dock_toggled' })
+      const key = dockKeyOf(d.state)
+      const before = d.state
+      const effects = d.send({ type: 'page_tucked' }, AT + 500)
+      return {
+        name,
+        effects,
+        tucked: key !== null && d.state.dock.tucked === key,
+        panel: d.state.dock.panel,
+        control: d.state.control === before.control && modeOf(d.state) === 'user',
+        asks: d.state.asks === before.asks,
+        modeCall: d.state.modeCall,
+        presentation: presentationOf(d.state).kind,
+        dock: dockOf(d.state).kind,
+        modal: frameOf(presentationOf(d.state), SCREEN).full,
+      }
+    })
+    expect(rows).toEqual(
+      (['free', 'login', 'paying'] as const).map((name) => ({ name, effects: [{ type: 'back_to_chat' }], tucked: true, panel: null, control: true, asks: true, modeCall: null, presentation: 'hidden', dock: 'none', modal: false })),
+    )
+  })
+
+  it('page_tucked on the chat route tucks the hold and sends no effect, because the chat already shows', () => {
+    const d = heldLogin()
+    d.send({ type: 'route_blurred', chatId: CHAT })
+    const shownBefore = presentationOf(d.state).kind
+    expect({ shownBefore, effects: d.send({ type: 'page_tucked' }), tucked: d.state.dock.tucked, presentation: presentationOf(d.state).kind }).toEqual({ shownBefore: 'take_over', effects: [], tucked: LOGIN_HOLD, presentation: 'hidden' })
+  })
+
+  it('page_tucked gives back the same state in Watch, on a hidden page and in a stopped hold whose task ended, so a tuck never hides a page that has no way back', () => {
+    const stopped = freeHold()
+    stopped.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    expect({ watch: sameAfter(watching(), { type: 'page_tucked' }), hidden: sameAfter(driver(), { type: 'page_tucked' }), stopped: sameAfter(stopped, { type: 'page_tucked' }), hold: holdOf(stopped.state)?.kind }).toEqual({
+      watch: { same: true, effects: [] },
+      hidden: { same: true, effects: [] },
+      stopped: { same: true, effects: [] },
+      hold: 'stopped',
+    })
+  })
+
+  it('page_shown clears the tuck and opens the run route from the chat route, opens no second run route on the run route, and does nothing for a chat with no live task (PS-D5)', () => {
+    const tucked = tuckedInChat(heldLogin())
+    const shown = tucked.send({ type: 'page_shown', chatId: CHAT })
+    const running = watching()
+    running.send({ type: 'route_blurred', chatId: CHAT })
+    const ended = watching('ordered')
+    ended.send({ type: 'route_blurred', chatId: CHAT })
+    expect({
+      shown,
+      after: { tucked: tucked.state.dock.tucked, presentation: presentationOf(tucked.state).kind },
+      running: sameAfter(running, { type: 'page_shown', chatId: CHAT }),
+      routed: sameAfter(watching(), { type: 'page_shown', chatId: CHAT }),
+      ended: sameAfter(ended, { type: 'page_shown', chatId: CHAT }),
+    }).toEqual({
+      shown: [{ type: 'open_run', chatId: CHAT }],
+      after: { tucked: null, presentation: 'take_over' },
+      running: { same: true, effects: [{ type: 'open_run', chatId: CHAT }] },
+      routed: { same: true, effects: [] },
+      ended: { same: true, effects: [] },
+    })
+  })
+
+  it('a run route that comes into focus clears the tuck, and the run route that sent Back to chat keeps it until its blur', () => {
+    const leaving = heldLogin()
+    leaving.send({ type: 'page_tucked' })
+    leaving.send({ type: 'route_focused', chatId: CHAT })
+    const back = tuckedInChat(heldLogin())
+    back.send({ type: 'route_focused', chatId: CHAT })
+    expect({ leaving: leaving.state.dock.tucked, back: back.state.dock.tucked, presentation: presentationOf(back.state).kind }).toEqual({ leaving: LOGIN_HOLD, back: null, presentation: 'take_over' })
+  })
+
+  it('ask_minimised on the sheet in Watch hides the sheet, keeps the ask and answers nothing, and from the chat route also opens the run route of the ask chat (PS-D6)', () => {
+    const watch = watching()
+    watch.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+    const asks = watch.state.asks
+    const inWatch = watch.send({ type: 'ask_minimised', key: LISTING_KEY })
+    const chat = watching()
+    chat.send({ type: 'route_blurred', chatId: CHAT })
+    chat.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+    const inChat = chat.send({ type: 'ask_minimised', key: LISTING_KEY })
+    expect({ inWatch, minimised: watch.state.dock.minimised, surface: surfaceOf(watch.state).kind, asks: watch.state.asks === asks, inChat, chatSurface: surfaceOf(chat.state).kind }).toEqual({
+      inWatch: [],
+      minimised: LISTING_KEY,
+      surface: 'none',
+      asks: true,
+      inChat: [{ type: 'open_run', chatId: CHAT }],
+      chatSurface: 'none',
+    })
+  })
+
+  it('ask_minimised over a tucked hold shows the held page again with no navigation, because the page is the place of the ask', () => {
+    const d = tuckedInChat(freeHold())
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    const before = { presentation: presentationOf(d.state).kind, surface: surfaceOf(d.state).kind }
+    const effects = d.send({ type: 'ask_minimised', key: PAYMENT_KEY })
+    expect({ before, effects, tucked: d.state.dock.tucked, minimised: d.state.dock.minimised, presentation: presentationOf(d.state).kind, surface: surfaceOf(d.state).kind }).toEqual({
+      before: { presentation: 'hidden', surface: 'ask' },
+      effects: [],
+      tucked: null,
+      minimised: PAYMENT_KEY,
+      presentation: 'take_over',
+      surface: 'none',
+    })
+  })
+
+  it('ask_minimised does nothing for an ask that waits behind the sheet, for an ask with no live task, and on a run route where the page does not show', () => {
+    const behind = watching()
+    behind.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+    behind.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.address) })
+    const ended = watching()
+    ended.send({ type: 'route_blurred', chatId: CHAT })
+    ended.send({ type: 'ask_opened', request: inChat(listing(LISTING_SEEDS.unsure, 'toolu_b'), CHAT_B) })
+    const end = driver()
+    end.send({ type: 'chats_known', chatIds: CHATS, activeChatId: CHAT })
+    end.send({ type: 'route_focused', chatId: CHAT })
+    end.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('ordered'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
+    end.send({ type: 'ask_opened', request: inChat(listing(LISTING_SEEDS.unsure, 'toolu_b'), CHAT_B) })
+    expect({
+      behind: sameAfter(behind, { type: 'ask_minimised', key: HANDOFF_KEY }),
+      ended: sameAfter(ended, { type: 'ask_minimised', key: askKey(CHAT_B, 'toolu_b') }),
+      end: sameAfter(end, { type: 'ask_minimised', key: askKey(CHAT_B, 'toolu_b') }),
+    }).toEqual({ behind: { same: true, effects: [] }, ended: { same: true, effects: [] }, end: { same: true, effects: [] } })
+  })
+
+  it('ask_restored clears the minimise of its own key only, and the sheet shows the ask again (PS-D7)', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+    d.send({ type: 'ask_minimised', key: LISTING_KEY })
+    const other = sameAfter(d, { type: 'ask_restored', key: HANDOFF_KEY })
+    const effects = d.send({ type: 'ask_restored', key: LISTING_KEY })
+    const surface = surfaceOf(d.state)
+    expect({ other, effects, minimised: d.state.dock.minimised, surface: surface.kind === 'ask' ? surface.ask.key : surface.kind }).toEqual({ other: { same: true, effects: [] }, effects: [], minimised: null, surface: LISTING_KEY })
+  })
+
+  it('a minimised ask turns off the free take-over and the Watch target, because an ask still waits (N22-D52)', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
+    d.send({ type: 'ask_minimised', key: LISTING_KEY })
+    expect({ target: watchTargetOf(d.state, CHAT), canTakeOver: runViewOf(d.state, CHAT).canTakeOver, tap: sameAfter(d, { type: 'watch_tapped' }), button: sameAfter(d, { type: 'free_take_over' }) }).toEqual({
+      target: { shown: true, enabled: false },
+      canTakeOver: false,
+      tap: { same: true, effects: [] },
+      button: { same: true, effects: [] },
+    })
+  })
+
+  it('the tuck goes when the hold ends, when the hold passes to a new ask, when the held ask is aborted and when the task ends, so a stale tuck never hides the next hold (PS-D4, PS-D12)', () => {
+    const resumed = tuckedInChat(freeHold())
+    resumed.send({ type: 'free_resume' })
+    const during = resumed.state.dock.tucked
+    resumed.send({ type: 'mode_replied', seq: 2, reply: agent(2) })
+    const passed = tuckedInChat(freeHold())
+    passed.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    const aborted = tuckedInChat(heldLogin())
+    aborted.send({ type: 'ask_aborted', key: HANDOFF_KEY })
+    const ended = tuckedInChat(freeHold())
+    ended.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const shownAs = (d: Driver) => ({ tucked: d.state.dock.tucked, presentation: presentationOf(d.state).kind })
+    expect({ during, resumed: shownAs(resumed), passed: shownAs(passed), aborted: shownAs(aborted), ended: shownAs(ended) }).toEqual({
+      during: `take_over:${CHAT}:free`,
+      resumed: { tucked: null, presentation: 'hidden' },
+      passed: { tucked: null, presentation: 'take_over' },
+      aborted: { tucked: null, presentation: 'take_over' },
+      ended: { tucked: null, presentation: 'take_over' },
+    })
+  })
+
+  it('a tucked login stays tucked while its resume runs and after a refused resume, so a refusal never shows the page over the chat, and an agent reply ends the tuck with the answer (PS-D10)', () => {
+    const d = tuckedInChat(heldLogin())
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    const running = { tucked: d.state.dock.tucked, presentation: presentationOf(d.state).kind, dock: dockOf(d.state).kind }
+    d.send({ type: 'mode_replied', seq: 2, reply: user(1) })
+    const refused = { tucked: d.state.dock.tucked, presentation: presentationOf(d.state).kind, phase: onlyAsk(d).phase }
+    d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
+    const answer = d.send({ type: 'mode_replied', seq: 3, reply: agent(2) })
+    expect({ running, refused, answer: answer.map((effect) => effect.type), tucked: d.state.dock.tucked }).toEqual({
+      running: { tucked: LOGIN_HOLD, presentation: 'hidden', dock: 'none' },
+      refused: { tucked: LOGIN_HOLD, presentation: 'hidden', phase: 'taken_over' },
+      answer: ['answer'],
+      tucked: null,
+    })
+  })
+
+  it('the minimise goes when the ask is answered, aborted or taken over, and when its task ends, and then the sheet shows any ask that still waits (PS-D12)', () => {
+    const minimised = (): Driver => {
+      const d = watching()
+      d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+      d.send({ type: 'ask_minimised', key: HANDOFF_KEY })
+      return d
+    }
+    const answered = minimised()
+    answered.send({ type: 'choose', key: HANDOFF_KEY, choice: 'cannot' })
+    const aborted = minimised()
+    aborted.send({ type: 'ask_aborted', key: HANDOFF_KEY })
+    const taken = minimised()
+    taken.send({ type: 'mode_changed', mode: 'user', gen: 1 })
+    const ended = minimised()
+    ended.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
+    const before = minimised().state.dock.minimised
+    expect({ before, answered: answered.state.dock.minimised, aborted: aborted.state.dock.minimised, taken: [taken.state.dock.minimised, onlyAsk(taken).phase], ended: [ended.state.dock.minimised, surfaceOf(ended.state).kind] }).toEqual({
+      before: HANDOFF_KEY,
+      answered: null,
+      aborted: null,
+      taken: [null, 'taken_over'],
+      ended: [null, 'ask'],
+    })
+  })
+
+  it('the general script reaches each switch state, so the switch properties are not empty: a tuck of each hold kind, a minimise, a restore, a tuck that a hold change ends and a minimise that an answer ends', () => {
+    const seen = new Set<string>()
+    for (const [start, commands] of fc.sample(fc.tuple(arbSwitchStart, arbScript), { numRuns: 300, seed: 7 })) {
+      for (const { event, before, after } of traceFrom(start, commands)) {
+        const tucked = after.dock.tucked
+        if (tucked !== null && before.dock.tucked === null) seen.add(`tuck:${tucked.slice(0, tucked.indexOf(':'))}:${tucked.endsWith(':free') ? 'free' : 'ask'}`)
+        if (after.dock.minimised !== null && before.dock.minimised === null) seen.add('minimise')
+        if (event.type === 'ask_restored' && before.dock.minimised !== null && after.dock.minimised === null) seen.add('restore')
+        if (before.dock.tucked !== null && after.dock.tucked === null && event.type !== 'page_shown' && event.type !== 'route_focused' && event.type !== 'ask_minimised') seen.add('tuck_ended')
+        if (before.dock.minimised !== null && after.dock.minimised === null && event.type !== 'ask_restored') seen.add('minimise_ended')
+      }
+    }
+    expect([...seen].sort()).toEqual(['minimise', 'minimise_ended', 'restore', 'tuck:paying:ask', 'tuck:take_over:ask', 'tuck:take_over:free', 'tuck_ended'])
+  })
+
+  test.prop([arbSwitchStart, arbScript], params(300))('no switch event answers, removes or moves an ask, opens a mode call or changes the control, and its only effects are open_run and back_to_chat (safety invariant 7, invariant 18)', (start, commands) => {
+    for (const { event, before, after, effects } of traceFrom(start, commands)) {
+      if (!SWITCH_EVENTS.has(event.type)) continue
+      const asks = (state: AgentUiState) => state.asks.map((ask) => [ask.key, ask.phase])
+      expect({ event: event.type, effects: effects.filter((effect) => !ROUTE_EFFECTS.has(effect.type)), asks: asks(after), control: after.control, modeCall: after.modeCall }).toEqual({
+        event: event.type,
+        effects: [],
+        asks: asks(before),
+        control: before.control,
+        modeCall: before.modeCall,
+      })
+    }
+  })
+
+  test.prop([arbSwitchStart, arbScript], params(300))('after every event a tuck names the current live hold and hides its frame and its dock, and a minimise names an asking ask of a live task (PS-D4)', (start, commands) => {
+    for (const { event, after } of traceFrom(start, commands)) {
+      const { tucked, minimised } = after.dock
+      if (tucked !== null) {
+        expect({ event: event.type, holds: tuckHolds(after, tucked), presentation: presentationOf(after).kind, dock: dockOf(after).kind, mode: modeOf(after) }).toEqual({ event: event.type, holds: true, presentation: 'hidden', dock: 'none', mode: 'user' })
+      }
+      if (minimised !== null) {
+        const ask = after.asks.find((candidate) => candidate.key === minimised)
+        const status = ask === undefined ? undefined : after.chats.get(ask.chatId)?.task?.status
+        expect({ event: event.type, phase: ask?.phase, live: status !== undefined && STATUS_RULES[status].watch }).toEqual({ event: event.type, phase: 'asking', live: true })
+      }
     }
   })
 })

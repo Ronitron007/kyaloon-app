@@ -85,6 +85,7 @@ function depsFor(rig: Rig, process: RigProcess, opened: string[], events: string
     openRun: (chatId) => {
       opened.push(chatId)
     },
+    backToChat: () => undefined,
     log: (event) => {
       events.push(event)
     },
@@ -959,6 +960,7 @@ describe.each(ECHO_ORDERS)('the mode mirror when native events and replies race,
       debug: true,
       now: rig.now,
       openRun: () => undefined,
+      backToChat: () => undefined,
       log: () => undefined,
     })
     const link = await process.connect()
@@ -1126,7 +1128,7 @@ function startBatch(onStart: (chatId: string, store: AgentUiStore) => void = () 
     readChore: async () => JSON.stringify({ ok: false, error: 'no_view' }),
     addListener: () => ({ remove: () => undefined }),
   }
-  const store = createAgentUiStore({ agent, native, consent: memoryConsent(true), debug: true, now: () => RIG_START_MS, openRun: (chatId) => calls.push(`open_run ${chatId}`), log: () => undefined })
+  const store = createAgentUiStore({ agent, native, consent: memoryConsent(true), debug: true, now: () => RIG_START_MS, openRun: (chatId) => calls.push(`open_run ${chatId}`), backToChat: () => undefined, log: () => undefined })
   holder.store = store
   return {
     store,
@@ -1195,12 +1197,13 @@ interface HandBackUi {
   readonly resumes: (string | undefined)[]
 }
 
-async function heldLogin(rig: Rig, beforeResume: (json: string | undefined) => void = () => undefined): Promise<HandBackUi> {
+async function heldLogin(rig: Rig, beforeResume: (json: string | undefined) => void = () => undefined, extra: Partial<AgentUiDeps> = {}): Promise<HandBackUi> {
   const logged: string[] = []
   const resumes: (string | undefined)[] = []
   const { store, process } = await wired(rig, (process) => {
     const base = rig.native.modeFor(process.id)
     return {
+      ...extra,
       native: {
         ...base,
         resume: (json) => {
@@ -1339,5 +1342,56 @@ describe('the store hand-back of a chore handoff (HB-D1 to HB-D9)', () => {
     const reads = rig.native.choreReads(ui.process.id)
     await tick(rig, 5_000)
     expect([reads, rig.native.choreReads(ui.process.id)]).toEqual([1, 1])
+  })
+})
+
+describe('the store page switch (PS-D3, PS-D5, PS-D10)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('Back to chat on the run route of a held login calls backToChat once and keeps the native mode user, and the chore hand-back still returns the page after a cleared login while the page is tucked', async () => {
+    const rig = track(createRig())
+    const backs: string[] = []
+    const ui = await heldLogin(rig, undefined, { backToChat: () => backs.push('back') })
+    ui.store.dispatch({ type: 'route_focused', chatId: RIG_CHAT })
+    ui.store.dispatch({ type: 'page_tucked' })
+    ui.store.dispatch({ type: 'route_blurred', chatId: RIG_CHAT })
+    await rig.heal()
+    const tucked = [backs, presentationOf(ui.store.getState()).kind, rig.native.mode(ui.process.id), soleAsk(ui.store).phase]
+    await witnessed(rig, ui, { idleMs: 3_000 })
+    await tick(rig, 4_000)
+    expect(tucked).toEqual([['back'], 'hidden', 'user', 'taken_over'])
+    expect([payloads(rig, ui.id, 'outcome'), rig.native.mode(ui.process.id), ui.store.getState().dock.tucked, ui.resumes]).toEqual([['resolved'], 'agent', null, ['{"quiet_ms":2500}']])
+  })
+
+  it('a refused automatic resume of a tucked login keeps the page tucked and with the user, and the next quiet stretch returns it', async () => {
+    const rig = track(createRig())
+    let touchOnce = true
+    const ui = await heldLogin(rig, (json) => {
+      if (json === undefined || !touchOnce) return
+      touchOnce = false
+      rig.native.setChore(ui.process.id, { idleMs: 0 })
+    })
+    ui.store.dispatch({ type: 'page_tucked' })
+    await witnessed(rig, ui, { idleMs: 3_000 })
+    await tick(rig, 4_000)
+    const refused = [rig.native.mode(ui.process.id), soleAsk(ui.store).phase, ui.store.getState().dock.tucked, presentationOf(ui.store.getState()).kind]
+    rig.native.setChore(ui.process.id, { idleMs: 3_000 })
+    await tick(rig, 5_000)
+    expect(refused).toEqual(['user', 'taken_over', `take_over:${RIG_CHAT}:${askKey(RIG_CHAT, ui.id)}`, 'hidden'])
+    expect(payloads(rig, ui.id, 'outcome')).toEqual(['resolved'])
+  })
+
+  it('Show the page on the chat route calls openRun with the chat of the task', async () => {
+    const rig = track(createRig())
+    const ui = await wired(rig)
+    ui.store.dispatch({ type: 'page_shown', chatId: RIG_CHAT })
+    await rig.heal()
+    expect(ui.opened).toEqual([RIG_CHAT])
   })
 })

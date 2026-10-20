@@ -11,7 +11,7 @@ import { AgentUiProvider, useAgentUiDispatch, useAgentUiState } from '../../comp
 import { PageReturnBar } from '../../components/agent/PageReturnBar'
 import { StepFeed, WatchTarget } from '../../components/agent/RunScreen'
 import { StartCard } from '../../components/agent/StartCard'
-import { presentationOf, watchTargetOf } from '../../components/agent/agent-ui-model'
+import { presentationOf, watchTargetOf, type UiAction } from '../../components/agent/agent-ui-model'
 import { createAgentUiStore, type AgentUiStore } from '../../components/agent/agent-ui-store'
 import { consentStoreOf } from '../../components/agent/consent-notice'
 import { useChatContext } from '../../components/chat/ChatProvider'
@@ -84,13 +84,21 @@ function tappedSocket(write: (line: string) => void) {
 }
 
 function labStore(client: AgentClient, write: (line: string) => void): AgentUiStore {
+  const route = (action: UiAction) => queueMicrotask(() => store.dispatch(action))
   const store = createAgentUiStore({
     agent: client,
     native: AgentBrowserModule,
     consent: consentStoreOf(SecureStore),
     debug: true,
     now: Date.now,
-    openRun: (chatId) => write(`openRun ${chatId}`),
+    openRun: (chatId) => {
+      write(`openRun ${chatId}`)
+      route({ type: 'route_focused', chatId })
+    },
+    backToChat: () => {
+      write('backToChat')
+      route({ type: 'route_blurred', chatId: LAB_CHAT_ID })
+    },
     log: (event, fields) => write(`${event} ${JSON.stringify(fields)}`),
   })
   store.setChats([LAB_CHAT_ID], LAB_CHAT_ID)

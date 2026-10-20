@@ -38,6 +38,10 @@ export {
 } from './agent-ui-state'
 export {
   canChoose,
+  canTuck,
+  canMinimise,
+  tuckHolds,
+  minimiseHolds,
   presentationOf,
   surfaceOf,
   bannerOf,
