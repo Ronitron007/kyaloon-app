@@ -48,6 +48,7 @@ public final class AgentBrowserController {
       clock: clock,
       settings: settings,
       activity: sceneObserver.activity,
+      location: CoreLocationProvider(),
       onHighlight: { rect in
         DispatchQueue.main.async {
           HighlightOverlay.show(rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), in: driver.activeWebView, durationMs: settings.highlightMs)

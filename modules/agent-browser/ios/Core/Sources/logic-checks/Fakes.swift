@@ -193,9 +193,11 @@ extension Fixture {
     driver: FakeDriver = FakeDriver(),
     runtime: PageRuntime = FakeRuntime(),
     clock: FakeClock = FakeClock(),
+    activity: AppActivity = AppActivity(),
+    location: LocationProvider? = nil,
     onHighlight: ((PageRect) -> Void)? = nil
   ) -> StepRunner {
-    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, onHighlight: onHighlight)
+    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, activity: activity, location: location, onHighlight: onHighlight)
     _ = runner.configure(context())
     return runner
   }
