@@ -15,6 +15,7 @@ import {
   isHeld,
   isIdle,
   liveChat,
+  liveTaskIn,
   openStartRequest,
   ruleOf,
   startKey,
@@ -55,7 +56,7 @@ export function canFreeResume(state: AgentUiState): boolean {
 export function canFreeTakeOver(state: AgentUiState, chatId: string): boolean {
   const presentation = presentationOf(state)
   const watched = presentation.kind === 'watch' && presentation.chatId === chatId
-  return watched && state.modeCall === null && state.control.mode !== 'user' && surfaceOf(state).kind === 'none'
+  return watched && state.modeCall === null && state.control.mode !== 'user' && state.dock.minimised === null && surfaceOf(state).kind === 'none'
 }
 
 export function canStart(state: AgentUiState, chatId: string, toolUseId: string): boolean {
@@ -74,14 +75,61 @@ export type Presentation =
   | { readonly kind: 'take_over'; readonly chatId: string; readonly ask: AskKey | null }
   | { readonly kind: 'paying'; readonly chatId: string; readonly ask: AskKey }
 
-export function presentationOf(state: AgentUiState): Presentation {
-  const resuming = state.modeCall?.call === 'resume'
-  const owned = resuming ? undefined : state.asks.find(isHeld)
+type HeldPresentation = Extract<Presentation, { readonly kind: 'take_over' | 'paying' }>
+
+const HIDDEN: Presentation = { kind: 'hidden' }
+
+function heldPresentationOf(state: AgentUiState): HeldPresentation | null {
+  const owned = state.asks.find(isHeld)
   if (owned !== undefined) return owned.phase === 'paying' ? { kind: 'paying', chatId: owned.chatId, ask: owned.key } : { kind: 'take_over', chatId: owned.chatId, ask: owned.key }
-  const hold = resuming ? null : userHold(state)
-  if (hold !== null) return { kind: 'take_over', chatId: hold.chatId, ask: null }
+  const hold = userHold(state)
+  return hold === null ? null : { kind: 'take_over', chatId: hold.chatId, ask: null }
+}
+
+function holdKeyOf(hold: HeldPresentation): DockKey {
+  return dockKeyFor(hold.kind, hold.chatId, hold.ask ?? 'free')
+}
+
+export function tuckHolds(state: AgentUiState, key: DockKey): boolean {
+  const hold = heldPresentationOf(state)
+  return hold !== null && holdKeyOf(hold) === key && liveTaskIn(state, hold.chatId)
+}
+
+function tuckedOf(state: AgentUiState): boolean {
+  const tucked = state.dock.tucked
+  return tucked !== null && tuckHolds(state, tucked)
+}
+
+export function presentationOf(state: AgentUiState): Presentation {
+  if (tuckedOf(state)) return HIDDEN
+  const hold = state.modeCall?.call === 'resume' ? null : heldPresentationOf(state)
+  if (hold !== null) return hold
   if (state.route !== null && watchedStatus(state, state.route)) return { kind: 'watch', chatId: state.route }
-  return { kind: 'hidden' }
+  return HIDDEN
+}
+
+export function canTuck(state: AgentUiState): boolean {
+  const presentation = presentationOf(state)
+  return (presentation.kind === 'take_over' || presentation.kind === 'paying') && liveTaskIn(state, presentation.chatId)
+}
+
+function queueHeld(state: AgentUiState): boolean {
+  if (state.modeCall?.call === 'resume') return false
+  const hold = heldPresentationOf(state)
+  return hold !== null && hold.ask !== null
+}
+
+export function minimiseHolds(state: AgentUiState, key: AskKey): boolean {
+  const ask = state.asks.find((candidate) => candidate.key === key)
+  return ask !== undefined && ask.phase === 'asking' && watchedStatus(state, ask.chatId) && !queueHeld(state)
+}
+
+function minimisedPlaced(state: AgentUiState, ask: OpenAsk): boolean {
+  return state.dock.minimised === ask.key && minimiseHolds(state, ask.key) && (dockKeyOf(state) !== null || state.route === null || tuckedOf(state))
+}
+
+export function canMinimise(state: AgentUiState, ask: OpenAsk): boolean {
+  return watchedStatus(state, ask.chatId) && (state.route === null || presentationOf(state).kind !== 'hidden')
 }
 
 export type Surface =
@@ -95,14 +143,14 @@ export type Surface =
       readonly pending: boolean
       readonly enabled: readonly Choice[]
       readonly elsewhere: boolean
+      readonly canMinimise: boolean
     }
 
 export function surfaceOf(state: AgentUiState): Surface {
   if (state.consent.openFor !== null) return { kind: 'consent' }
-  const presentation = presentationOf(state)
-  if (presentation.kind === 'paying' || (presentation.kind === 'take_over' && presentation.ask !== null)) return { kind: 'none' }
+  if (queueHeld(state)) return { kind: 'none' }
   const ask = state.asks.find((candidate) => candidate.phase === 'asking')
-  if (ask === undefined) return { kind: 'none' }
+  if (ask === undefined || minimisedPlaced(state, ask)) return { kind: 'none' }
   return {
     kind: 'ask',
     ask,
@@ -111,6 +159,7 @@ export function surfaceOf(state: AgentUiState): Surface {
     pending: state.modeCall !== null,
     enabled: enabledOf(state, ask),
     elsewhere: ask.chatId !== (state.route ?? state.activeChat),
+    canMinimise: canMinimise(state, ask),
   }
 }
 
@@ -151,6 +200,10 @@ export function bannerKeyOf(banner: Banner | null): BannerKey | null {
 
 export type DockKey = `${Presentation['kind']}:${string}:${BannerKey | 'none'}`
 
+function dockKeyFor(kind: Presentation['kind'], chatId: string, banner: BannerKey | 'none'): DockKey {
+  return `${kind}:${encodeURIComponent(chatId)}:${banner}`
+}
+
 interface DockPlace {
   readonly key: DockKey
   readonly chatId: string
@@ -159,11 +212,12 @@ interface DockPlace {
 }
 
 function dockPlaceOf(state: AgentUiState): DockPlace | null {
+  if (tuckedOf(state)) return null
   const presentation = presentationOf(state)
   const banner = bannerIn(state, presentation)
   const chatId = presentation.kind !== 'hidden' ? presentation.chatId : banner?.kind === 'ask' ? banner.ask.chatId : null
   if (chatId === null) return null
-  return { key: `${presentation.kind}:${encodeURIComponent(chatId)}:${bannerKeyOf(banner) ?? 'none'}`, chatId, presentation, banner }
+  return { key: dockKeyFor(presentation.kind, chatId, bannerKeyOf(banner) ?? 'none'), chatId, presentation, banner }
 }
 
 export function dockKeyOf(state: AgentUiState): DockKey | null {
@@ -254,6 +308,8 @@ export type Dock =
       readonly banner: Banner | null
       readonly handBack: HandBackView | null
       readonly asking: boolean
+      readonly waiting: { readonly ask: OpenAsk; readonly task: TaskState | null } | null
+      readonly canTuck: boolean
       readonly notice: AskNotice | null
       readonly panel: { readonly openedAt: number } | null
     }
@@ -269,6 +325,7 @@ export function dockOf(state: AgentUiState): Dock {
   if (place === null) return { kind: 'none' }
   const { banner } = place
   const panel = state.dock.panel
+  const minimised = state.asks.find((ask) => ask.key === state.dock.minimised)
   return {
     kind: 'dock',
     key: place.key,
@@ -277,6 +334,8 @@ export function dockOf(state: AgentUiState): Dock {
     banner,
     handBack: banner?.kind === 'ask' ? handBackOf(state, banner.ask.key) : null,
     asking: surfaceOf(state).kind === 'ask',
+    waiting: minimised === undefined ? null : { ask: minimised, task: state.chats.get(minimised.chatId)?.task ?? null },
+    canTuck: canTuck(state),
     notice: noticeOf(state, banner),
     panel: panel !== null && panel.key === place.key ? { openedAt: panel.openedAt } : null,
   }
@@ -286,24 +345,36 @@ export function watchTargetOf(state: AgentUiState, chatId: string): { readonly s
   return { shown: watchedStatus(state, chatId), enabled: canFreeTakeOver(state, chatId) || panelOpenOf(state) }
 }
 
+export type ReturnWait = { readonly kind: 'agent' } | { readonly kind: 'held' } | { readonly kind: 'asking' } | { readonly kind: 'minimised'; readonly key: AskKey }
+
 export interface ReturnTarget {
   readonly chatId: string
+  readonly wait: ReturnWait
   readonly status: TaskStatus
   readonly step: string | null
-  readonly needsYou: boolean
   readonly elsewhere: boolean
+}
+
+function returnWaitOf(state: AgentUiState): { readonly chatId: string; readonly wait: ReturnWait } | null {
+  const minimised = state.asks.find((ask) => ask.key === state.dock.minimised)
+  if (minimised !== undefined) return { chatId: minimised.chatId, wait: { kind: 'minimised', key: minimised.key } }
+  const surface = surfaceOf(state)
+  if (surface.kind === 'ask' && watchedStatus(state, surface.ask.chatId)) return { chatId: surface.ask.chatId, wait: { kind: 'asking' } }
+  const hold = tuckedOf(state) ? heldPresentationOf(state) : null
+  if (hold !== null) return { chatId: hold.chatId, wait: { kind: 'held' } }
+  const chatId = liveChat(state)
+  return chatId === null ? null : { chatId, wait: { kind: 'agent' } }
 }
 
 export function returnOf(state: AgentUiState, activeChatId: string | null): ReturnTarget | null {
   if (state.route !== null || dockKeyOf(state) !== null) return null
-  const ask = state.asks.find((candidate) => watchedStatus(state, candidate.chatId))
-  const chatId = ask?.chatId ?? liveChat(state)
-  if (chatId === null) return null
-  const slice = state.chats.get(chatId) ?? EMPTY_SLICE
+  const target = returnWaitOf(state)
+  if (target === null) return null
+  const slice = state.chats.get(target.chatId) ?? EMPTY_SLICE
   const task = slice.task
   if (task === null || !STATUS_RULES[task.status].watch) return null
   const newest = slice.feed[slice.feed.length - 1]
-  return { chatId, status: task.status, step: newest?.statusLine ?? null, needsYou: ask !== undefined, elsewhere: chatId !== activeChatId }
+  return { chatId: target.chatId, wait: target.wait, status: task.status, step: newest?.statusLine ?? null, elsewhere: target.chatId !== activeChatId }
 }
 
 export function composerLockOf(state: AgentUiState, chatId: string): ComposerLock | null {

@@ -84,6 +84,7 @@ const AgentUiForChat = memo(function AgentUiForChat({ agent, chatIds, activeChat
             debug: __DEV__,
             now: Date.now,
             openRun,
+            backToChat,
             log: (event, fields) => console.info(event, fields),
           }),
     [agent],

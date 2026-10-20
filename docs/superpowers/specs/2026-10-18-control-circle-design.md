@@ -25,7 +25,7 @@ These constraints shape the design:
 | CC-D6 | The circle can be dragged. On release it snaps to the nearer side edge, 20 pt in, inside a band that keeps it off the store header, the store bottom bar and the keyboard. The default place is the right edge at 30 percent of the band. |
 | CC-D7 | A pinned `PageReturnBar` above the chat composer opens the page of a live task with `openRun(chatId)`. It works for a task in any chat. The Start card button "Watch" becomes "Show the page". |
 | CC-D8 | A tap on the page in Watch still starts a take-over (N22-R34 stays). The owner can change this later. It is one rule in `watchTargetOf`. |
-| CC-D9 | The ask sheets stay as they are in this change. A minimise of a sheet into the circle is a follow-up. |
+| CC-D9 | The ask sheets stay as they are in this change. A minimise of a sheet into the circle is a follow-up. Done on 2026-10-20 by `2026-10-20-page-switch-design.md`, PS-D6 to PS-D8. |
 | CC-D10 | The Expo dev-client gear is not app UI. Only Debug builds show it. No code change. |
 
 Rejected for this change: a rename of `Banner` to `Hold` (churn across four open PRs), a minimise for the ask sheets (CC-D9), and a fixed circle (it covers the same spot of every login or payment page).

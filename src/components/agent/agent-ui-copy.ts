@@ -85,6 +85,7 @@ const PAY_ON_PAGE = 'Pay on the page.'
 const STOPPED = 'The agent stopped.'
 const KEPT = 'You keep control.'
 const NEEDS_YOU = 'The agent needs you.'
+const BACK_TO_CHAT = 'Back to chat'
 
 export const BANNER_COPY = {
   resolve: `${IN_CONTROL} The agent cannot see the page. Tap Resume when you finish.`,
@@ -240,7 +241,7 @@ export type RunKey = 'working' | 'takeOver' | 'back' | 'halted' | 'noTask'
 export const RUN_COPY: Readonly<Record<RunKey, string>> = {
   working: 'Working in the store',
   takeOver: 'Take over',
-  back: 'Back to chat',
+  back: BACK_TO_CHAT,
   halted: 'The agent stopped. Restart the app to continue.',
   noTask: 'No task in this chat.',
 }
@@ -262,8 +263,16 @@ export const DOCK_MARK_COPY: { readonly [M in DockMark]: { readonly glyph: strin
 
 export const RETURN_COPY = {
   open: 'Show the page',
-  needs_you: NEEDS_YOU,
   elsewhere: 'The task is in another chat.',
+} as const satisfies Record<string, string>
+
+export const PAGE_SWITCH_COPY = {
+  back: BACK_TO_CHAT,
+  held: 'You hold the page.',
+  needs_you: NEEDS_YOU,
+  answer: 'Answer',
+  see_page: 'See the page',
+  show_question: 'Show the question',
 } as const satisfies Record<string, string>
 
 export const COMPOSER_LOCK_COPY: { readonly [L in ComposerLock]: string } = {

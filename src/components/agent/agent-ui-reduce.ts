@@ -13,6 +13,7 @@ import {
   isHeld,
   isIdle,
   liveChat,
+  liveTaskIn,
   askOrAnswerOf,
   openStartRequest,
   ruleOf,
@@ -39,7 +40,7 @@ import {
   type StartPhase,
   type UserHold,
 } from './agent-ui-state'
-import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, dockKeyOf, panelOpenOf, presentationOf } from './agent-ui-select'
+import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, canTuck, dockKeyOf, minimiseHolds, panelOpenOf, presentationOf, surfaceOf, tuckHolds } from './agent-ui-select'
 import { HAND_BACK_MS, choreKeptBy, choreOpened, chorePanelOpened, choreReplied, choreReturning, choreRuleOf, choreSeen, choreWakeAtOf, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
 
 function unchanged(state: AgentUiState): Reduced {
@@ -153,7 +154,7 @@ function askReplied(state: AgentUiState, call: ModeCall, owner: Extract<ModeOwne
   const ask = state.asks.find((candidate) => candidate.key === owner.key)
   const rule = ask === undefined ? null : ruleOf(ask.family, owner.choice)
   if (ask === undefined || rule === null) {
-    const late = !(state.agent === 'running' && watchedStatus(state, owner.chatId)) && modeIs(reply, 'user') && !holdsUser(state)
+    const late = !liveTaskIn(state, owner.chatId) && modeIs(reply, 'user') && !holdsUser(state)
     return unchanged(late ? withHold(state, { kind: 'stopped', chatId: owner.chatId }) : state)
   }
   if (rule.kind === 'answer') {
@@ -310,10 +311,44 @@ function dockClosed(state: AgentUiState): Reduced {
 }
 
 function watchTapped(state: AgentUiState, at: number): Reduced {
-  if (panelOpenOf(state)) return unchanged({ ...state, dock: { panel: null, closedAt: at } })
+  if (panelOpenOf(state)) return unchanged({ ...state, dock: { ...state.dock, panel: null, closedAt: at } })
   const closedAt = state.dock.closedAt
   if (closedAt !== null && Math.abs(at - closedAt) < SWAP_INERT_MS) return unchanged(state)
   return freeTakeOver(state)
+}
+
+function pageTucked(state: AgentUiState): Reduced {
+  const key = dockKeyOf(state)
+  if (key === null || !canTuck(state)) return unchanged(state)
+  const tucked: AgentUiState = { ...state, dock: { ...state.dock, panel: null, tucked: key } }
+  return { state: tucked, effects: state.route === null ? [] : [{ type: 'back_to_chat' }] }
+}
+
+function untucked(state: AgentUiState): AgentUiState {
+  return state.dock.tucked === null ? state : { ...state, dock: { ...state.dock, tucked: null } }
+}
+
+function pageShown(state: AgentUiState, chatId: string, at: number): Reduced {
+  if (!watchedStatus(state, chatId)) return unchanged(state)
+  const shownAt = state.dock.shownAt
+  if (state.route !== null || (shownAt !== null && Math.abs(at - shownAt) < SWAP_INERT_MS)) return unchanged(untucked(state))
+  const shown = untucked(state)
+  return { state: { ...shown, dock: { ...shown.dock, shownAt: at } }, effects: [{ type: 'open_run', chatId }] }
+}
+
+function routeFocused(state: AgentUiState, chatId: string): Reduced {
+  return state.route === chatId ? unchanged(state) : unchanged(untucked({ ...state, route: chatId }))
+}
+
+function askMinimised(state: AgentUiState, key: AskKey): Reduced {
+  const surface = surfaceOf(state)
+  if (surface.kind !== 'ask' || surface.ask.key !== key || !surface.canMinimise) return unchanged(state)
+  const next: AgentUiState = { ...state, dock: { ...state.dock, tucked: null, minimised: key } }
+  return { state: next, effects: presentationOf(next).kind === 'hidden' ? [{ type: 'open_run', chatId: surface.ask.chatId }] : [] }
+}
+
+function askRestored(state: AgentUiState, key: AskKey): Reduced {
+  return state.dock.minimised === key ? unchanged({ ...state, dock: { ...state.dock, minimised: null } }) : unchanged(state)
 }
 
 function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
@@ -339,7 +374,7 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
     case 'chats_known':
       return sameChats(state, event.chatIds, event.activeChatId) ? unchanged(state) : unchanged({ ...state, knownChats: event.chatIds, activeChat: event.activeChatId })
     case 'route_focused':
-      return state.route === event.chatId ? unchanged(state) : unchanged({ ...state, route: event.chatId })
+      return routeFocused(state, event.chatId)
     case 'route_blurred':
       return state.route === event.chatId ? unchanged({ ...state, route: null }) : unchanged(state)
     case 'start_tapped':
@@ -368,6 +403,14 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
       return dockClosed(state)
     case 'watch_tapped':
       return watchTapped(state, event.at)
+    case 'page_tucked':
+      return pageTucked(state)
+    case 'page_shown':
+      return pageShown(state, event.chatId, event.at)
+    case 'ask_minimised':
+      return askMinimised(state, event.key)
+    case 'ask_restored':
+      return askRestored(state, event.key)
     case 'clock':
       return unchanged(state)
   }
@@ -496,7 +539,7 @@ function choreKept(reduced: Reduced, event: AgentUiEvent): Reduced {
 function pageKept(reduced: Reduced): Reduced {
   const state = reduced.state
   const hold = userHold(state)
-  if (hold?.kind !== 'free' || (state.agent === 'running' && watchedStatus(state, hold.chatId))) return reduced
+  if (hold?.kind !== 'free' || liveTaskIn(state, hold.chatId)) return reduced
   return { state: withHold(state, { kind: 'stopped', chatId: hold.chatId }), effects: reduced.effects }
 }
 
@@ -507,10 +550,18 @@ function handedBack(reduced: Reduced): Reduced {
   return { state: handback.state, effects: [...handback.effects, ...reduced.effects] }
 }
 
+function switchKept(state: AgentUiState): AgentUiState {
+  const { tucked, minimised } = state.dock
+  const keptTuck = tucked !== null && !tuckHolds(state, tucked) ? null : tucked
+  const keptMinimise = minimised !== null && !minimiseHolds(state, minimised) ? null : minimised
+  return keptTuck === tucked && keptMinimise === minimised ? state : { ...state, dock: { ...state.dock, tucked: keptTuck, minimised: keptMinimise } }
+}
+
 function dockKept(reduced: Reduced): Reduced {
-  const panel = reduced.state.dock.panel
-  if (panel === null || panel.key === dockKeyOf(reduced.state)) return reduced
-  return { state: { ...reduced.state, dock: { ...reduced.state.dock, panel: null } }, effects: reduced.effects }
+  const state = switchKept(reduced.state)
+  const panel = state.dock.panel
+  if (panel !== null && panel.key !== dockKeyOf(state)) return { state: { ...state, dock: { ...state.dock, panel: null } }, effects: reduced.effects }
+  return state === reduced.state ? reduced : { state, effects: reduced.effects }
 }
 
 export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {

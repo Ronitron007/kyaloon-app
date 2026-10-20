@@ -38,6 +38,10 @@ export {
 } from './agent-ui-state'
 export {
   canChoose,
+  canTuck,
+  canMinimise,
+  tuckHolds,
+  minimiseHolds,
   presentationOf,
   surfaceOf,
   bannerOf,
@@ -58,6 +62,7 @@ export {
   type DockKey,
   type Dock,
   type ReturnTarget,
+  type ReturnWait,
   type StartCardView,
   type RunView,
   type PaymentFlag,

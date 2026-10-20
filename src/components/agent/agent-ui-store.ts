@@ -10,6 +10,7 @@ export interface AgentUiDeps {
   readonly debug: boolean
   readonly now: () => number
   readonly openRun: (chatId: string) => void
+  readonly backToChat: () => void
   readonly log: (event: string, fields: Record<string, unknown>) => void
 }
 
@@ -190,6 +191,8 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
         return deps.openRun(effect.chatId)
       case 'read_chore':
         return choreRead(effect.seq)
+      case 'back_to_chat':
+        return deps.backToChat()
       default: {
         const unknown: never = effect
         throw new Error(`no runner for the effect ${JSON.stringify(unknown)}`)

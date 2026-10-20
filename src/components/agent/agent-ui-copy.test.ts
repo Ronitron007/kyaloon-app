@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as COPY from './agent-ui-copy'
-import { COMPOSER_LOCK_COPY, DOCK_COPY, DOCK_MARK_COPY, HANDOFF_COPY, PAYMENT_FLAG_COPY, RETURN_COPY, UPI_FALLBACK, fill, startFailureCopy } from './agent-ui-copy'
+import { COMPOSER_LOCK_COPY, DOCK_COPY, DOCK_MARK_COPY, HANDOFF_COPY, PAGE_SWITCH_COPY, PAYMENT_FLAG_COPY, RETURN_COPY, RUN_COPY, UPI_FALLBACK, fill, startFailureCopy } from './agent-ui-copy'
 import type { StartFailure } from './agent-ui-model'
 
 type UnavailableReason = Extract<StartFailure, { readonly kind: 'unavailable' }>['reason']
@@ -74,7 +74,14 @@ describe('M4: the fixed copy', () => {
         you: { glyph: 'You', value: 'You are in control.' },
         needs_you: { glyph: '?', value: 'The agent needs you.' },
       },
-      back: { open: 'Show the page', needs_you: 'The agent needs you.', elsewhere: 'The task is in another chat.' },
+      back: { open: 'Show the page', elsewhere: 'The task is in another chat.' },
+    })
+  })
+
+  it('the page switch uses the copy of the page-switch spec, in sentence case, and Back to chat reads the same in the Watch panel and in a hold', () => {
+    expect({ copy: PAGE_SWITCH_COPY, back: PAGE_SWITCH_COPY.back === RUN_COPY.back }).toEqual({
+      copy: { back: 'Back to chat', held: 'You hold the page.', needs_you: 'The agent needs you.', answer: 'Answer', see_page: 'See the page', show_question: 'Show the question' },
+      back: true,
     })
   })
 
