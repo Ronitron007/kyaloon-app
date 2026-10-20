@@ -10,9 +10,9 @@ The workflow has no concurrency group. An old run continues after a new push to 
 
 ## Change `ci.one_macos_job.change`
 
-- Merge the `logic` job and the `webkit` job into one job, `ios`. The steps stay the same, in the same order.
+- Merge the `logic` job and the `webkit` job into one job, `ios`. The steps stay in the same order. The WebKit step also runs when an earlier step fails.
 
-- Add a concurrency group per workflow and ref to `agent-browser` and `agent-runtime`. A new push to a PR stops the old run.
+- Add a concurrency group per workflow and ref to `agent-browser`, `agent-runtime` and `agent-contracts`. A new push to a PR stops the old run.
 
 No branch has required status checks. Thus the new job name cannot block a PR.
 
