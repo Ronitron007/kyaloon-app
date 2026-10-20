@@ -100,4 +100,5 @@ public protocol PageRuntime: AnyObject {
   func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome>
   func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome>
   func signals(deadlineMs: Int) -> RuntimeReply<Signals>
+  func chore(_ call: ChoreCall, deadlineMs: Int) -> RuntimeReply<[String: Bool]>
 }

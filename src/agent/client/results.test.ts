@@ -257,7 +257,12 @@ describe('buildResultFrame for browser_step (N21-D3, N21-D21)', () => {
     expect(statuses(result.results)).toEqual(['outcome_unknown/invalid_result', 'outcome_unknown/invalid_result', 'outcome_unknown/invalid_result'])
   })
 
-  it('native_unresponsive gives every action outcome_unknown no_response', () => {
+  it('no_runtime gives every action outcome_unknown invalid_result, as before the code had a name', () => {
+    const result = admit('StepResult', build(CLICK_CLICK_READ, stepOutcomeOf('no_runtime')), CLICK_CLICK_READ)
+    expect(statuses(result.results)).toEqual(['outcome_unknown/invalid_result', 'outcome_unknown/invalid_result', 'outcome_unknown/invalid_result'])
+  })
+
+    it('native_unresponsive gives every action outcome_unknown no_response', () => {
     const result = admit('StepResult', build(CLICK_CLICK_READ, stepOutcomeOf('native_unresponsive')), CLICK_CLICK_READ)
     expect(statuses(result.results)).toEqual(['outcome_unknown/no_response', 'outcome_unknown/no_response', 'outcome_unknown/no_response'])
   })

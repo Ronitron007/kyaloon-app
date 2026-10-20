@@ -1,5 +1,5 @@
 import type { ActionStatus, NativeMode } from '../../agent/agent-contracts'
-import type { ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
+import type { ChoreRead, ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
 import {
   EMPTY_SLICE,
@@ -39,6 +39,7 @@ import {
   type UserHold,
 } from './agent-ui-state'
 import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, presentationOf } from './agent-ui-select'
+import { HAND_BACK_MS, choreKeptBy, choreOpened, choreReplied, choreReturning, choreRuleOf, choreSeen, choreWakeAtOf, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
 
 function unchanged(state: AgentUiState): Reduced {
   return { state, effects: [] }
@@ -147,7 +148,7 @@ function modeIs(reply: ModeReply, mode: NativeMode): boolean {
   return reply.kind === 'mode' && reply.mode === mode
 }
 
-function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly kind: 'ask' }>, reply: ModeReply, confirmed: boolean, at: number): Reduced {
+function askReplied(state: AgentUiState, call: ModeCall, owner: Extract<ModeOwner, { readonly kind: 'ask' }>, reply: ModeReply, confirmed: boolean, at: number): Reduced {
   const ask = state.asks.find((candidate) => candidate.key === owner.key)
   const rule = ask === undefined ? null : ruleOf(ask.family, owner.choice)
   if (ask === undefined || rule === null) {
@@ -156,6 +157,11 @@ function askReplied(state: AgentUiState, owner: Extract<ModeOwner, { readonly ki
   }
   if (rule.kind === 'answer') {
     if (confirmed && modeIs(reply, 'agent')) return answered(state, ask, rule.outcome, at)
+    const watch = state.chore
+    if (isChoreReturn(watch, ask.key, call.seq)) {
+      const chore = choreReplied(watch, reply)
+      return unchanged({ ...(chore.step.kind === 'spent' ? replaceAsk(state, { ...ask, notice: 'browser_not_ready' }) : state), chore })
+    }
     return unchanged(replaceAsk(state, { ...ask, notice: 'browser_not_ready' }))
   }
   if (rule.call === 'take_over') {
@@ -180,7 +186,7 @@ function ownerReplied(state: AgentUiState, call: ModeCall, judged: ModeReply, co
       if (call.call === 'resume') return unchanged(modeIs(judged, 'agent') ? { ...state, freeNotice: null } : { ...state, freeNotice: 'browser_not_ready' })
       return unchanged(state)
     case 'ask':
-      return askReplied(state, owner, judged, confirmed, at)
+      return askReplied(state, call, owner, judged, confirmed, at)
   }
 }
 
@@ -269,6 +275,28 @@ function sameChats(state: AgentUiState, chatIds: readonly string[], activeChatId
   return state.activeChat === activeChatId && state.knownChats.length === chatIds.length && state.knownChats.every((chatId, i) => chatId === chatIds[i])
 }
 
+function choreRead(state: AgentUiState, seq: number, read: ChoreRead, at: number): Reduced {
+  const watch = state.chore
+  if (watch === null || watch.reading !== seq) return unchanged(state)
+  const seen = choreSeen(watch, read, at, state)
+  const next: AgentUiState = { ...state, chore: seen.watch }
+  if (!seen.returns) return unchanged(next)
+  const opened = choose(next, watch.key, 'resume', at)
+  const call = opened.state.modeCall
+  if (opened.state === next || call === null) return unchanged(next)
+  return {
+    state: { ...opened.state, chore: choreReturning(seen.watch, call.seq) },
+    effects: opened.effects.map((effect): AgentUiEffect => (effect.type === 'resume' ? { ...effect, quietMs: HAND_BACK_MS.idle } : effect)),
+  }
+}
+
+function keepControl(state: AgentUiState, key: AskKey): Reduced {
+  const watch = state.chore
+  if (watch === null) return unchanged(state)
+  const kept = choreKeptBy(watch, key)
+  return kept === watch ? unchanged(state) : unchanged({ ...state, chore: kept })
+}
+
 function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
   switch (event.type) {
     case 'ask_opened':
@@ -311,6 +339,12 @@ function rowOf(state: AgentUiState, event: AgentUiEvent): Reduced {
       return startSettled(state, event.key, event.chatId, event.outcome)
     case 'cancel_settled':
       return cancelSettled(state, event.key, event.outcome)
+    case 'chore_read':
+      return choreRead(state, event.seq, event.read, event.at)
+    case 'keep_control':
+      return keepControl(state, event.key)
+    case 'clock':
+      return unchanged(state)
   }
 }
 
@@ -415,6 +449,25 @@ function cancelSettled(state: AgentUiState, key: StartKey, outcome: CancelStartO
   return state.starts.get(key)?.kind === 'cancelling' ? unchanged(withStart(state, key, CANCEL_PHASE[outcome])) : unchanged(state)
 }
 
+function heldChore(state: AgentUiState): { readonly ask: OpenAsk; readonly rule: ChoreRule } | null {
+  for (const ask of state.asks) {
+    const rule = isHeld(ask) ? choreRuleOf(ask) : null
+    if (rule !== null) return { ask, rule }
+  }
+  return null
+}
+
+function choreKept(reduced: Reduced, event: AgentUiEvent): Reduced {
+  const state = reduced.state
+  const held = heldChore(state)
+  const watch = held === null ? null : state.chore?.key === held.ask.key ? state.chore : choreOpened(held.ask.key, held.rule, event.at)
+  const kept: Reduced = watch === state.chore ? reduced : { state: { ...state, chore: watch }, effects: reduced.effects }
+  const wakeAt = choreWakeAtOf(kept.state)
+  if (watch === null || event.type !== 'clock' || wakeAt === null || event.at < wakeAt) return kept
+  const seq = state.choreSeq + 1
+  return { state: { ...kept.state, chore: { ...watch, reading: seq }, choreSeq: seq }, effects: [...reduced.effects, { type: 'read_chore', seq }] }
+}
+
 function pageKept(reduced: Reduced): Reduced {
   const state = reduced.state
   const hold = userHold(state)
@@ -430,5 +483,5 @@ function handedBack(reduced: Reduced): Reduced {
 }
 
 export function reduceAgentUi(state: AgentUiState, event: AgentUiEvent): Reduced {
-  return startsSent(handedBack(pageKept(rowOf(state, event))))
+  return startsSent(handedBack(pageKept(choreKept(rowOf(state, event), event))))
 }

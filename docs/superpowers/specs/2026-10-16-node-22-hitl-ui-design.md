@@ -94,6 +94,7 @@ The rows N22-D1 to N22-D15 restate the fixed decisions D1 to D15 of the brief. T
 | N22-D53 | One seed file `src/agent/client/testing/control-seeds.ts` holds a valid input for every handoff kind, approval kind, verdict and payment case. The lab Worker and the tests import it. | One source. The file has no node-only import, so the lab bundle can load it. | This document |
 | N22-D54 | `fake-native.ts` gets a persistent mode per process. `touch(n)` keeps its one-shot meaning. A new `touchPage(process)` sets the persistent mode. In user mode, a step refuses every action, `observe` returns the withheld page, and `loadUrl` fails like Swift. | Node 21 tests use `touch(n)` as a one-shot. Node 22 tests need the real user-mode rules (context 7.2, gap 7). | This document, code check; changed by N22-R40 |
 | N22-D55 | `chats_known` carries the active chat ID too. | G10 needs the chat on screen. | This document |
+| N22-D56 | A chore handoff (login, otp, captcha, location) returns the page by itself. The model owns `ChoreWatch`, the store feeds the device-only `readChore` and a clock, and the return reuses `choose(key, 'resume')`. Invariant 11 changes to "no page content". | Owner direction of 2026-10-16: the user must not hand control back each time. | `2026-10-17-hand-back-design.md` |
 
 ## Usage (caller's view)
 
@@ -1678,7 +1679,7 @@ Each item names the type or the test that enforces it.
 8. No `start()` before a stored grant of the current notice (08-R3). Enforced by: the Start pass is the only source of `start`, and it sends only Starts in wait `mode`, which only rows S5 (grant `granted`) and S19 (`consent_saved ok`) make (N22-R32). Tests: the start property over random sequences, the A1 model tests and the store test of a failed write.
 9. A Release build with a null owner value never starts (N22-D21). Enforced by: row S3 and `noticeReady`. Test: the store test with `debug: false`.
 10. `max_total_inr` never goes above `spec.caps.max_total_inr` (N22-D10). Enforced by: `startRequestOf` in paise, and `startsSent` rebuilds each waiting Start from its current open Start at send time (`ae938cb`, N22-R63). Test: the model test of the clamp, the example test of a lowered cap, and the cap property.
-11. No UI code sends page data while the user holds control (D51). Enforced by: the UI never reads a page, `resolved` waits for mode `agent`, and the hand-back puts `resume` first. Test: the store test that the `resolved` page is not withheld.
+11. No UI code sends page data while the user holds control (D51). Enforced by: the UI reads no page content (it reads only the device-only booleans and presence facts of `readChore`, and nothing from that read leaves the phone, N22-D56), `resolved` waits for mode `agent`, and the hand-back puts `resume` first. Test: the store test that the `resolved` page is not withheld.
 12. One native mode call at a time (N22-D28). Enforced by: `modeCall` and `modeSeq`. Test: a property over random event sequences.
 13. The view never unmounts while a user stays signed in, and never moves in the view tree. Enforced by: the layer structure, and `frameOf` changes only styles. Test: the frame property "the view size changes only while the mode is `user`".
 14. Only a native control answers (D35). Enforced by: the views render only `choicesOf`, row A7 checks it again, and the `reason` is secondary text.

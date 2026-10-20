@@ -11,7 +11,7 @@ export interface SheetMotion {
   readonly onChange?: (index: number) => void
 }
 
-export function pressHandlers(where: 'sheet' | 'banner', key: BannerKey, choice: Choice | 'free_resume', press: () => void): PressHandlers {
+export function pressHandlers(where: 'sheet' | 'banner', key: BannerKey, choice: Choice | 'free_resume' | 'keep_control', press: () => void): PressHandlers {
   if (typeof __DEV__ === 'undefined' || !__DEV__) return { onPress: press }
   return {
     onPressIn: () => console.info('agent_ui.press_in', { where, key, choice, at: Date.now() }),

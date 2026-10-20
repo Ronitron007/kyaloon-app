@@ -103,6 +103,10 @@ final class FakeRuntime: PageRuntime {
   var locateReply: RuntimeReply<LocateOutcome> = .notSent(detail: "runtime_unavailable")
   var observeReply: RuntimeReply<ObserveParts> = .notSent(detail: "runtime_unavailable")
   var observeReplyAfterMs: Int?
+  var choreReply: RuntimeReply<[String: Bool]> = .notSent(detail: "runtime_unavailable")
+  var onChore: ((ChoreCall) -> Void)?
+  private(set) var choreCalls: [ChoreCall] = []
+  private(set) var choreDeadlines: [Int] = []
   private(set) var calls: [ActCall] = []
   private(set) var deadlines: [Int] = []
   private(set) var settleCalls: [SettleCall] = []
@@ -161,6 +165,14 @@ final class FakeRuntime: PageRuntime {
     guard let last = signalsReplies.last else { return .notSent(detail: "runtime_unavailable") }
     return signalsCalls <= signalsReplies.count ? signalsReplies[signalsCalls - 1] : last
   }
+
+  func chore(_ call: ChoreCall, deadlineMs: Int) -> RuntimeReply<[String: Bool]> {
+    events.append("chore")
+    choreCalls.append(call)
+    choreDeadlines.append(deadlineMs)
+    onChore?(call)
+    return choreReply
+  }
 }
 
 final class UnavailableRuntime: PageRuntime {
@@ -169,6 +181,7 @@ final class UnavailableRuntime: PageRuntime {
   func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome> { unavailable() }
   func locate(_ call: LocateCall, deadlineMs: Int) -> RuntimeReply<LocateOutcome> { unavailable() }
   func signals(deadlineMs: Int) -> RuntimeReply<Signals> { unavailable() }
+  func chore(_ call: ChoreCall, deadlineMs: Int) -> RuntimeReply<[String: Bool]> { unavailable() }
 
   private func unavailable<Value>() -> RuntimeReply<Value> {
     .notSent(detail: "runtime_unavailable")

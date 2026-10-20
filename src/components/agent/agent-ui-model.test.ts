@@ -12,7 +12,8 @@ import {
   type StopAtPaymentInput,
   type TaskState,
 } from '../../agent/agent-contracts'
-import type { ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
+import type { ChoreRead, ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
+import type { ChoreFact } from '../../agent/runtime/chore-facts'
 import { goldenText } from '../../agent/browser/testSupport'
 import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StepView } from '../../agent/client'
 import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
@@ -30,6 +31,7 @@ import {
   canChoose,
   chatsToRead,
   choicesOf,
+  choreWakeAtOf,
   composerLockOf,
   frameOf,
   paymentFlagsOf,
@@ -957,6 +959,40 @@ type Command =
   | { readonly kind: 'free_take_over' }
   | { readonly kind: 'free_resume' }
   | { readonly kind: 'view_mounted' }
+  | { readonly kind: 'chore_read'; readonly current: boolean; readonly seq: number; readonly read: ChoreRead }
+  | { readonly kind: 'clock' }
+  | { readonly kind: 'keep_control'; readonly chat: number; readonly id: number; readonly current: boolean }
+
+function mostly(value: boolean, odds: number): fc.Arbitrary<boolean> {
+  return fc.nat(odds).map((n) => (n === 0 ? !value : value))
+}
+
+function arbChoreFactsOf(odds: number) {
+  return fc.record({
+    login_wall: mostly(false, odds),
+    otp_prompt: mostly(false, odds),
+    challenge: mostly(false, odds),
+    location_prompt: mostly(false, odds),
+    login_stage: mostly(false, odds),
+    payment_stage: mostly(false, 2 * odds),
+    modal_open: mostly(false, odds),
+  })
+}
+
+function arbChoreReadOf(idleMs: fc.Arbitrary<number>, odds: number): fc.Arbitrary<ChoreRead> {
+  return fc.oneof(
+    {
+      arbitrary: fc.record({ kind: fc.constant('read' as const), facts: arbChoreFactsOf(odds), idleMs, active: mostly(true, odds + 2), keyboard: mostly(false, odds - 1), loading: mostly(false, odds + 2) }),
+      weight: 2 * odds,
+    },
+    { arbitrary: fc.constant({ kind: 'no_view' as const }), weight: 1 },
+    { arbitrary: fc.constant({ kind: 'failed' as const }), weight: 1 },
+  )
+}
+
+const arbChoreRead = arbChoreReadOf(fc.oneof(fc.integer({ min: 0, max: 3_000 }), fc.integer({ min: 2_000, max: 12_000 })), 5)
+const arbChoreReadCommand = fc.record({ kind: fc.constant('chore_read' as const), current: mostly(true, 5), seq: fc.nat(1000), read: arbChoreRead })
+const arbKeepCommand = fc.record({ kind: fc.constant('keep_control' as const), chat: fc.nat(1), id: fc.nat(1), current: mostly(true, 3) })
 
 const arbAt = fc.oneof(fc.integer({ min: AT - 2_000, max: AT + 20_000 }), fc.integer({ min: AT - MAX_USER_MS, max: AT + 2 * MAX_USER_MS }))
 
@@ -980,6 +1016,9 @@ const arbCommand: fc.Arbitrary<{ readonly command: Command; readonly at: number 
     { arbitrary: fc.constant({ kind: 'free_take_over' as const }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'free_resume' as const }), weight: 1 },
     { arbitrary: fc.constant({ kind: 'view_mounted' as const }), weight: 1 },
+    { arbitrary: arbChoreReadCommand, weight: 4 },
+    { arbitrary: fc.constant({ kind: 'clock' as const }), weight: 3 },
+    { arbitrary: arbKeepCommand, weight: 1 },
   ),
   at: arbAt,
 })
@@ -1020,7 +1059,14 @@ function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent 
     case 'free_take_over':
     case 'free_resume':
     case 'view_mounted':
+    case 'clock':
       return { type: command.kind }
+    case 'chore_read': {
+      const reading = state.chore?.reading ?? null
+      return { type: 'chore_read', seq: command.current && reading !== null ? reading : command.seq % (state.choreSeq + 2), read: command.read }
+    }
+    case 'keep_control':
+      return { type: 'keep_control', key: command.current && state.chore !== null ? state.chore.key : askKey(chatOf(command.chat), ASK_IDS[command.id] ?? 'toolu_a') }
   }
 }
 
@@ -1108,10 +1154,38 @@ const USER_ACTIONS: { readonly [T in UiAction['type']]: true } = {
   consent_declined: true,
   route_focused: true,
   route_blurred: true,
+  keep_control: true,
 }
 
 function isUserAction(type: AgentUiEvent['type']): boolean {
   return Object.hasOwn(USER_ACTIONS, type)
+}
+
+function expectResolvedOnOwnAgentReply(steps: readonly Step[]): void {
+  for (const { event, before, effects } of steps) {
+    for (const effect of effects) {
+      if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff' || effect.answer.outcome !== 'resolved') continue
+      expect(event.type).toBe('mode_replied')
+      if (event.type !== 'mode_replied') continue
+      expect(before.modeCall).toMatchObject({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
+      const reply = event.reply
+      const touchAfter = before.modeCall?.event !== undefined && reply.kind === 'mode' && before.modeCall.event.gen > reply.gen
+      expect({ reply: reply.kind === 'mode' ? reply.mode : reply.kind, touchAfter }).toEqual({ reply: 'agent', touchAfter: false })
+    }
+  }
+}
+
+function expectOneModeEffect(steps: readonly Step[]): void {
+  for (const { event, before, after, effects } of steps) {
+    const mode = effects.filter((effect) => MODE_EFFECTS.has(effect.type))
+    expect(mode.length).toBeLessThanOrEqual(1)
+    if (mode.length === 1) {
+      const ends = event.type === 'mode_replied' && before.modeCall !== null && before.modeCall.seq === event.seq
+      expect(before.modeCall === null || ends).toBe(true)
+      expect(after.modeCall?.seq).toBe(after.modeSeq)
+      expect(mode[0]).toMatchObject({ seq: after.modeSeq })
+    }
+  }
 }
 
 const arbScript = fc.array(arbCommand, { minLength: 10, maxLength: 120, size: 'max' })
@@ -1146,17 +1220,7 @@ describe('M2: properties over random event sequences', () => {
   })
 
   test.prop([arbScript], params(300))('every resolved answer ends a resume owned by that ask with its own reply of mode agent, and no touch came after the resume', (commands) => {
-    for (const { event, before, effects } of traceOf(commands)) {
-      for (const effect of effects) {
-        if (effect.type !== 'answer' || effect.answer.tool !== 'request_handoff' || effect.answer.outcome !== 'resolved') continue
-        expect(event.type).toBe('mode_replied')
-        if (event.type !== 'mode_replied') continue
-        expect(before.modeCall).toMatchObject({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
-        const reply = event.reply
-        const touchAfter = before.modeCall?.event !== undefined && reply.kind === 'mode' && before.modeCall.event.gen > reply.gen
-        expect({ reply: reply.kind === 'mode' ? reply.mode : reply.kind, touchAfter }).toEqual({ reply: 'agent', touchAfter: false })
-      }
-    }
+    expectResolvedOnOwnAgentReply(traceOf(commands))
   })
 
   test.prop([arbScript], params(300))('after a hand-back ends with no event and no agent reply, no hand-back opens until a mode_changed event, a user action, a view mount or the end of a Start resume', (commands) => {
@@ -1179,16 +1243,7 @@ describe('M2: properties over random event sequences', () => {
   })
 
   test.prop([arbScript], params(300))('a mode effect leaves only when the state before had no modeCall, or the event is the reply that ends it', (commands) => {
-    for (const { event, before, after, effects } of traceOf(commands)) {
-      const mode = effects.filter((effect) => MODE_EFFECTS.has(effect.type))
-      expect(mode.length).toBeLessThanOrEqual(1)
-      if (mode.length === 1) {
-        const ends = event.type === 'mode_replied' && before.modeCall !== null && before.modeCall.seq === event.seq
-        expect(before.modeCall === null || ends).toBe(true)
-        expect(after.modeCall?.seq).toBe(after.modeSeq)
-        expect(mode[0]).toMatchObject({ seq: after.modeSeq })
-      }
-    }
+    expectOneModeEffect(traceOf(commands))
   })
 
   test.prop([arbScript], params(300))('no resume owned by a Start opens while the user holds the page, so a Start never takes the page from a holder (A2-1)', (commands) => {
@@ -1324,6 +1379,274 @@ describe('M2: properties over random event sequences', () => {
       }
     }
   }, 30_000)
+})
+
+function blocksOf(ask: OpenAsk): readonly ChoreFact[] | null {
+  if (ask.family !== 'resolve') return null
+  switch (ask.input.kind) {
+    case 'login':
+      return ['login_wall', 'otp_prompt', 'login_stage', 'modal_open']
+    case 'otp':
+      return ['otp_prompt', 'modal_open']
+    case 'captcha':
+      return ['challenge']
+    case 'location':
+      return ['location_prompt']
+    default:
+      return null
+  }
+}
+
+function heldChoreKey(state: AgentUiState): AskKey | null {
+  return state.asks.find((ask) => ask.phase === 'taken_over' && blocksOf(ask) !== null)?.key ?? null
+}
+
+type AutoResume = Extract<AgentUiEffect, { readonly type: 'resume' }> & { readonly quietMs: number }
+
+function autoResumesOf(effects: readonly AgentUiEffect[]): readonly AutoResume[] {
+  return effects.flatMap((effect) => (effect.type === 'resume' && effect.quietMs !== undefined ? [{ ...effect, quietMs: effect.quietMs }] : []))
+}
+
+function judgedMode(call: { readonly call: string; readonly event?: ModeStamp }, reply: ModeReply): 'agent' | 'user' | 'none' {
+  const event = call.event
+  const newer = event === undefined ? null : reply.kind === 'mode' ? (event.gen > reply.gen ? event : null) : event.mode === 'agent' ? null : event
+  if (newer !== null) return newer.mode
+  return reply.kind === 'mode' ? reply.mode : 'none'
+}
+
+interface HoldTrack {
+  readonly key: AskKey | null
+  witnessed: boolean
+  clearSince: number | null
+  stopped: boolean
+  autoSeq: number | null
+}
+
+function freshTrack(key: AskKey | null, witnessed = false): HoldTrack {
+  return { key, witnessed, clearSince: null, stopped: false, autoSeq: null }
+}
+
+function expectedAutoResume(track: HoldTrack, event: AgentUiEvent, before: AgentUiState): boolean {
+  if (event.type !== 'chore_read' || track.key === null || before.chore?.key !== track.key || before.chore.reading !== event.seq) return false
+  const ask = before.asks.find((candidate) => candidate.key === track.key)
+  const blocks = ask === undefined ? null : blocksOf(ask)
+  const read = event.read
+  if (ask === undefined || blocks === null || track.stopped || track.autoSeq !== null) return false
+  if (read.kind !== 'read') {
+    track.clearSince = null
+    return false
+  }
+  const blocked = blocks.some((fact) => read.facts[fact])
+  const status = before.chats.get(ask.chatId)?.task?.status
+  const guarded = read.facts.payment_stage || status === 'at_payment' || status === 'user_paying' || !read.active || read.keyboard
+  const done = track.witnessed && !blocked && !read.loading
+  if (blocked) track.witnessed = true
+  if (!done || guarded) {
+    track.clearSince = null
+    return false
+  }
+  const since = track.clearSince ?? event.at
+  track.clearSince = since
+  return event.at - since >= 3_000 && read.idleMs >= 2_500 && before.modeCall === null
+}
+
+function expectHandBackRules({ start, witnessed, steps }: ChoreRun): void {
+  let track = freshTrack(heldChoreKey(start), witnessed)
+  for (const { event, before, after, effects } of steps) {
+    const auto = autoResumesOf(effects)
+    const expected = expectedAutoResume(track, event, before)
+    expect({ event: event.type, at: event.at, auto: auto.length }).toEqual({ event: event.type, at: event.at, auto: expected ? 1 : 0 })
+    const [opened] = auto
+    if (opened !== undefined) {
+      const ask = before.asks.find((candidate) => candidate.key === track.key)
+      expect({ quietMs: opened.quietMs, seq: opened.seq, call: after.modeCall }).toEqual({
+        quietMs: 2_500,
+        seq: after.modeSeq,
+        call: { seq: after.modeSeq, call: 'resume', owner: { kind: 'ask', key: track.key, chatId: ask?.chatId, choice: 'resume' } },
+      })
+      track.autoSeq = opened.seq
+    }
+    if (event.type === 'keep_control' && event.key === track.key && track.autoSeq === null) track.stopped = true
+    const call = before.modeCall
+    if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.seq === track.autoSeq && heldChoreKey(after) === track.key) {
+      if (judgedMode(call, event.reply) === 'user') track.clearSince = null
+      else track.stopped = true
+      track.autoSeq = null
+    }
+    const next = heldChoreKey(after)
+    if (next !== track.key || next === null) track = freshTrack(next)
+  }
+}
+
+const CHORE_KINDS = ['login', 'otp', 'captcha', 'location', 'identity_check', 'cart_cta'] as const
+
+const NO_CHORE_FACTS: { readonly [F in ChoreFact]: boolean } = { login_wall: false, otp_prompt: false, challenge: false, location_prompt: false, login_stage: false, payment_stage: false, modal_open: false }
+
+const WITNESS_FACTS: { readonly [K in (typeof CHORE_KINDS)[number]]: Partial<Record<ChoreFact, boolean>> | null } = {
+  login: { login_wall: true },
+  otp: { otp_prompt: true },
+  captcha: { challenge: true },
+  location: { location_prompt: true },
+  identity_check: null,
+  cart_cta: null,
+}
+
+function heldChoreStart(kind: (typeof CHORE_KINDS)[number], witness: boolean): AgentUiState {
+  return seededStart((d) => {
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS[kind], 'toolu_a') })
+    d.send({ type: 'choose', key: askKey(CHAT, 'toolu_a'), choice: 'take_over' })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+    const seen = WITNESS_FACTS[kind]
+    if (!witness || seen === null) return
+    const facts = { ...NO_CHORE_FACTS, ...seen }
+    d.send({ type: 'clock' }, AT + 1_000)
+    d.send({ type: 'chore_read', seq: 1, read: { kind: 'read', facts, idleMs: 0, active: true, keyboard: false, loading: false } }, AT + 1_000)
+  })
+}
+
+const CHORE_STARTS: readonly { readonly state: AgentUiState; readonly witnessed: boolean }[] = [false, true].flatMap((witness) =>
+  CHORE_KINDS.map((kind) => ({ state: heldChoreStart(kind, witness), witnessed: witness && WITNESS_FACTS[kind] !== null })),
+)
+
+const arbChoreCommand: fc.Arbitrary<Command> = fc.oneof(
+  { arbitrary: fc.record({ kind: fc.constant('chore_read' as const), current: mostly(true, 9), seq: fc.nat(1000), read: arbChoreReadOf(fc.oneof(fc.constant(6_000), fc.integer({ min: 0, max: 12_000 })), 9) }), weight: 16 },
+  { arbitrary: fc.constant({ kind: 'clock' as const }), weight: 16 },
+  { arbitrary: arbKeepCommand, weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant('reply' as const), reply: fc.nat(REPLIES.length - 1), current: mostly(true, 5), seq: fc.nat(1000), late: fc.boolean() }), weight: 3 },
+  { arbitrary: fc.record({ kind: fc.constant('mode_changed' as const), mode: fc.nat(1) }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant('choose' as const), chat: fc.constant(0), id: fc.constant(0), choice: fc.nat(CHOICES.length - 1), offered: fc.boolean() }), weight: 1 },
+  {
+    arbitrary: fc.record({ kind: fc.constant('snapshot' as const), chat: fc.nat(1), status: fc.nat(STATUSES.length - 1), agent: fc.constant(0), gone: fc.constant(false), start: fc.constant(0) }),
+    weight: 1,
+  },
+  { arbitrary: fc.record({ kind: fc.constant('open' as const), chat: fc.nat(1), id: fc.nat(1), seed: fc.nat(ASK_SEEDS.length - 1), recovered: fc.boolean() }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant('abort' as const), chat: fc.nat(1), id: fc.nat(1) }), weight: 1 },
+)
+
+const arbChoreScript = fc
+  .tuple(fc.constantFrom(...CHORE_STARTS), fc.array(fc.record({ command: arbChoreCommand, delta: fc.oneof(fc.constant(1_000), fc.integer({ min: 0, max: 3_500 })) }), { minLength: 10, maxLength: 80, size: 'max' }))
+  .map(([start, steps]) => {
+    let at = AT + 1_000
+    return { ...start, commands: steps.map(({ command, delta }) => ({ command, at: (at += delta) })) }
+  })
+
+type ChoreRun = { readonly start: AgentUiState; readonly witnessed: boolean; readonly steps: readonly Step[] }
+
+function choreRuns(script: { readonly state: AgentUiState; readonly witnessed: boolean; readonly commands: readonly { readonly command: Command; readonly at: number }[] }): ChoreRun {
+  return { start: script.state, witnessed: script.witnessed, steps: traceFrom(script.state, script.commands) }
+}
+
+function randomRun(commands: readonly { readonly command: Command; readonly at: number }[]): ChoreRun {
+  const steps = traceOf(commands)
+  return { start: steps[0]?.before ?? initialState(true), witnessed: false, steps }
+}
+
+function expectReadsOneAtATime({ steps }: ChoreRun): void {
+  for (const { event, before, after, effects } of steps) {
+    const reads = effects.flatMap((effect) => (effect.type === 'read_chore' ? [effect.seq] : []))
+    expect(reads.length).toBeLessThanOrEqual(1)
+    if (reads.length === 1) {
+      expect({ event: event.type, call: after.modeCall, before: before.chore?.reading, key: after.chore?.key, reading: after.chore?.reading }).toEqual({
+        event: 'clock',
+        call: null,
+        before: null,
+        key: before.chore?.key,
+        reading: reads[0],
+      })
+    }
+    if (after.chore !== null && after.chore.reading !== null) expect(after.chore.reading).toBe(after.choreSeq)
+  }
+}
+
+function expectReadAtWake({ steps }: ChoreRun): void {
+  for (const { after } of steps) {
+    const wakeAt = choreWakeAtOf(after)
+    const readsAt = (at: number): boolean => reduceAgentUi(after, { type: 'clock', at }).effects.some((effect) => effect.type === 'read_chore')
+    expect({ wakeAt, early: wakeAt !== null && readsAt(wakeAt - 1), due: readsAt(wakeAt ?? Number.MAX_SAFE_INTEGER) }).toEqual({ wakeAt, early: false, due: wakeAt !== null })
+  }
+}
+
+function expectNoReturnAfterKeptOrSpent({ steps }: ChoreRun): void {
+  let ended: AskKey | null = null
+  for (const { event, before, after, effects } of steps) {
+    if (autoResumesOf(effects).length > 0) expect({ event: event.type, key: before.chore?.key }).not.toEqual({ event: event.type, key: ended })
+    if (after.chore === null || after.chore.key !== ended) ended = null
+    if (ended !== null) expect({ event: event.type, step: after.chore?.step.kind }).toEqual({ event: event.type, step: expect.stringMatching(/^(kept|spent)$/) })
+    if (after.chore !== null && (after.chore.step.kind === 'kept' || after.chore.step.kind === 'spent')) ended = after.chore.key
+  }
+}
+
+function expectWatchOfHeldChore({ steps }: ChoreRun): void {
+  for (const { event, after } of steps) expect({ event: event.type, watch: after.chore?.key ?? null }).toEqual({ event: event.type, watch: heldChoreKey(after) })
+}
+
+function expectNoNoticeOnRefusal({ steps }: ChoreRun): void {
+  const autos = new Set<number>()
+  for (const { event, before, after, effects } of steps) {
+    for (const auto of autoResumesOf(effects)) autos.add(auto.seq)
+    const call = before.modeCall
+    if (event.type !== 'mode_replied' || call === null || call.seq !== event.seq || !autos.has(call.seq)) continue
+    const key = call.owner.kind === 'ask' ? call.owner.key : null
+    const was = before.asks.find((ask) => ask.key === key)
+    const now = after.asks.find((ask) => ask.key === key)
+    const judged = judgedMode(call, event.reply)
+    if (heldChoreKey(after) !== key) continue
+    if (judged === 'user' && now !== undefined) expect({ notice: now.notice, step: after.chore?.step.kind }).toEqual({ notice: was?.notice ?? null, step: 'watching' })
+    if (judged === 'none' && now !== undefined) expect({ notice: now.notice, step: after.chore?.step.kind }).toEqual({ notice: 'browser_not_ready', step: 'spent' })
+  }
+}
+
+describe('H: hand-back properties over random event sequences (HB-D1 to HB-D9)', () => {
+  test.prop([arbChoreScript], params(300))('1, 2: an automatic resume opens exactly when a resolve ask with a rule saw its block, read clear for 3 s, the user idled 2.5 s and no guard holds', (script) => {
+    expectHandBackRules(choreRuns(script))
+  })
+
+  test.prop([arbScript], params(300))('1, 2: the same rule holds over the general event script', (commands) => {
+    expectHandBackRules(randomRun(commands))
+  })
+
+  test.prop([arbChoreScript], params(300))('3: at most one read is in flight, a read leaves only on the clock, and no read leaves while a mode call runs', (script) => expectReadsOneAtATime(choreRuns(script)))
+
+  test.prop([arbScript], params(300))('3: reads stay one at a time over the general event script', (commands) => expectReadsOneAtATime(randomRun(commands)))
+
+  test.prop([arbChoreScript, arbScript], params(300))('3: the clock reads at choreWakeAtOf and not 1 ms before, and reads nothing when it is null, so the store timer and the reducer share one read gate', (script, commands) => {
+    expectReadAtWake(choreRuns(script))
+    expectReadAtWake(randomRun(commands))
+  })
+
+  test.prop([arbChoreScript], params(300))('4: after kept or spent, no automatic resume opens for that key while its watch lasts', (script) => expectNoReturnAfterKeptOrSpent(choreRuns(script)))
+
+  test.prop([arbChoreScript, arbScript], params(300))('5: the watch exists if and only if a resolve ask with a rule is taken over', (script, commands) => {
+    expectWatchOfHeldChore(choreRuns(script))
+    expectWatchOfHeldChore(randomRun(commands))
+  })
+
+  test.prop([arbChoreScript], params(300))('6: a refused or overtaken automatic resume leaves the notice as it was and watches again, and a failed one spends the hold with the notice', (script) =>
+    expectNoNoticeOnRefusal(choreRuns(script)),
+  )
+
+  test.prop([arbChoreScript], params(300))('7: every resolved answer of the hand-back script ends a resume owned by that ask with its own reply of mode agent, and no touch came after the resume', (script) =>
+    expectResolvedOnOwnAgentReply(choreRuns(script).steps),
+  )
+
+  test.prop([arbChoreScript], params(300))('7: a mode effect of the hand-back script leaves only when the state before had no modeCall, or the event is the reply that ends it', (script) =>
+    expectOneModeEffect(choreRuns(script).steps),
+  )
+
+  it('the hand-back script reaches each outcome: an automatic resume, a resolved answer, a refusal, Keep control and a spent hold', () => {
+    const seen = new Set<string>()
+    for (const script of fc.sample(arbChoreScript, { numRuns: 300, seed: 7 })) {
+      for (const { before, after, effects } of choreRuns(script).steps) {
+        if (autoResumesOf(effects).length > 0) seen.add('auto')
+        const resolved = effects.some((effect) => effect.type === 'answer' && effect.answer.tool === 'request_handoff' && effect.answer.outcome === 'resolved')
+        if (resolved && before.chore?.step.kind === 'returning') seen.add('resolved')
+        if (before.chore?.step.kind === 'returning' && after.chore?.step.kind === 'watching') seen.add('refused')
+        if (after.chore?.step.kind === 'kept') seen.add('kept')
+        if (after.chore?.step.kind === 'spent') seen.add('spent')
+      }
+    }
+    expect([...seen].sort()).toEqual(['auto', 'kept', 'refused', 'resolved', 'spent'])
+  })
 })
 
 const START = 'toolu_start'
@@ -1755,7 +2078,7 @@ function frame(presentation: Presentation, hidden: HiddenPlacement) {
   return frameOf(presentation, SCREEN, INSETS, BANNER, hidden)
 }
 
-type NativeOutcome = 'ok' | 'no_view' | 'failed'
+type NativeOutcome = 'ok' | 'quiet_refused' | 'no_view' | 'failed'
 
 type NativeCommand =
   | { readonly kind: 'model'; readonly command: Command; readonly at: number }
@@ -1770,12 +2093,35 @@ const arbNativeScript = fc.array(
   fc.oneof(
     { arbitrary: arbModelCommand.map(({ command, at }): NativeCommand => ({ kind: 'model', command, at })), weight: 6 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'touch' }), weight: 2 },
-    { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'ok', 'ok', 'ok', 'no_view', 'failed') }), weight: 3 },
+    { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'ok', 'ok', 'ok', 'quiet_refused', 'no_view', 'failed') }), weight: 3 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'event' }), weight: 2 },
     { arbitrary: fc.constant<NativeCommand>({ kind: 'reply' }), weight: 2 },
   ),
   { minLength: 10, maxLength: 120, size: 'max' },
 )
+
+interface NativeStart {
+  readonly state: AgentUiState
+  readonly native: ModeStamp
+  readonly at: number
+}
+
+const arbNativeChoreStep: fc.Arbitrary<NativeCommand> = fc.oneof(
+  { arbitrary: arbChoreCommand.filter((command) => command.kind !== 'mode_changed' && command.kind !== 'reply').map((command): NativeCommand => ({ kind: 'model', command, at: AT })), weight: 8 },
+  { arbitrary: fc.constant<NativeCommand>({ kind: 'touch' }), weight: 1 },
+  { arbitrary: fc.record({ kind: fc.constant('run' as const), outcome: fc.constantFrom<NativeOutcome>('ok', 'quiet_refused', 'quiet_refused', 'no_view', 'failed') }), weight: 3 },
+  { arbitrary: fc.constant<NativeCommand>({ kind: 'event' }), weight: 2 },
+  { arbitrary: fc.constant<NativeCommand>({ kind: 'reply' }), weight: 2 },
+)
+
+const arbNativeChoreScript = fc
+  .tuple(fc.constantFrom(...CHORE_STARTS), fc.array(fc.record({ step: arbNativeChoreStep, delta: fc.oneof(fc.constant(1_000), fc.integer({ min: 0, max: 3_500 })) }), { minLength: 10, maxLength: 120, size: 'max' }))
+  .map(([start, steps]) => {
+    let at = AT + 1_000
+    const native: NativeStart = { state: start.state, native: { mode: 'user', gen: start.state.modeGen }, at }
+    const commands = steps.map(({ step, delta }): NativeCommand => (step.kind === 'model' ? { ...step, at: (at += delta) } : step))
+    return { start: native, commands }
+  })
 
 interface NativeStep {
   readonly event: UiAction | SystemEvent
@@ -1797,21 +2143,28 @@ const CALL_TARGET = { take_over: 'user', resume: 'agent', read_mode: null } as c
 }
 const DRAIN_ROUNDS = 200
 
-function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
-  let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state
-  let native: ModeStamp = { mode: 'agent', gen: 0 }
+function defaultNativeStart(): NativeStart {
+  return { state: reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state, native: { mode: 'agent', gen: 0 }, at: AT }
+}
+
+function nativeRunOf(commands: readonly NativeCommand[], start: NativeStart = defaultNativeStart()): NativeRun {
+  let state = start.state
+  let native: ModeStamp = start.native
+  let now = start.at
   let fired = 0
   let delivered = 0
-  const issued: { readonly seq: number; readonly call: keyof typeof CALL_TARGET }[] = []
+  const issued: { readonly seq: number; readonly call: keyof typeof CALL_TARGET; readonly quiet: boolean }[] = []
   const events: ModeStamp[] = []
   const replies: { readonly seq: number; readonly reply: ModeReply; readonly after: number }[] = []
   const steps: NativeStep[] = []
-  const apply = (event: UiAction | SystemEvent, at = AT) => {
+  const apply = (event: UiAction | SystemEvent, at = now) => {
+    now = at
     const reduced = reduceAgentUi(state, { ...event, at })
     steps.push({ event, before: state, after: reduced.state, native: native.mode, pending: events.length })
     state = reduced.state
     for (const effect of reduced.effects) {
-      if (effect.type === 'take_over' || effect.type === 'resume' || effect.type === 'read_mode') issued.push({ seq: effect.seq, call: effect.type })
+      if (effect.type === 'take_over' || effect.type === 'read_mode') issued.push({ seq: effect.seq, call: effect.type, quiet: false })
+      if (effect.type === 'resume') issued.push({ seq: effect.seq, call: effect.type, quiet: effect.quietMs !== undefined })
     }
   }
   const fire = (mode: NativeMode) => {
@@ -1823,7 +2176,8 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
     const call = issued.shift()
     if (call === undefined) return
     const after = fired
-    const target = outcome === 'ok' ? CALL_TARGET[call.call] : null
+    const refused = outcome === 'quiet_refused' && call.quiet
+    const target = (outcome === 'ok' || outcome === 'quiet_refused') && !refused ? CALL_TARGET[call.call] : null
     if (target !== null && target !== native.mode) fire(target)
     const reply: ModeReply = outcome === 'no_view' || outcome === 'failed' ? { kind: outcome } : { kind: 'mode', ...native }
     replies.push({ seq: call.seq, reply, after })
@@ -1868,6 +2222,32 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
   return { steps, state, native: native.mode, quiet: !busy() }
 }
 
+function expectMirroredMode(run: NativeRun): void {
+  const mirror = modeOf(run.state) === 'unknown' ? 'unknown' : modeOf(run.state) === run.native ? 'same' : 'opposite'
+  expect({ quiet: run.quiet, mirror }).toMatchObject({ quiet: true, mirror: expect.stringMatching(/^(same|unknown)$/) })
+}
+
+function expectFullFrameOutsideTouchWindow(steps: readonly NativeStep[]): void {
+  let window = false
+  for (const { event, before, after, native } of steps) {
+    if (event.type === 'mode_changed') window = false
+    const call = before.modeCall
+    if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event?.mode === 'user') window = true
+    if (window) continue
+    for (const hidden of PLACEMENTS) {
+      if (frame(presentationOf(after), hidden).full) expect({ event: event.type, native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ event: event.type, native: 'user', modelSaysAgent: false })
+    }
+  }
+}
+
+function expectFullFrameUser(steps: readonly NativeStep[]): void {
+  for (const { after, native } of steps) {
+    for (const hidden of PLACEMENTS) {
+      if (frame(presentationOf(after), hidden).full) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
+    }
+  }
+}
+
 function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]): StepView {
   return {
     toolUseId: id,
@@ -1878,9 +2258,23 @@ function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]):
 
 describe('M5: the selectors and the layer frame', () => {
   test.prop([arbNativeScript], params(300))('when every native call has run and every event and reply has arrived, the model mode is never the opposite of the native mode', (commands) => {
-    const run = nativeRunOf(commands)
-    const mirror = modeOf(run.state) === 'unknown' ? 'unknown' : modeOf(run.state) === run.native ? 'same' : 'opposite'
-    expect({ quiet: run.quiet, mirror }).toMatchObject({ quiet: true, mirror: expect.stringMatching(/^(same|unknown)$/) })
+    expectMirroredMode(nativeRunOf(commands))
+  })
+
+  test.prop([arbNativeChoreScript], params(300))('the mode mirror holds over a held chore whose automatic resume the native quiet check can refuse', ({ start, commands }) => {
+    expectMirroredMode(nativeRunOf(commands, start))
+  })
+
+  it('the native hand-back script reaches an automatic resume that the native quiet check refuses, and one that it runs', () => {
+    const seen = new Set<string>()
+    for (const { start, commands } of fc.sample(arbNativeChoreScript, { numRuns: 300, seed: 7 })) {
+      for (const { event, before, after, native } of nativeRunOf(commands, start).steps) {
+        if (event.type !== 'mode_replied' || before.chore?.step.kind !== 'returning' || before.modeCall?.seq !== event.seq) continue
+        if (event.reply.kind === 'mode' && event.reply.mode === 'user' && native === 'user' && after.chore?.step.kind === 'watching') seen.add('refused')
+        if (event.reply.kind === 'mode' && event.reply.mode === 'agent' && after.chore === null) seen.add('resolved')
+      }
+    }
+    expect([...seen].sort()).toEqual(['refused', 'resolved'])
   })
 
   it('the simulated native: a touch during the mount read leaves the model in user mode with a free take-over', () => {
@@ -1897,16 +2291,11 @@ describe('M5: the selectors and the layer frame', () => {
   })
 
   test.prop([arbNativeScript], params(300))('a full frame means native user mode and a model mode other than agent, except from the reply of a resume that judged a stored touch until the next native event (N22-R71, D4-4)', (commands) => {
-    let window = false
-    for (const { event, before, after, native } of nativeRunOf(commands).steps) {
-      if (event.type === 'mode_changed') window = false
-      const call = before.modeCall
-      if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event?.mode === 'user') window = true
-      if (window) continue
-      for (const hidden of PLACEMENTS) {
-        if (frame(presentationOf(after), hidden).full) expect({ event: event.type, native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ event: event.type, native: 'user', modelSaysAgent: false })
-      }
-    }
+    expectFullFrameOutsideTouchWindow(nativeRunOf(commands).steps)
+  })
+
+  test.prop([arbNativeChoreScript], params(300))('the full frame rule with the touch window holds over a held chore whose automatic resume the native quiet check can refuse', ({ start, commands }) => {
+    expectFullFrameOutsideTouchWindow(nativeRunOf(commands, start).steps)
   })
 
   it('a touch event that reaches the model after a Start resume started is older than the reply generation, so the Start goes out and the frame never fills (N22-R71, N22-R78)', () => {
@@ -1934,11 +2323,11 @@ describe('M5: the selectors and the layer frame', () => {
   })
 
   test.prop([arbNativeScript], params(300))('a full frame means the native mode is user and the model mode is not agent, also while events are in flight (N22-R78)', (commands) => {
-    for (const { after, native } of nativeRunOf(commands).steps) {
-      for (const hidden of PLACEMENTS) {
-        if (frame(presentationOf(after), hidden).full) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
-      }
-    }
+    expectFullFrameUser(nativeRunOf(commands).steps)
+  })
+
+  test.prop([arbNativeChoreScript], params(300))('the full frame rule holds also while events are in flight over a held chore whose automatic resume the native quiet check can refuse', ({ start, commands }) => {
+    expectFullFrameUser(nativeRunOf(commands, start).steps)
   })
 
   it('only a user frame is full, so only a user frame takes touches and VoiceOver (B4, B5)', () => {

@@ -5,6 +5,8 @@ import {
   CHOICE_LABEL,
   CLOSE_PAGE,
   HANDOFF_COPY,
+  HAND_BACK_COPY,
+  KEEP_CONTROL,
   NOTICE_COPY,
   PAYMENT_FLAG_COPY,
   RECOVERED_COPY,
@@ -22,6 +24,7 @@ import {
 import {
   UNAVAILABLE_CARD,
   agentTargetOf,
+  countdownSeconds,
   paymentFlagsOf,
   presentationOf,
   startCardOf,
@@ -34,6 +37,7 @@ import {
   type Banner,
   type Choice,
   type DecodedStart,
+  type HandBackView,
   type HandoffAskInput,
   type OpenAsk,
   type StartCardView,
@@ -481,6 +485,26 @@ export function bannerViewOf(banner: Banner, task: TaskState | null, swap: Banne
   const text = bannerTextOf(banner, task)
   if (banner.kind === 'free') return { kind: 'free', key: 'free', live, text, label: freeActionOf(banner), disabled: !banner.canResume || !live }
   return { kind: 'ask', key: banner.ask.key, live, text, buttons: choiceButtonsOf(banner.choices, banner.enabled, live) }
+}
+
+export interface HandBackText {
+  readonly line: string | null
+  readonly keep: string | null
+}
+
+export function handBackTextOf(view: HandBackView | null, now: number): HandBackText {
+  if (view === null) return { line: null, keep: null }
+  const keep = HAND_BACK_COPY[view.kind].keep ? KEEP_CONTROL : null
+  if (view.kind === 'countdown') return { line: HAND_BACK_COPY.countdown.line(countdownSeconds(view.endsAt, now)), keep }
+  return { line: HAND_BACK_COPY[view.kind].line, keep }
+}
+
+export interface HandBackLine {
+  readonly text: string
+}
+
+export function handBackLineOf(view: HandBackView | null, now: number): HandBackLine | null {
+  return view === null ? null : { text: handBackTextOf(view, now).line ?? '' }
 }
 
 const WATCH_TAP_SLOP = 10

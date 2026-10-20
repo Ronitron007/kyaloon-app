@@ -25,6 +25,7 @@ import {
   type ObservationItem,
 } from '../agent-contracts'
 
+import { CHORE_FACTS } from './chore-facts'
 import { DOCUMENT_REF_SPAN } from './refs'
 import { LABEL_UNITS, LANDMARK_UNITS, MAX_FRAMES, MAX_LANDMARKS, MAX_LAYER_ITEMS, MAX_LAYERS, MAX_OPTIONS, TEXT_UNITS } from './text'
 
@@ -159,3 +160,9 @@ export const LocateOutcome = z.union([
   z.strictObject({ reason: ActionReason.extract(['ref_unknown', 'ref_stale', 'selector_none', 'point_outside', 'hidden']) }),
 ])
 export type LocateOutcome = z.infer<typeof LocateOutcome>
+
+export const ChoreCall = z.strictObject({ payment_hosts: z.array(Hostname) })
+export type ChoreCall = z.infer<typeof ChoreCall>
+
+export const ChoreFactsReply = z.record(z.enum(CHORE_FACTS), z.boolean())
+export type ChoreFactsReply = z.infer<typeof ChoreFactsReply>

@@ -1,7 +1,7 @@
-import { modeReplyOf, readModeStamp, type AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
+import { choreReadOf, modeReplyOf, readModeStamp, type AgentBrowserModeNative } from '../../agent/browser/agentBrowser'
 import type { AgentControls, AnswerFor, CancelStartOutcome, ControlAnswer, ControlRequest, ControlTool, StartOutcome, StartRequest } from '../../agent/client'
 import { OWNER_VALUES, noticeReady, type ConsentStore } from './consent-notice'
-import { askKey, chatsToRead, initialState, reduceAgentUi, type AgentUiEffect, type AgentUiState, type AskKey, type SystemEvent, type UiAction } from './agent-ui-model'
+import { askKey, chatsToRead, choreWakeAtOf, initialState, reduceAgentUi, type AgentUiEffect, type AgentUiState, type AskKey, type SystemEvent, type UiAction } from './agent-ui-model'
 
 export interface AgentUiDeps {
   readonly agent: AgentControls & { readonly userId: string }
@@ -48,6 +48,7 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
   const waiters = new Map<AskKey, Waiter[]>()
   const listeners = new Set<() => void>()
   const cleanups: (() => void)[] = []
+  let clock: { readonly at: number; readonly timer: ReturnType<typeof setTimeout> } | null = null
 
   const own = (cleanup: () => void): void => {
     if (disposed) cleanup()
@@ -79,9 +80,34 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
     const reduced = reduceAgentUi(state, { ...event, at })
     state = reduced.state
     if (typeof __DEV__ !== 'undefined' && __DEV__) trace(event, state !== previous, at)
+    handBackLog(event, previous, state)
     if (reduced.effects.length > 0) void runBatch(reduced.effects)
+    armClock()
     if (state !== previous) notify()
     if (chatsToRead(state).some((chatId) => !before.includes(chatId))) readSnapshot()
+  }
+
+  const handBackLog = (event: UiAction | SystemEvent, previous: AgentUiState, next: AgentUiState): void => {
+    const step = next.chore?.step
+    if (step?.kind === 'returning' && previous.chore?.step.kind !== 'returning') deps.log('agent_ui.auto_resume', { key: next.chore?.key, seq: step.seq })
+    if (event.type === 'keep_control') deps.log('agent_ui.keep_control', { key: event.key, accepted: step?.kind === 'kept' && previous.chore?.step.kind !== 'kept' })
+  }
+
+  const disarmClock = (): void => {
+    if (clock !== null) clearTimeout(clock.timer)
+    clock = null
+  }
+
+  const armClock = (): void => {
+    const wakeAt = disposed ? null : choreWakeAtOf(state)
+    if (clock?.at === wakeAt) return
+    disarmClock()
+    if (wakeAt === null) return
+    const timer = setTimeout(() => {
+      clock = null
+      apply({ type: 'clock' })
+    }, Math.max(0, wakeAt - deps.now()))
+    clock = { at: wakeAt, timer }
   }
 
   const trace = (event: UiAction | SystemEvent, accepted: boolean, at: number): void => {
@@ -104,6 +130,11 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
   const modeReplied = async (seq: number, call: () => Promise<string>): Promise<void> => {
     const reply = await modeReplyOf(new Promise<string>((resolve) => resolve(call())))
     apply({ type: 'mode_replied', seq, reply })
+  }
+
+  const choreRead = async (seq: number): Promise<void> => {
+    const read = await choreReadOf(new Promise<string>((resolve) => resolve(deps.native.readChore())))
+    apply({ type: 'chore_read', seq, read })
   }
 
   const saveConsent = async (): Promise<void> => {
@@ -140,8 +171,10 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
         return settle(effect.key, effect.answer)
       case 'take_over':
         return modeReplied(effect.seq, () => deps.native.takeOver())
-      case 'resume':
-        return modeReplied(effect.seq, () => deps.native.resume())
+      case 'resume': {
+        const quietMs = effect.quietMs
+        return modeReplied(effect.seq, () => (quietMs === undefined ? deps.native.resume() : deps.native.resume(JSON.stringify({ quiet_ms: quietMs }))))
+      }
       case 'read_mode':
         return modeReplied(effect.seq, () => deps.native.getMode())
       case 'start': {
@@ -155,6 +188,8 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
         return saveConsent()
       case 'open_run':
         return deps.openRun(effect.chatId)
+      case 'read_chore':
+        return choreRead(effect.seq)
       default: {
         const unknown: never = effect
         throw new Error(`no runner for the effect ${JSON.stringify(unknown)}`)
@@ -207,6 +242,7 @@ export function createAgentUiStore(deps: AgentUiDeps): AgentUiStore {
     })
   }
 
+  own(disarmClock)
   own(deps.agent.attachUi({ answer }))
   own(deps.agent.subscribe(readSnapshot))
   const modeListener = deps.native.addListener('onModeChange', (event) => {

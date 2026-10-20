@@ -31,6 +31,7 @@ function uuids(start: number): () => string {
 
 interface LogLine {
   readonly command?: string
+  readonly url?: string
   readonly error?: string
   readonly tool?: string
   readonly dir?: 'in' | 'out'
@@ -309,6 +310,28 @@ describe('the lab Worker control commands (N22-D14, N22-D53)', () => {
     for (const value of allowed) expect(written[0]?.error).toContain(value)
     expect(p.frames).toHaveLength(framesBefore)
     expect(issuedCall(p.command('listing exact'))).toEqual({ name: 'confirm_listing', input: LISTING_SEEDS.exact })
+  })
+
+  it('task with an https URL creates a task for that page with its host in scope, and lists the URL form in the usage', () => {
+    const p = phone()
+    p.connect()
+    const linesBefore = p.lines().length
+    const state = parseContract('TaskStateFrame', only(p.command('task https://blinkit.com/cn/whey'), 'task_state'))
+    const target = state.ok ? state.value.task?.spec.targets[0] : undefined
+    expect([target?.url, target?.domain, target?.scopeHosts]).toEqual(['https://blinkit.com/cn/whey', 'blinkit.com', ['blinkit.com']])
+    expect(p.lines().slice(linesBefore).flatMap((line) => (line.command === undefined ? [] : [[line.command, line.url]]))).toEqual([['task', 'https://blinkit.com/cn/whey']])
+    expect(LAB_USAGE_LINES.slice(0, 2)).toEqual(['task', 'task <https url>'])
+  })
+
+  it.each(['task http://blinkit.com/', 'task blinkit.com', 'task https://blinkit.com/ now'])('%s writes one error line that names the URL form and issues nothing', (line) => {
+    const p = phone()
+    p.connect()
+    const framesBefore = p.frames.length
+    const linesBefore = p.lines().length
+    expect(p.command(line)).toEqual([])
+    const written = p.lines().slice(linesBefore)
+    expect(written.map((entry) => entry.error)).toEqual([expect.stringContaining('task <https url>')])
+    expect(p.frames).toHaveLength(framesBefore)
   })
 
   it('the old commands task, step, step-drop-ack and status work as before', async () => {

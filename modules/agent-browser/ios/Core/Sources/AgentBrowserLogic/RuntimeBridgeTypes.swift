@@ -406,3 +406,45 @@ public enum LocateOutcome: Codable, Equatable {
     }
   }
 }
+
+public struct ChoreCall: Equatable {
+  public var paymentHosts: [String]
+
+  public init(paymentHosts: [String]) {
+    self.paymentHosts = paymentHosts
+  }
+
+  public func bridgeObject() -> [String: Any] {
+    ["payment_hosts": paymentHosts]
+  }
+}
+
+public struct ChorePresence: Equatable {
+  public var idleMs: Int
+  public var active: Bool
+  public var keyboard: Bool
+  public var loading: Bool
+
+  public init(idleMs: Int, active: Bool, keyboard: Bool, loading: Bool) {
+    self.idleMs = idleMs
+    self.active = active
+    self.keyboard = keyboard
+    self.loading = loading
+  }
+}
+
+public struct ChoreRead: Encodable, Equatable {
+  public let facts: [String: Bool]
+  public let idleMs: Int
+  public let active: Bool
+  public let keyboard: Bool
+  public let loading: Bool
+
+  public init(facts: [String: Bool], presence: ChorePresence) {
+    self.facts = facts
+    idleMs = presence.idleMs
+    active = presence.active
+    keyboard = presence.keyboard
+    loading = presence.loading
+  }
+}
