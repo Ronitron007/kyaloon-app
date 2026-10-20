@@ -125,7 +125,7 @@ export function minimiseHolds(state: AgentUiState, key: AskKey): boolean {
 }
 
 function minimisedPlaced(state: AgentUiState, ask: OpenAsk): boolean {
-  return state.dock.minimised === ask.key && minimiseHolds(state, ask.key) && (dockKeyOf(state) !== null || state.route === null)
+  return state.dock.minimised === ask.key && minimiseHolds(state, ask.key) && (dockKeyOf(state) !== null || state.route === null || tuckedOf(state))
 }
 
 export function canMinimise(state: AgentUiState, ask: OpenAsk): boolean {

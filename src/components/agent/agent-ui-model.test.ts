@@ -3167,13 +3167,15 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
     })
   })
 
-  test.prop([arbSwitchStart, arbScript], params(300))('every ask in front of the queue stays visible: as the sheet, as the dock on the page, or as the return bar in chat, and a tucked hold on the chat route always has the return bar (safety invariant 7, PS-D5)', (start, commands) => {
+  test.prop([arbSwitchStart, arbScript], params(300))('every ask in front of the queue stays visible: as the sheet, as the dock on the page, or as the return bar in chat, also right after Back to chat while the run route still waits for its blur, and a tucked hold on the chat route always has the return bar (safety invariant 7, PS-D5)', (start, commands) => {
     for (const { event, after } of traceFrom(start, commands)) {
       const queued = (after.modeCall?.call !== 'resume' && after.asks.some((ask) => ask.phase !== 'asking')) || after.consent.openFor !== null
       const first = after.asks.find((ask) => ask.phase === 'asking')
       if (first !== undefined && !queued) {
         const surface = surfaceOf(after)
-        const bar = returnOf(after, CHAT)
+        const route = after.route
+        const leaving = after.dock.tucked !== null && route !== null
+        const bar = returnOf(leaving ? reduceAgentUi(after, { type: 'route_blurred', chatId: route, at: event.at }).state : after, CHAT)
         const dock = dockOf(after)
         const docked = dock.kind === 'dock' && dock.waiting?.ask.key === first.key
         const place = surface.kind === 'ask' && surface.ask.key === first.key ? 'sheet' : after.dock.minimised !== first.key ? 'lost' : docked ? 'dock' : bar?.wait.kind === 'minimised' && bar.wait.key === first.key ? 'bar' : 'lost'
@@ -3215,6 +3217,16 @@ describe('PS: the page switch state (PS-D3 to PS-D12)', () => {
       waiting: null,
       presentation: 'take_over',
     })
+  })
+
+  it('a minimised ask over a free hold stays off the sheet between Back to chat and the blur of the run route, so the sheet does not flash over the closing run screen (review F4)', () => {
+    const d = freeHold()
+    d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
+    d.send({ type: 'ask_minimised', key: PAYMENT_KEY })
+    d.send({ type: 'page_tucked' })
+    const between = surfaceOf(d.state).kind
+    d.send({ type: 'route_blurred', chatId: CHAT })
+    expect({ between, after: surfaceOf(d.state).kind, wait: returnOf(d.state, CHAT)?.wait }).toEqual({ between: 'none', after: 'none', wait: { kind: 'minimised', key: PAYMENT_KEY } })
   })
 
   test.prop([arbSwitchStart, arbScript], params(300))('while an ask is held or paying and no resume runs, no other ask is on the sheet, tucked or not (review F6, N22-D34)', (start, commands) => {
