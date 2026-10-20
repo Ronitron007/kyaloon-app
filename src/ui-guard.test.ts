@@ -83,6 +83,20 @@ describe('the ask sheet source', () => {
   })
 })
 
+describe('the See the page button source (PS-D6)', () => {
+  const askCard = agentAskSurface.slice(agentAskSurface.indexOf('function AskCard('), agentAskSurface.indexOf('function ignoreClose('))
+
+  it('the ask card shows See the page above its scroll body, off while the card is not live, and the button only minimises its own ask', () => {
+    const button = askCard.indexOf('PAGE_SWITCH_COPY.see_page')
+    expect({
+      above: button >= 0 && button < askCard.indexOf('<ScrollView ref'),
+      guarded: /\{card\.minimise \? \(/.test(askCard),
+      off: /isDisabled=\{!card\.live\}/.test(askCard.slice(askCard.indexOf('card.minimise'), button)),
+      sends: /pressHandlers\('sheet', card\.key, 'minimise', \(\) => dispatch\(\{ type: 'ask_minimised', key: card\.key \}\)\)/.test(askCard),
+    }).toEqual({ above: true, guarded: true, off: true, sends: true })
+  })
+})
+
 describe('the run screen source', () => {
   it('the Watch target builds its tap with watchTapOf and sends watch_tapped, so the tested tap rule is the rule on the screen (N6, CC-D4)', () => {
     expect(runScreen).toMatch(/watchTapOf\(Gesture\.Tap\(\), enabled, \(\) => dispatch\(\{ type: 'watch_tapped' \}\)\)/)

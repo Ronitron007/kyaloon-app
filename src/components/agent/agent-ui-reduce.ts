@@ -40,7 +40,7 @@ import {
   type StartPhase,
   type UserHold,
 } from './agent-ui-state'
-import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canMinimise, canStart, canTuck, dockKeyOf, minimiseHolds, panelOpenOf, presentationOf, surfaceOf, tuckHolds } from './agent-ui-select'
+import { canCancel, canChoose, canFreeResume, canFreeTakeOver, canStart, canTuck, dockKeyOf, minimiseHolds, panelOpenOf, presentationOf, surfaceOf, tuckHolds } from './agent-ui-select'
 import { HAND_BACK_MS, choreKeptBy, choreOpened, chorePanelOpened, choreReplied, choreReturning, choreRuleOf, choreSeen, choreWakeAtOf, isChoreReturn, type ChoreRule } from './agent-ui-hand-back'
 
 function unchanged(state: AgentUiState): Reduced {
@@ -339,7 +339,7 @@ function routeFocused(state: AgentUiState, chatId: string): Reduced {
 
 function askMinimised(state: AgentUiState, key: AskKey): Reduced {
   const surface = surfaceOf(state)
-  if (surface.kind !== 'ask' || surface.ask.key !== key || !canMinimise(state, surface.ask)) return unchanged(state)
+  if (surface.kind !== 'ask' || surface.ask.key !== key || !surface.canMinimise) return unchanged(state)
   const next: AgentUiState = { ...state, dock: { ...state.dock, tucked: null, minimised: key } }
   return { state: next, effects: presentationOf(next).kind === 'hidden' ? [{ type: 'open_run', chatId: surface.ask.chatId }] : [] }
 }

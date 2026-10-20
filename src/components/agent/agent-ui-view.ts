@@ -349,6 +349,7 @@ export type PinnedBlock = { readonly kind: 'total'; readonly row: FactRow } | { 
 export interface AskCardView {
   readonly key: AskKey
   readonly live: boolean
+  readonly minimise: boolean
   readonly body: readonly CardBlock[]
   readonly pinned: readonly PinnedBlock[]
   readonly footer: readonly ChoiceButton[]
@@ -389,7 +390,7 @@ export function askCardOf(surface: AskSurface, live: boolean): AskCardView {
     ...(copy.agentSays === null ? [] : [{ kind: 'agent_says', text: copy.agentSays } satisfies CardBlock]),
     ...(surface.elsewhere ? [{ kind: 'elsewhere', chatId: ask.chatId } satisfies CardBlock] : []),
   ]
-  return { key: ask.key, live, body, pinned: family.pinned, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
+  return { key: ask.key, live, minimise: surface.canMinimise, body, pinned: family.pinned, footer: choiceButtonsOf(surface.choices, surface.enabled, live) }
 }
 
 const REOPEN_INERT_MS = 1000
@@ -410,7 +411,8 @@ function settleAfterSwap(shown: string | null, settleAt: number | null, next: st
 
 function settleOnOpen(sheet: SheetState, next: AskKey, now: number): number | null {
   if (sheet.open) return settleAfterSwap(sheet.card?.ask.key ?? null, sheet.settleAt, next, now)
-  return sheet.closedAt !== null && now - sheet.closedAt < REOPEN_INERT_MS ? now + SWAP_INERT_MS : null
+  const recent = sheet.closedAt !== null && now - sheet.closedAt < REOPEN_INERT_MS
+  return recent || sheet.card?.ask.key === next ? now + SWAP_INERT_MS : null
 }
 
 export function liveAt(settleAt: number | null, now: number): boolean {

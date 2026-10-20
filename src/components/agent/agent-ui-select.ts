@@ -137,6 +137,7 @@ export type Surface =
       readonly pending: boolean
       readonly enabled: readonly Choice[]
       readonly elsewhere: boolean
+      readonly canMinimise: boolean
     }
 
 export function surfaceOf(state: AgentUiState): Surface {
@@ -153,6 +154,7 @@ export function surfaceOf(state: AgentUiState): Surface {
     pending: state.modeCall !== null,
     enabled: enabledOf(state, ask),
     elsewhere: ask.chatId !== (state.route ?? state.activeChat),
+    canMinimise: canMinimise(state, ask),
   }
 }
 

@@ -754,3 +754,40 @@ describe('the Watch tap (B3-3, N6)', () => {
     expect({ enabled: tap.config.get('enabled'), ends: tap.ends.length, taken }).toEqual({ enabled: false, ends: 1, taken: ['take_over'] })
   })
 })
+
+describe('See the page on the ask sheet and the restored sheet (PS-D6, PS-D11)', () => {
+  const B = 'chat-b'
+  const T = 1_760_000_000_000
+  const known: SystemEvent = { type: 'chats_known', chatIds: [CHAT, B], activeChatId: CHAT }
+  const listing: SystemEvent = { type: 'ask_opened', request: { tool: 'confirm_listing', chatId: CHAT, toolUseId: 'toolu_listing', recovered: false, input: LISTING_SEEDS.unsure } }
+  const ended = rigTask({ executorId: rigUuid(1), connectionId: rigUuid(2), status: 'ordered' })
+
+  function snapshot(a: TaskState | null, b: TaskState | null): SystemEvent {
+    return { type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: a, step: null }, { chatId: B, task: b, step: null }] }
+  }
+
+  function minimiseOf(state: AgentUiState): boolean | null {
+    const surface = surfaceOf(state)
+    return surface.kind === 'ask' ? askCardOf(surface, true).minimise : null
+  }
+
+  it('the card offers See the page while the ask chat has a live task and the page or the return bar can carry the ask, and not on the end view of another chat or for an ask with no task', () => {
+    expect({
+      chat: minimiseOf(stateAfter([known, snapshot(runningTask(), null), listing])),
+      watch: minimiseOf(stateAfter([known, { type: 'route_focused', chatId: CHAT }, snapshot(runningTask(), null), listing])),
+      endView: minimiseOf(stateAfter([known, { type: 'route_focused', chatId: B }, snapshot(runningTask(), ended), listing])),
+      noTask: minimiseOf(stateAfter([known, snapshot(null, runningTask()), listing])),
+    }).toEqual({ chat: true, watch: true, endView: false, noTask: false })
+  })
+
+  it('a sheet that reopens on the card it last showed is off at 299 ms and on at 300 ms, also long after the close, so a double tap on Show the question or Answer cannot answer (PS-D11)', () => {
+    const asking = stateAfter([known, snapshot(runningTask(), null), listing])
+    const closed = sheetOf(sheetOf(CLOSED_SHEET, surfaceOf(asking), T), { kind: 'none' }, T + 10)
+    const reopened = sheetOf(closed, surfaceOf(asking), T + 5_000)
+    expect({ settleAt: reopened.settleAt, live: [sheetLive(reopened, T + 5_299), sheetLive(reopened, T + 5_300)], card: sheetCardOf(reopened, T + 5_000)?.footer.map((button) => button.disabled) }).toEqual({
+      settleAt: T + 5_300,
+      live: [false, true],
+      card: [true, true, true],
+    })
+  })
+})

@@ -1,7 +1,7 @@
 import type { DockAction, ReturnAction, ReturnSlot, SlotKey } from './agent-ui-dock'
 import type { AskKey, Choice } from './agent-ui-model'
 
-export type TraceChoice = Choice | Exclude<DockAction['kind'], 'choose'> | ReturnAction['kind']
+export type TraceChoice = Choice | Exclude<DockAction['kind'], 'choose'> | ReturnAction['kind'] | 'minimise'
 
 export interface PressHandlers {
   readonly onPress: () => void

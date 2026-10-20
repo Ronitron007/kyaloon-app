@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Keyboard, Linking, ScrollView, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native'
 import { BottomSheet, Button, LinkButton, Separator } from 'heroui-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { CONSENT_COPY, SHEET_COPY } from './agent-ui-copy'
+import { CONSENT_COPY, PAGE_SWITCH_COPY, SHEET_COPY } from './agent-ui-copy'
 import type { Surface, UiAction } from './agent-ui-model'
 import { CLOSED_SHEET, sheetBoundsOf, sheetCardOf, sheetOf, sheetWakeIn, type AskCardView, type CardBlock, type FactRow, type ListingRows as ListingRowsView, type PinnedBlock, type ReviewLine, type SheetState } from './agent-ui-view'
 import { pressHandlers, sheetMotion, sheetTouch, traceSheetState } from './agent-ui-trace'
@@ -138,6 +138,11 @@ function AskCard({ card, onOpenChat, dispatch }: AskCardProps): ReactElement {
   }, [])
   return (
     <View pointerEvents={card.live ? 'auto' : 'none'} accessibilityElementsHidden={!card.live} className="shrink gap-4 px-5 pb-8 pt-2">
+      {card.minimise ? (
+        <Button size="sm" variant="outline" className="self-end" isDisabled={!card.live} {...pressHandlers('sheet', card.key, 'minimise', () => dispatch({ type: 'ask_minimised', key: card.key }))}>
+          <Button.Label>{PAGE_SWITCH_COPY.see_page}</Button.Label>
+        </Button>
+      ) : null}
       <ScrollView ref={scroll} className="shrink grow-0" contentContainerClassName="gap-4">
         {card.body.map((block, index) => (
           <CardBlockView key={`${index}:${block.kind}`} block={block} live={card.live} onOpenChat={onOpenChat} />
