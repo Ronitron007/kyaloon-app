@@ -305,7 +305,7 @@ describe('the take-over banner', () => {
   it('while the page goes back to the agent, the ask banner shows one fixed line with the exits on, not the take-over lines (B2-2)', () => {
     const login = askKey(CHAT, 'toolu_login')
     const pay = askKey(CHAT, 'toolu_pay')
-    const user = { kind: 'mode', mode: 'user' } as const
+    const user = { kind: 'mode', mode: 'user', gen: 1 } as const
     const resuming = stateAfter([
       { type: 'ask_opened', request: { tool: 'request_handoff', chatId: CHAT, toolUseId: 'toolu_login', recovered: false, input: HANDOFF_SEEDS.login } },
       { type: 'choose', key: login, choice: 'take_over' },
@@ -552,7 +552,7 @@ describe('the ask sheet between two asks (B2-5, C3-4)', () => {
 
 describe('the take-over banner between a free hold and an ask (B3-2)', () => {
   const T = 1_760_000_000_000
-  const user = { kind: 'mode', mode: 'user' } as const
+  const user = { kind: 'mode', mode: 'user', gen: 1 } as const
   const holding: readonly (UiAction | SystemEvent)[] = [
     { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT },
     { type: 'route_focused', chatId: CHAT },

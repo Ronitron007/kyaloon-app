@@ -67,23 +67,24 @@ final class AgentBrowserWebKitTests: XCTestCase {
     XCTAssertEqual(controller.mode.mode, .user)
     XCTAssertNotEqual(recognizer?.state, .began)
     XCTAssertNotEqual(recognizer?.state, .ended)
-    XCTAssertEqual(controller.resume(), .agent)
+    XCTAssertEqual(controller.resume(), ModeStamp(mode: .agent, gen: 2))
     XCTAssertEqual(controller.mode.mode, .agent)
   }
 
-  func testTakeOverSetsUserModeAndNotifiesOnce() {
+  func testTakeOverSetsUserModeAndNotifiesOnceWithTheGenerationOfTheChange() {
     let controller = AgentBrowserController.controller(for: UUID())
     let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
     controller.attach(to: container)
-    var seen: [BrowserMode] = []
+    var seen: [ModeStamp] = []
     controller.mode.observe { seen.append($0) }
-    XCTAssertEqual(controller.takeOver(), .user)
-    XCTAssertEqual(controller.takeOver(), .user)
+    XCTAssertEqual(controller.mode.stamp, ModeStamp(mode: .agent, gen: 0))
+    XCTAssertEqual(controller.takeOver(), ModeStamp(mode: .user, gen: 1))
+    XCTAssertEqual(controller.takeOver(), ModeStamp(mode: .user, gen: 1))
     XCTAssertEqual(controller.mode.mode, .user)
-    XCTAssertEqual(seen, [.user])
-    XCTAssertEqual(controller.resume(), .agent)
+    XCTAssertEqual(seen, [ModeStamp(mode: .user, gen: 1)])
+    XCTAssertEqual(controller.resume(), ModeStamp(mode: .agent, gen: 2))
     XCTAssertEqual(controller.mode.mode, .agent)
-    XCTAssertEqual(seen, [.user, .agent])
+    XCTAssertEqual(seen, [ModeStamp(mode: .user, gen: 1), ModeStamp(mode: .agent, gen: 2)])
   }
 
   func testAModeCommandRepliesWithTheModeItLeavesInTheGetModeFormat() {
@@ -92,12 +93,12 @@ final class AgentBrowserWebKitTests: XCTestCase {
     window.addSubview(view)
     let controller = AgentBrowserController.controller(for: UUID())
     controller.attach(to: view)
-    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":"user"}"#)
-    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":"user"}"#)
-    XCTAssertEqual(AgentBrowserController.modeReply { $0.resume() }, #"{"ok":true,"value":"agent"}"#)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":{"gen":1,"mode":"user"}}"#)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":{"gen":1,"mode":"user"}}"#)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.resume() }, #"{"ok":true,"value":{"gen":2,"mode":"agent"}}"#)
     XCTAssertEqual(AgentBrowserController.modeReply { $0.resume() }, offMainThread { controller.bridge.getMode() })
     view.gestureRecognizers?.compactMap { $0 as? TouchPauseRecognizer }.first?.touchesBegan([], with: UIEvent())
-    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":"user"}"#)
+    XCTAssertEqual(AgentBrowserController.modeReply { $0.takeOver() }, #"{"ok":true,"value":{"gen":3,"mode":"user"}}"#)
     XCTAssertEqual(controller.mode.mode, .user)
   }
 
@@ -117,14 +118,14 @@ final class AgentBrowserWebKitTests: XCTestCase {
     controller.attach(to: container)
     let field = EditingView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
     container.addSubview(field)
-    XCTAssertEqual(controller.takeOver(), .user)
+    XCTAssertEqual(controller.takeOver(), ModeStamp(mode: .user, gen: 1))
     XCTAssertTrue(field.becomeFirstResponder())
     XCTAssertTrue(field.isFirstResponder)
     var editingWhenAgentStarted: Bool?
-    controller.mode.observe { mode in
-      if mode == .agent { editingWhenAgentStarted = field.isFirstResponder }
+    controller.mode.observe { stamp in
+      if stamp.mode == .agent { editingWhenAgentStarted = field.isFirstResponder }
     }
-    XCTAssertEqual(controller.resume(), .agent)
+    XCTAssertEqual(controller.resume(), ModeStamp(mode: .agent, gen: 2))
     XCTAssertFalse(field.isFirstResponder)
     XCTAssertEqual(editingWhenAgentStarted, false)
   }
@@ -175,7 +176,7 @@ final class AgentBrowserWebKitTests: XCTestCase {
   func testTheBridgeAnswersThroughTheRealDriver() {
     let controller = AgentBrowserController.controller(for: UUID())
     let reply = offMainThread { controller.bridge.getMode() }
-    XCTAssertEqual(reply, #"{"ok":true,"value":"agent"}"#)
+    XCTAssertEqual(reply, #"{"ok":true,"value":{"gen":0,"mode":"agent"}}"#)
   }
 
   func testATerminatedProductPageIsReloaded() {

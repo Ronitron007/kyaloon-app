@@ -7,6 +7,7 @@ import {
   createAgentBrowser,
   modeReplyOf,
   readModeReply,
+  readModeStamp,
   type AgentBrowserModeNative,
   type AgentBrowserNative,
   type ModeReply,
@@ -56,14 +57,19 @@ describe('agent browser client', () => {
   })
 
   it('refuses a bad request before it reaches native code', async () => {
-    const { native, sent } = fakeNative('{"ok":true,"value":"agent"}')
+    const { native, sent } = fakeNative('{"ok":true,"value":{"gen":0,"mode":"agent"}}')
     expect(await codeOf(createAgentBrowser(native).step({ ...step, actions: [] }))).toBe('invalid_request')
     expect(sent).toEqual([])
   })
 
-  it('reads the mode', async () => {
-    const { native } = fakeNative('{"ok":true,"value":"user"}')
+  it('reads the mode out of the stamp', async () => {
+    const { native } = fakeNative('{"ok":true,"value":{"gen":3,"mode":"user"}}')
     expect(await createAgentBrowser(native).getMode()).toBe('user')
+  })
+
+  it('a mode reply without a generation is invalid_reply', async () => {
+    const { native } = fakeNative('{"ok":true,"value":"user"}')
+    expect(await codeOf(createAgentBrowser(native).getMode())).toBe('invalid_reply')
   })
 })
 
@@ -110,7 +116,7 @@ describe('agent browser client backstop (owner decision, 2026-10-05)', () => {
         })
       const pending = codeOf(createAgentBrowser(stuckNative(late)).getMode())
       await vi.advanceTimersByTimeAsync(QUICK_CALL_BACKSTOP_MS)
-      answer('{"ok":true,"value":"agent"}')
+      answer('{"ok":true,"value":{"gen":0,"mode":"agent"}}')
       expect(await pending).toBe('native_unresponsive')
     } finally {
       vi.useRealTimers()
@@ -124,7 +130,7 @@ describe('agent browser client backstop (owner decision, 2026-10-05)', () => {
       let stepping = false
       let finishStep: (text: string) => void = () => {}
       const native: AgentBrowserNative = {
-        ...stuckNative(async () => '{"ok":true,"value":"agent"}'),
+        ...stuckNative(async () => '{"ok":true,"value":{"gen":0,"mode":"agent"}}'),
         step: () => {
           calls.push('step')
           stepping = true
@@ -192,7 +198,7 @@ describe('agent browser client backstop (owner decision, 2026-10-05)', () => {
   it('clears the backstop timer when Swift answers', async () => {
     vi.useFakeTimers()
     try {
-      const { native } = fakeNative('{"ok":true,"value":"agent"}')
+      const { native } = fakeNative('{"ok":true,"value":{"gen":0,"mode":"agent"}}')
       expect(await createAgentBrowser(native).getMode()).toBe('agent')
       expect(vi.getTimerCount()).toBe(0)
     } finally {
@@ -202,9 +208,26 @@ describe('agent browser client backstop (owner decision, 2026-10-05)', () => {
 })
 
 describe('the native mode reply (N22-D7, N22-D31)', () => {
-  it('readModeReply reads an ok envelope as the mode', () => {
-    expect(readModeReply('{"ok":true,"value":"user"}')).toEqual({ kind: 'mode', mode: 'user' })
-    expect(readModeReply('{"ok":true,"value":"agent"}')).toEqual({ kind: 'mode', mode: 'agent' })
+  it('readModeReply reads an ok envelope as the mode and its generation', () => {
+    expect(readModeReply('{"ok":true,"value":{"gen":1,"mode":"user"}}')).toEqual({ kind: 'mode', mode: 'user', gen: 1 })
+    expect(readModeReply('{"ok":true,"value":{"gen":0,"mode":"agent"}}')).toEqual({ kind: 'mode', mode: 'agent', gen: 0 })
+  })
+
+  it('readModeStamp reads a mode event, and refuses a bad mode, a missing, negative, fractional or unsafe generation', () => {
+    expect(readModeStamp({ mode: 'user', gen: 7 })).toEqual({ mode: 'user', gen: 7 })
+    expect(readModeStamp({ mode: 'agent', gen: 0 })).toEqual({ mode: 'agent', gen: 0 })
+    const refused = [
+      { mode: 'paused', gen: 1 },
+      { mode: 'user' },
+      { gen: 1 },
+      { mode: 'user', gen: -1 },
+      { mode: 'user', gen: 1.5 },
+      { mode: 'user', gen: Number.MAX_SAFE_INTEGER + 1 },
+      { mode: 'user', gen: '1' },
+      'user',
+      null,
+    ]
+    expect(refused.map(readModeStamp)).toEqual(refused.map(() => null))
   })
 
   it('readModeReply reads a no_view envelope as no_view', () => {
@@ -216,7 +239,9 @@ describe('the native mode reply (N22-D7, N22-D31)', () => {
     expect(readModeReply('{"ok":false,"error":"busy"}')).toEqual(failed)
     expect(readModeReply('{"ok":false,"error":"invalid_call"}')).toEqual(failed)
     expect(readModeReply('{"ok":false,"error":"weird"}')).toEqual(failed)
-    expect(readModeReply('{"ok":true,"value":"paused"}')).toEqual(failed)
+    expect(readModeReply('{"ok":true,"value":"user"}')).toEqual(failed)
+    expect(readModeReply('{"ok":true,"value":{"gen":1,"mode":"paused"}}')).toEqual(failed)
+    expect(readModeReply('{"ok":true,"value":{"mode":"user"}}')).toEqual(failed)
     expect(readModeReply('{"ok":true}')).toEqual(failed)
     expect(readModeReply('not json')).toEqual(failed)
   })
@@ -241,7 +266,7 @@ describe('the native mode reply (N22-D7, N22-D31)', () => {
   it('modeReplyOf reads the reply and clears its timer', async () => {
     vi.useFakeTimers()
     try {
-      expect(await modeReplyOf(Promise.resolve('{"ok":true,"value":"agent"}'))).toEqual({ kind: 'mode', mode: 'agent' })
+      expect(await modeReplyOf(Promise.resolve('{"ok":true,"value":{"gen":2,"mode":"agent"}}'))).toEqual({ kind: 'mode', mode: 'agent', gen: 2 })
       expect(await modeReplyOf(Promise.resolve('{"ok":false,"error":"no_view"}'))).toEqual({ kind: 'no_view' })
       expect(vi.getTimerCount()).toBe(0)
     } finally {

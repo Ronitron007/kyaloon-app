@@ -12,7 +12,7 @@ import {
   type StopAtPaymentInput,
   type TaskState,
 } from '../../agent/agent-contracts'
-import type { ModeReply } from '../../agent/browser/agentBrowser'
+import type { ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
 import { goldenText } from '../../agent/browser/testSupport'
 import type { AgentPhase, CancelStartOutcome, ControlRequest, StartOutcome, StepView } from '../../agent/client'
 import { RIG_SETTINGS, rigSpec, rigTask, rigUuid } from '../../agent/client/testing/client-rig'
@@ -321,7 +321,7 @@ describe('M1: the answer table and the family rules', () => {
   it('the banner keeps Resume in its slot while another mode call runs, and marks it pending (B1)', () => {
     const d = watching()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
-    d.send({ type: 'mode_changed', mode: 'user' })
+    d.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     const idle = bannerOf(d.state)
     d.send({ type: 'view_mounted' })
     expect({ idle, busy: bannerOf(d.state), resume: d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' }) }).toEqual({
@@ -373,8 +373,21 @@ function watching(status: TaskStatus = 'running'): Driver {
   return d
 }
 
-const USER: ModeReply = { kind: 'mode', mode: 'user' }
-const AGENT: ModeReply = { kind: 'mode', mode: 'agent' }
+function user(gen: number): ModeReply {
+  return { kind: 'mode', mode: 'user', gen }
+}
+
+function agent(gen: number): ModeReply {
+  return { kind: 'mode', mode: 'agent', gen }
+}
+
+function stamped(reply: ModeReply, gen: number): ModeReply {
+  return reply.kind === 'mode' ? { ...reply, gen } : reply
+}
+
+function knownGenOf(state: AgentUiState): number {
+  return state.modeCall?.event?.gen ?? state.modeGen
+}
 const HANDOFF_KEY = askKey(CHAT, 'toolu_handoff')
 const PAYMENT_KEY = askKey(CHAT, 'toolu_payment')
 
@@ -399,12 +412,12 @@ describe('M2: the ask and mode transitions', () => {
     const d = driver()
     expect(d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })).toEqual([])
     expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })).toEqual([{ type: 'take_over', seq: 1 }])
-    expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([])
     expect(onlyAsk(d).phase).toBe('taken_over')
     expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 2 }])
-    expect(d.send({ type: 'mode_changed', mode: 'agent' })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'agent', gen: 2 })).toEqual([])
     expect(onlyAsk(d).phase).toBe('taken_over')
-    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT }, AT + 4000)).toEqual([
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: agent(2) }, AT + 4000)).toEqual([
       { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'resolved', user_ms: 4000 } },
     ])
     expect(d.state.asks).toEqual([])
@@ -414,7 +427,7 @@ describe('M2: the ask and mode transitions', () => {
     const d = driver()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
     expect(d.send({ type: 'mode_replied', seq: 2, reply: { kind: 'no_view' } })).toEqual([])
     expect(onlyAsk(d)).toMatchObject({ phase: 'taken_over', notice: 'browser_not_ready' })
@@ -426,18 +439,18 @@ describe('M2: the ask and mode transitions', () => {
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
     const before = d.state
-    expect(d.send({ type: 'mode_replied', seq: 2, reply: USER })).toEqual([])
-    expect(d.send({ type: 'mode_replied', seq: 0, reply: USER })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: user(1) })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 0, reply: user(1) })).toEqual([])
     expect(d.state).toBe(before)
   })
 
   it('a touch event with an asking login ask moves it to taken_over, and with no ask sets freeTakeOver', () => {
     const asking = watching()
     asking.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
-    expect(asking.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
+    expect(asking.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
     expect({ mode: modeOf(asking.state), phase: onlyAsk(asking).phase, free: isFree(asking.state) }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
     const empty = watching()
-    expect(empty.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
+    expect(empty.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
     expect({ mode: modeOf(empty.state), free: isFree(empty.state) }).toEqual({ mode: 'user', free: true })
   })
 
@@ -455,10 +468,10 @@ describe('M2: the ask and mode transitions', () => {
     const d = driver()
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     expect(d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })).toEqual([{ type: 'take_over', seq: 1 }])
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     expect(onlyAsk(d).phase).toBe('paying')
     expect(d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'give_back' })).toEqual([{ type: 'resume', seq: 2 }])
-    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })).toEqual([])
     expect(onlyAsk(d)).toMatchObject({ phase: 'asking', notice: null })
   })
 
@@ -466,7 +479,7 @@ describe('M2: the ask and mode transitions', () => {
     const d = driver()
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     expect(d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'paid' })).toEqual([
       { type: 'resume', seq: 2 },
       { type: 'answer', key: PAYMENT_KEY, answer: { tool: 'stop_at_payment', outcome: 'user_says_ordered' } },
@@ -476,7 +489,7 @@ describe('M2: the ask and mode transitions', () => {
 
   it('a failed hand-back sets mode unknown and the next event opens no second hand-back', () => {
     const d = driver()
-    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([{ type: 'resume', seq: 1 }])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'failed' } })).toEqual([])
     expect(modeOf(d.state)).toBe('unknown')
     expect(d.send({ type: 'route_focused', chatId: CHAT })).toEqual([])
@@ -497,7 +510,7 @@ describe('M2: the ask and mode transitions', () => {
     const d = watching('user_paying')
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     const aborted = d.send({ type: 'ask_aborted', key: PAYMENT_KEY })
     const kept = { aborted, presentation: presentationOf(d.state), banner: bannerOf(d.state) }
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
@@ -514,7 +527,7 @@ describe('M2: the ask and mode transitions', () => {
     const d = driver()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     const aborted = d.send({ type: 'ask_aborted', key: HANDOFF_KEY })
     const halted = d.send({ type: 'snapshot', agent: 'halted', chats: [{ chatId: CHAT, task: null, step: null }] })
     const kept = presentationOf(d.state)
@@ -531,7 +544,7 @@ describe('M2: the ask and mode transitions', () => {
   it('a client halt during a free take-over keeps the page with the user and shows Close, and Close only hides the page (A2-2)', () => {
     const d = watching()
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     const halted = d.send({ type: 'snapshot', agent: 'halted', chats: [{ chatId: CHAT, task: null, step: null }] })
     const kept = { halted, presentation: presentationOf(d.state), banner: bannerOf(d.state) }
     expect({ kept, close: d.send({ type: 'free_resume' }), after: presentationOf(d.state), mode: modeOf(d.state) }).toEqual({
@@ -545,7 +558,7 @@ describe('M2: the ask and mode transitions', () => {
   it('a final task during a free take-over keeps the page with the user until Close, and Close hands it back (A2-2)', () => {
     const d = watching()
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     const ended = d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
     const kept = { ended, presentation: presentationOf(d.state), banner: bannerOf(d.state) }
     expect({ kept, close: d.send({ type: 'free_resume' }), owner: d.state.modeCall?.owner }).toEqual({
@@ -561,11 +574,11 @@ describe('M2: the ask and mode transitions', () => {
     pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
     pay.send({ type: 'ask_aborted', key: PAYMENT_KEY })
     pay.send({ type: 'snapshot', agent: 'halted', chats: [{ chatId: CHAT, task: null, step: null }] })
-    const paid = pay.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const paid = pay.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     const free = watching()
     free.send({ type: 'free_take_over' })
     free.send({ type: 'snapshot', agent: 'halted', chats: [{ chatId: CHAT, task: null, step: null }] })
-    const freed = free.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const freed = free.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     const viewOf = (d: Driver) => ({ presentation: presentationOf(d.state), banner: bannerOf(d.state) })
     const stopped = { presentation: { kind: 'take_over', chatId: CHAT, ask: null }, banner: STOPPED_BANNER }
     expect({ pay: { effects: paid, ...viewOf(pay) }, free: { effects: freed, ...viewOf(free) } }).toEqual({ pay: { effects: [], ...stopped }, free: { effects: [], ...stopped } })
@@ -577,11 +590,11 @@ describe('M2: the ask and mode transitions', () => {
     late.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
     late.send({ type: 'ask_aborted', key: PAYMENT_KEY })
     late.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
-    const lateEffects = late.send({ type: 'mode_replied', seq: 1, reply: USER })
+    const lateEffects = late.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     const early = watching()
     early.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     early.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
-    early.send({ type: 'mode_replied', seq: 1, reply: USER })
+    early.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     early.send({ type: 'ask_aborted', key: PAYMENT_KEY })
     const earlyEffects = early.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
     const viewOf = (d: Driver, effects: readonly AgentUiEffect[]) => ({ effects, control: d.state.control, presentation: presentationOf(d.state), banner: bannerOf(d.state) })
@@ -595,15 +608,15 @@ describe('M2: the ask and mode transitions', () => {
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
     expect(d.send({ type: 'ask_aborted', key: HANDOFF_KEY })).toEqual([])
     expect(d.state.asks).toEqual([])
-    expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([{ type: 'resume', seq: 2 }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([{ type: 'resume', seq: 2 }])
     expect({ mode: modeOf(d.state), asks: d.state.asks, owner: d.state.modeCall?.owner }).toEqual({ mode: 'user', asks: [], owner: { kind: 'handback' } })
   })
 
   it('a touch during the mount read: the user event beats the stale agent reply, and the touch becomes a free take-over', () => {
     const d = watching()
     expect(d.send({ type: 'view_mounted' })).toEqual([{ type: 'read_mode', seq: 1 }])
-    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
-    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: agent(0) })).toEqual([])
     expect({ mode: modeOf(d.state), free: isFree(d.state), call: d.state.modeCall, presentation: presentationOf(d.state) }).toEqual({
       mode: 'user',
       free: true,
@@ -612,12 +625,39 @@ describe('M2: the ask and mode transitions', () => {
     })
   })
 
+  it('a touch before the mount read makes a free take-over in each order of its event and the reply, because the reply carries a user generation the model did not know (N22-R78)', () => {
+    const before = watching()
+    expect(before.send({ type: 'view_mounted' })).toEqual([{ type: 'read_mode', seq: 1 }])
+    expect(before.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
+    expect(before.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([])
+    const after = watching()
+    after.send({ type: 'view_mounted' })
+    expect(after.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([])
+    const held = after.state
+    expect(after.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
+    const seen = (d: Driver) => ({ mode: modeOf(d.state), free: isFree(d.state), call: d.state.modeCall, gen: d.state.modeGen })
+    expect({ before: seen(before), after: seen(after), same: after.state === held }).toEqual({
+      before: { mode: 'user', free: true, call: null, gen: 1 },
+      after: { mode: 'user', free: true, call: null, gen: 1 },
+      same: true,
+    })
+  })
+
+  it('a mount read that replies the user generation the model already knows keeps the hold it has', () => {
+    const d = watching()
+    d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
+    d.send({ type: 'mode_changed', mode: 'user', gen: 1 })
+    d.send({ type: 'view_mounted' })
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([])
+    expect({ mode: modeOf(d.state), phase: onlyAsk(d).phase, free: isFree(d.state) }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
+  })
+
   it('a touch during the mount read with an open login ask takes the ask over, as E3 does', () => {
     const d = watching()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'view_mounted' })
-    d.send({ type: 'mode_changed', mode: 'user' })
-    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
+    d.send({ type: 'mode_changed', mode: 'user', gen: 1 })
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: agent(0) })).toEqual([])
     expect({ mode: modeOf(d.state), phase: onlyAsk(d).phase, free: isFree(d.state) }).toEqual({ mode: 'user', phase: 'taken_over', free: false })
   })
 
@@ -625,11 +665,11 @@ describe('M2: the ask and mode transitions', () => {
     const d = watching()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 2 }])
-    expect(d.send({ type: 'mode_changed', mode: 'agent' })).toEqual([])
-    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([])
-    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'agent', gen: 2 })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 3 })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })).toEqual([])
     expect({ mode: modeOf(d.state), call: d.state.modeCall, ask: onlyAsk(d) }).toMatchObject({ mode: 'user', call: null, ask: { phase: 'taken_over', notice: 'browser_not_ready' } })
   })
 
@@ -638,9 +678,9 @@ describe('M2: the ask and mode transitions', () => {
       const d = watching()
       d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
       d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-      d.send({ type: 'mode_replied', seq: 1, reply: USER })
+      d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
       d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
-      d.send({ type: 'mode_changed', mode: 'agent' })
+      d.send({ type: 'mode_changed', mode: 'agent', gen: 2 })
       expect({ failure: failure.kind, effects: d.send({ type: 'mode_replied', seq: 2, reply: failure }, AT + 3000) }).toEqual({ failure: failure.kind, effects: [] })
       expect(onlyAsk(d).notice).toBe('browser_not_ready')
     }
@@ -654,9 +694,9 @@ describe('M2: the ask and mode transitions', () => {
       expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'cannot' }, AT + 700)).toEqual([
         { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'declined', user_ms: 700 } },
       ])
-      if (order === 'before_reply') d.send({ type: 'mode_changed', mode: 'user' })
-      const replied = d.send({ type: 'mode_replied', seq: 1, reply: USER })
-      if (order === 'after_reply') d.send({ type: 'mode_changed', mode: 'user' })
+      if (order === 'before_reply') d.send({ type: 'mode_changed', mode: 'user', gen: 1 })
+      const replied = d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
+      if (order === 'after_reply') d.send({ type: 'mode_changed', mode: 'user', gen: 1 })
       expect({ order, replied, owner: d.state.modeCall?.owner, presentation: presentationOf(d.state).kind }).toEqual({
         order,
         replied: [{ type: 'resume', seq: 2 }],
@@ -668,8 +708,8 @@ describe('M2: the ask and mode transitions', () => {
 
   it('an agent event during a hand-back whose reply fails ends in mode agent, as E6 does', () => {
     const d = driver()
-    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
-    expect(d.send({ type: 'mode_changed', mode: 'agent' })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_changed', mode: 'agent', gen: 2 })).toEqual([])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'failed' } })).toEqual([])
     expect({ mode: modeOf(d.state), call: d.state.modeCall, free: isFree(d.state) }).toEqual({ mode: 'agent', call: null, free: false })
   })
@@ -677,14 +717,14 @@ describe('M2: the ask and mode transitions', () => {
   it('a touch after a hand-back resume decides the mode: the stale agent reply loses, and the touch becomes a free take-over', () => {
     const d = watching()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
-    d.send({ type: 'mode_changed', mode: 'user' })
+    d.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'cannot' }, AT + 500)).toEqual([
       { type: 'resume', seq: 1 },
       { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'declined', user_ms: 500 } },
     ])
-    d.send({ type: 'mode_changed', mode: 'agent' })
-    d.send({ type: 'mode_changed', mode: 'user' })
-    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
+    d.send({ type: 'mode_changed', mode: 'agent', gen: 2 })
+    d.send({ type: 'mode_changed', mode: 'user', gen: 3 })
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: agent(2) })).toEqual([])
     expect({ mode: modeOf(d.state), free: isFree(d.state), call: d.state.modeCall, presentation: presentationOf(d.state) }).toEqual({
       mode: 'user',
       free: true,
@@ -696,7 +736,7 @@ describe('M2: the ask and mode transitions', () => {
   it('a free take-over whose hand-back fails leaves Take over on for the next task, because no free hold outlives user mode (A5)', () => {
     const d = watching()
     expect(d.send({ type: 'free_take_over' })).toEqual([{ type: 'take_over', seq: 1 }])
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     expect(d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('awaiting_confirmation'), step: null }] })).toEqual([])
     expect(d.send({ type: 'free_resume' })).toEqual([{ type: 'resume', seq: 2 }])
     d.send({ type: 'mode_replied', seq: 2, reply: { kind: 'no_view' } })
@@ -708,16 +748,16 @@ describe('M2: the ask and mode transitions', () => {
 
   it('a hand-back resume that replies user sets mode unknown and opens no second hand-back until a new mode event', () => {
     const d = driver()
-    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
-    expect(d.send({ type: 'mode_replied', seq: 1, reply: USER })).toEqual([])
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: user(1) })).toEqual([])
     expect({ mode: modeOf(d.state), call: d.state.modeCall }).toEqual({ mode: 'unknown', call: null })
     expect(d.send({ type: 'route_focused', chatId: CHAT })).toEqual([])
-    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 2 }])
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 2 })).toEqual([{ type: 'resume', seq: 2 }])
   })
 
   it('a login ask that arrives during a free take-over takes the hold and opens taken_over', () => {
     const login = watching()
-    login.send({ type: 'mode_changed', mode: 'user' })
+    login.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     expect({ phase: onlyAsk(login).phase, free: isFree(login.state) }).toEqual({ phase: 'taken_over', free: false })
   })
@@ -726,10 +766,10 @@ describe('M2: the ask and mode transitions', () => {
     const during = watching()
     during.send({ type: 'free_take_over' })
     during.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
-    during.send({ type: 'mode_replied', seq: 1, reply: USER })
+    during.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     const after = watching()
     after.send({ type: 'free_take_over' })
-    after.send({ type: 'mode_replied', seq: 1, reply: USER })
+    after.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     after.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     const held = (d: Driver) => ({ phase: onlyAsk(d).phase, control: d.state.control, surface: surfaceOf(d.state).kind, presentation: presentationOf(d.state) })
     const expected = { phase: 'taken_over', control: { mode: 'user', hold: null }, surface: 'none', presentation: { kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY } }
@@ -738,7 +778,7 @@ describe('M2: the ask and mode transitions', () => {
 
   it('a payment ask during a free take-over opens in asking, so the review sheet and its flags show over the take-over frame, and I will pay then holds the page (A3)', () => {
     const pay = watching()
-    pay.send({ type: 'mode_changed', mode: 'user' })
+    pay.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.flagged) })
     const surface = surfaceOf(pay.state)
     expect({
@@ -751,7 +791,7 @@ describe('M2: the ask and mode transitions', () => {
       flags: ['total_over_limit', 'quantity_differs', 'total_differs_from_lines'],
     })
     expect(pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })).toEqual([{ type: 'take_over', seq: 1 }])
-    pay.send({ type: 'mode_replied', seq: 1, reply: USER })
+    pay.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     expect({ phase: onlyAsk(pay).phase, free: isFree(pay.state), presentation: presentationOf(pay.state) }).toEqual({
       phase: 'paying',
       free: false,
@@ -762,12 +802,12 @@ describe('M2: the ask and mode transitions', () => {
   it('a login ask that opens during the I will pay call of a free hold stays in asking, so the reply holds only the payment ask (A3-2, T6)', () => {
     const d = watching()
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     const opened = d.state.asks.map((ask) => [ask.family, ask.phase])
-    const replied = d.send({ type: 'mode_replied', seq: 2, reply: USER })
+    const replied = d.send({ type: 'mode_replied', seq: 2, reply: user(1) })
     expect({ opened, replied, asks: d.state.asks.map((ask) => [ask.family, ask.phase]), control: d.state.control, presentation: presentationOf(d.state) }).toEqual({
       opened: [
         ['payment', 'asking'],
@@ -787,7 +827,7 @@ describe('M2: the ask and mode transitions', () => {
     const d = watching()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     const before = d.state
     const pay = d.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
@@ -803,10 +843,10 @@ describe('M2: the ask and mode transitions', () => {
     const d = watching()
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     const raced = driver({ ...d.state, modeSeq: 2, modeCall: { seq: 2, call: 'take_over', owner: { kind: 'ask', key: PAYMENT_KEY, chatId: CHAT, choice: 'pay' } } })
-    expect({ replied: raced.send({ type: 'mode_replied', seq: 2, reply: USER }), asks: raced.state.asks.map((ask) => [ask.family, ask.phase, ask.notice]), control: raced.state.control }).toEqual({
+    expect({ replied: raced.send({ type: 'mode_replied', seq: 2, reply: user(1) }), asks: raced.state.asks.map((ask) => [ask.family, ask.phase, ask.notice]), control: raced.state.control }).toEqual({
       replied: [],
       asks: [
         ['resolve', 'taken_over', null],
@@ -823,7 +863,7 @@ describe('M2: the ask and mode transitions', () => {
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('needs_user'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_aborted', key: HANDOFF_KEY })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
     const approveKey = askKey(CHAT_B, 'toolu_b')
@@ -841,7 +881,7 @@ describe('M2: the ask and mode transitions', () => {
   it('an answer during a free hold ends the free hold, so Use this listing hands the page back with resume before the answer (C3-16)', () => {
     const d = watching()
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_opened', request: listing(LISTING_SEEDS.unsure) })
     const accepted = d.send({ type: 'choose', key: askKey(CHAT, 'toolu_listing'), choice: 'accept' })
     expect({ accepted, control: d.state.control, owner: d.state.modeCall?.owner }).toEqual({
@@ -857,7 +897,7 @@ describe('M2: the ask and mode transitions', () => {
   it('a touch with only a payment ask open makes a free hold and keeps the review sheet, so no touch skips the review (A3)', () => {
     const d = watching()
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
-    d.send({ type: 'mode_changed', mode: 'user' })
+    d.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     expect({ phase: onlyAsk(d).phase, free: isFree(d.state), surface: surfaceOf(d.state).kind }).toEqual({ phase: 'asking', free: true, surface: 'ask' })
   })
 })
@@ -892,7 +932,7 @@ function inChat(request: ControlRequest, chatId: string): ControlRequest {
 }
 const CHOICES: readonly Choice[] = Object.keys(CHOICE_LABEL).filter((value): value is Choice => Object.hasOwn(CHOICE_LABEL, value))
 const STATUSES: readonly TaskStatus[] = TaskStatus.options
-const REPLIES: readonly ModeReply[] = [USER, AGENT, { kind: 'no_view' }, { kind: 'failed' }]
+const REPLIES: readonly ModeReply[] = [user(0), agent(0), { kind: 'no_view' }, { kind: 'failed' }]
 const MODES: readonly NativeMode[] = NativeMode.options
 const PHASE_WEIGHTS: { readonly [P in AgentPhase]: number } = { running: 6, halted: 1, stopped: 1 }
 const PHASES: readonly AgentPhase[] = Object.entries(PHASE_WEIGHTS).flatMap(([phase, weight]) => (isPhase(phase) ? Array.from({ length: weight }, () => phase) : []))
@@ -906,7 +946,7 @@ type Command =
   | { readonly kind: 'abort'; readonly chat: number; readonly id: number }
   | { readonly kind: 'choose'; readonly chat: number; readonly id: number; readonly choice: number; readonly offered: boolean }
   | { readonly kind: 'mode_changed'; readonly mode: number }
-  | { readonly kind: 'reply'; readonly reply: number; readonly current: boolean; readonly seq: number }
+  | { readonly kind: 'reply'; readonly reply: number; readonly current: boolean; readonly seq: number; readonly late: boolean }
   | { readonly kind: 'snapshot'; readonly chat: number; readonly status: number; readonly agent: number; readonly gone: boolean; readonly start: number }
   | { readonly kind: 'route'; readonly chat: number; readonly focus: boolean }
   | { readonly kind: 'chats'; readonly active: number }
@@ -926,7 +966,7 @@ const arbCommand: fc.Arbitrary<{ readonly command: Command; readonly at: number 
     { arbitrary: fc.record({ kind: fc.constant('abort' as const), chat: fc.nat(1), id: fc.nat(1) }), weight: 1 },
     { arbitrary: fc.record({ kind: fc.constant('choose' as const), chat: fc.nat(1), id: fc.nat(1), choice: fc.nat(CHOICES.length - 1), offered: fc.boolean() }), weight: 6 },
     { arbitrary: fc.record({ kind: fc.constant('mode_changed' as const), mode: fc.nat(1) }), weight: 2 },
-    { arbitrary: fc.record({ kind: fc.constant('reply' as const), reply: fc.nat(REPLIES.length - 1), current: fc.nat(3).map((n) => n > 0), seq: fc.nat(1000) }), weight: 7 },
+    { arbitrary: fc.record({ kind: fc.constant('reply' as const), reply: fc.nat(REPLIES.length - 1), current: fc.nat(3).map((n) => n > 0), seq: fc.nat(1000), late: fc.boolean() }), weight: 7 },
     {
       arbitrary: fc.record({ kind: fc.constant('snapshot' as const), chat: fc.nat(1), status: fc.nat(STATUSES.length - 1), agent: fc.nat(PHASES.length - 1), gone: fc.boolean(), start: fc.nat(3) }),
       weight: 3,
@@ -958,10 +998,10 @@ function eventOf(command: Command, state: AgentUiState): UiAction | SystemEvent 
       return { type: 'choose', key, choice: choice ?? 'end' }
     }
     case 'mode_changed':
-      return { type: 'mode_changed', mode: MODES[command.mode] ?? 'user' }
+      return { type: 'mode_changed', mode: MODES[command.mode] ?? 'user', gen: knownGenOf(state) + 1 }
     case 'reply': {
       const seq = command.current && state.modeCall !== null ? state.modeCall.seq : command.seq % (state.modeSeq + 2)
-      return { type: 'mode_replied', seq, reply: REPLIES[command.reply] ?? USER }
+      return { type: 'mode_replied', seq, reply: stamped(REPLIES[command.reply] ?? user(0), Math.max(0, knownGenOf(state) - (command.late ? 1 : 0))) }
     }
     case 'snapshot':
       return { type: 'snapshot', agent: PHASES[command.agent] ?? 'running', chats: [{ chatId: chatOf(command.chat), task: snapshotTask(command), step: null }] }
@@ -1027,18 +1067,18 @@ function seededStart(build: (d: Driver) => void): AgentUiState {
 const START_STATES: readonly AgentUiState[] = [
   seededStart((d) => {
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain, 'toolu_a') })
   }),
   seededStart((d) => {
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
   }),
   seededStart((d) => {
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.address, 'toolu_b'), CHAT_B) })
   }),
 ]
@@ -1112,7 +1152,9 @@ describe('M2: properties over random event sequences', () => {
         expect(event.type).toBe('mode_replied')
         if (event.type !== 'mode_replied') continue
         expect(before.modeCall).toMatchObject({ seq: event.seq, call: 'resume', owner: { kind: 'ask', key: effect.key, choice: 'resume' } })
-        expect({ reply: event.reply, lastEvent: before.modeCall?.event ?? 'agent' }).toEqual({ reply: AGENT, lastEvent: 'agent' })
+        const reply = event.reply
+        const touchAfter = before.modeCall?.event !== undefined && reply.kind === 'mode' && before.modeCall.event.gen > reply.gen
+        expect({ reply: reply.kind === 'mode' ? reply.mode : reply.kind, touchAfter }).toEqual({ reply: 'agent', touchAfter: false })
       }
     }
   })
@@ -1180,7 +1222,7 @@ describe('M2: properties over random event sequences', () => {
     d.send({ type: 'route_focused', chatId: CHAT })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     const loginKey = askKey(CHAT_B, 'toolu_b')
     d.send({ type: 'ask_opened', request: inChat(handoff(HANDOFF_SEEDS.login, 'toolu_b'), CHAT_B) })
@@ -1201,12 +1243,12 @@ describe('M2: properties over random event sequences', () => {
     d.send({ type: 'route_focused', chatId: CHAT })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     d.send({ type: 'free_take_over' })
-    d.send({ type: 'mode_replied', seq: 1, reply: USER })
+    d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }, { chatId: CHAT_B, task: cachedTask('running'), step: null }] })
     const payKey = askKey(CHAT_B, 'toolu_b')
     d.send({ type: 'ask_opened', request: inChat(payment(PAYMENT_SEEDS.plain, 'toolu_b'), CHAT_B) })
     const pay = d.send({ type: 'choose', key: payKey, choice: 'pay' })
-    d.send({ type: 'mode_replied', seq: 2, reply: USER })
+    d.send({ type: 'mode_replied', seq: 2, reply: user(1) })
     const paying = { control: d.state.control, phase: d.state.asks.map((ask) => ask.phase), presentation: presentationOf(d.state).kind }
     const paid = d.send({ type: 'choose', key: payKey, choice: 'paid' })
     expect({ pay: pay.map((effect) => effect.type), paying, paid: paid.map((effect) => effect.type), control: d.state.control, presentation: presentationOf(d.state), banner: bannerOf(d.state) }).toEqual({
@@ -1321,7 +1363,7 @@ type CapPath = 'resume' | 'consent' | 'free_hold' | 'held_ask'
 type CapStep = (state: AgentUiState) => UiAction | SystemEvent
 
 function repliedAs(state: AgentUiState, reply: ModeReply): SystemEvent {
-  return { type: 'mode_replied', seq: state.modeCall?.seq ?? -1, reply }
+  return { type: 'mode_replied', seq: state.modeCall?.seq ?? -1, reply: stamped(reply, knownGenOf(state) + 1) }
 }
 
 const arbCapScript = fc
@@ -1341,12 +1383,12 @@ function capDriver(path: CapPath, high: number): Driver {
   d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('needs_user'), step: null }, { chatId: CHAT_B, task: cappedStart(high), step: null }] })
   if (path === 'free_hold') {
     d.send({ type: 'free_take_over' })
-    d.send(repliedAs(d.state, USER))
+    d.send(repliedAs(d.state, user(0)))
   }
   if (path === 'held_ask') {
     d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    d.send(repliedAs(d.state, USER))
+    d.send(repliedAs(d.state, user(0)))
   }
   d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
   if (path === 'consent') d.send({ type: 'consent_agreed' })
@@ -1367,7 +1409,7 @@ function holdWithStart(hold: 'free' | 'stopped'): Driver {
   d.send({ type: 'consent_loaded', granted: true })
   d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }, { chatId: CHAT_B, task: startTask(), step: null }] })
   d.send({ type: 'free_take_over' })
-  d.send({ type: 'mode_replied', seq: 1, reply: USER })
+  d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
   if (hold === 'stopped') d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('expired'), step: null }] })
   return d
 }
@@ -1380,7 +1422,7 @@ function heldLoginWithStart(): Driver {
   d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('needs_user'), step: null }, { chatId: CHAT_B, task: startTask(), step: null }] })
   d.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
   d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-  d.send({ type: 'mode_replied', seq: 1, reply: USER })
+  d.send({ type: 'mode_replied', seq: 1, reply: user(1) })
   d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
   d.send({ type: 'start_tapped', chatId: CHAT_B, toolUseId: START })
   return d
@@ -1429,17 +1471,17 @@ describe('M3: the Start and consent transitions', () => {
     expect(d.send({ type: 'consent_agreed' })).toEqual([{ type: 'save_consent' }])
     expect(d.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'resume', seq: 1 }])
     expect(d.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'start', key: START_KEY } })
-    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: agent(0) })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
   })
 
   it('after a hand-back that leaves mode unknown, start_tapped resumes, and start follows the agent reply', () => {
     const d = startDriver(true)
-    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([{ type: 'resume', seq: 1 }])
     d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })
     expect(modeOf(d.state)).toBe('unknown')
     expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 2 }])
     expect(d.state.modeCall).toEqual({ seq: 2, call: 'resume', owner: { kind: 'start', key: START_KEY } })
-    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
   })
 
   it('consent_saved in user mode with no holder waits for the hand-back, and start follows its agent reply', () => {
@@ -1449,15 +1491,15 @@ describe('M3: the Start and consent transitions', () => {
     const user = driver({ ...d.state, control: { mode: 'user', hold: null } })
     expect(user.send({ type: 'consent_saved', ok: true })).toEqual([{ type: 'resume', seq: 1 }])
     expect(user.state.modeCall).toEqual({ seq: 1, call: 'resume', owner: { kind: 'handback' } })
-    expect(user.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(user.send({ type: 'mode_replied', seq: 1, reply: agent(1) })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
   })
 
   it('a Start during an in-flight hand-back waits for it, and after the hand-back fails the Start resumes for itself (A10, C2)', () => {
     const d = startDriver(true)
-    expect(d.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([{ type: 'resume', seq: 1 }])
     expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
     expect(d.send({ type: 'mode_replied', seq: 1, reply: { kind: 'no_view' } })).toEqual([{ type: 'resume', seq: 2 }])
-    expect(d.send({ type: 'mode_replied', seq: 2, reply: AGENT })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    expect(d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
   })
 
   it('a Start tapped while the user holds a login page waits, also after the resume of that ask fails, and goes out with the resolved answer (A2-1)', () => {
@@ -1470,14 +1512,23 @@ describe('M3: the Start and consent transitions', () => {
       start: { kind: 'starting', wait: 'mode', chatId: CHAT_B, toolUseId: START },
     })
     expect(d.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 3 }])
-    expect(d.send({ type: 'mode_replied', seq: 3, reply: AGENT }).map((effect) => effect.type)).toEqual(['answer', 'start'])
+    expect(d.send({ type: 'mode_replied', seq: 3, reply: agent(2) }).map((effect) => effect.type)).toEqual(['answer', 'start'])
+  })
+
+  it('a touch before a Start resume whose event arrives after the agent reply is stale, so the Start stays sent and the page stays with the agent (N22-R78)', () => {
+    const d = startDriver(true)
+    expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: agent(2) })).toEqual([{ type: 'start', key: START_KEY, request: DEFAULT_REQUEST }])
+    const sent = d.state
+    expect(d.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([])
+    expect({ same: d.state === sent, mode: modeOf(d.state), gen: d.state.modeGen }).toEqual({ same: true, mode: 'agent', gen: 2 })
   })
 
   it('a Start that waits while a touch beats the resume of a held ask keeps waiting, and the page stays with the user (A2-1)', () => {
     const d = heldLoginWithStart()
-    d.send({ type: 'mode_changed', mode: 'agent' })
-    d.send({ type: 'mode_changed', mode: 'user' })
-    const replied = d.send({ type: 'mode_replied', seq: 2, reply: AGENT })
+    d.send({ type: 'mode_changed', mode: 'agent', gen: 2 })
+    d.send({ type: 'mode_changed', mode: 'user', gen: 3 })
+    const replied = d.send({ type: 'mode_replied', seq: 2, reply: agent(2) })
     expect({ replied, call: d.state.modeCall, presentation: presentationOf(d.state), start: d.state.starts.get(B_START_KEY)?.kind }).toEqual({
       replied: [],
       call: null,
@@ -1493,7 +1544,7 @@ describe('M3: the Start and consent transitions', () => {
     const waiting = { hold: holdOf(d.state), call: d.state.modeCall, phase: d.state.starts.get(B_START_KEY)?.kind }
     const close = d.send({ type: 'free_resume' })
     const owner = d.state.modeCall?.owner
-    expect({ tapped, during, waiting, close, owner, sent: d.send({ type: 'mode_replied', seq: 2, reply: AGENT }) }).toEqual({
+    expect({ tapped, during, waiting, close, owner, sent: d.send({ type: 'mode_replied', seq: 2, reply: agent(2) }) }).toEqual({
       tapped: [],
       during: [[], []],
       waiting: { hold: { kind: 'free', chatId: CHAT }, call: null, phase: 'starting' },
@@ -1510,7 +1561,7 @@ describe('M3: the Start and consent transitions', () => {
     const waiting = { hold: holdOf(d.state), call: d.state.modeCall, phase: d.state.starts.get(B_START_KEY)?.kind }
     const close = d.send({ type: 'free_resume' })
     const owner = d.state.modeCall?.owner
-    expect({ tapped, during, waiting, close, owner, sent: d.send({ type: 'mode_replied', seq: 2, reply: AGENT }) }).toEqual({
+    expect({ tapped, during, waiting, close, owner, sent: d.send({ type: 'mode_replied', seq: 2, reply: agent(2) }) }).toEqual({
       tapped: [],
       during: [[], []],
       waiting: { hold: { kind: 'stopped', chatId: CHAT }, call: null, phase: 'starting' },
@@ -1524,7 +1575,7 @@ describe('M3: the Start and consent transitions', () => {
     const d = startDriver(true)
     expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: null, step: null }] })
-    expect(d.send({ type: 'mode_replied', seq: 1, reply: AGENT })).toEqual([])
+    expect(d.send({ type: 'mode_replied', seq: 1, reply: agent(0) })).toEqual([])
     expect(d.state.starts.get(START_KEY)).toEqual({ kind: 'idle', failure: { kind: 'unavailable', reason: 'no_open_start' } })
   })
 
@@ -1532,7 +1583,7 @@ describe('M3: the Start and consent transitions', () => {
     const d = startDriver(true)
     expect(d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([{ type: 'resume', seq: 1 }])
     d.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: smallProductTask(), step: null }] })
-    const sent = d.send({ type: 'mode_replied', seq: 1, reply: AGENT }).flatMap((effect) => (effect.type === 'start' ? [effect.request.settings.max_total_inr] : []))
+    const sent = d.send({ type: 'mode_replied', seq: 1, reply: agent(0) }).flatMap((effect) => (effect.type === 'start' ? [effect.request.settings.max_total_inr] : []))
     expect(sent).toEqual([1150])
   })
 
@@ -1541,13 +1592,13 @@ describe('M3: the Start and consent transitions', () => {
     const lowered: CapStep = () => ({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT_B, task: cappedStart(script.lowered), step: null }] })
     const tail = CAP_TAILS[script.path]
     const at = script.at % (tail.length + 1)
-    const steps: readonly CapStep[] = [...tail.slice(0, at), lowered, ...tail.slice(at), (state) => repliedAs(state, AGENT)]
+    const steps: readonly CapStep[] = [...tail.slice(0, at), lowered, ...tail.slice(at), (state) => repliedAs(state, agent(0))]
     const sent = steps.flatMap((next) => d.send(next(d.state)).flatMap((effect) => (effect.type === 'start' ? [[effect.key, toPaise(effect.request.settings.max_total_inr)]] : [])))
     expect({ path: script.path, sent }).toEqual({ path: script.path, sent: [[B_START_KEY, script.lowered]] })
   })
 
   it('a Start whose resume does not reply mode agent sends no start, and the card shows not_ready (C2)', () => {
-    const replies: readonly ModeReply[] = [{ kind: 'no_view' }, { kind: 'failed' }, USER]
+    const replies: readonly ModeReply[] = [{ kind: 'no_view' }, { kind: 'failed' }, user(1)]
     const seen = replies.map((reply) => {
       const d = startDriver(true)
       d.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })
@@ -1748,24 +1799,24 @@ const DRAIN_ROUNDS = 200
 
 function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
   let state = reduceAgentUi(initialState(true), { type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT, at: AT }).state
-  let native: NativeMode = 'agent'
+  let native: ModeStamp = { mode: 'agent', gen: 0 }
   let fired = 0
   let delivered = 0
   const issued: { readonly seq: number; readonly call: keyof typeof CALL_TARGET }[] = []
-  const events: NativeMode[] = []
+  const events: ModeStamp[] = []
   const replies: { readonly seq: number; readonly reply: ModeReply; readonly after: number }[] = []
   const steps: NativeStep[] = []
   const apply = (event: UiAction | SystemEvent, at = AT) => {
     const reduced = reduceAgentUi(state, { ...event, at })
-    steps.push({ event, before: state, after: reduced.state, native, pending: events.length })
+    steps.push({ event, before: state, after: reduced.state, native: native.mode, pending: events.length })
     state = reduced.state
     for (const effect of reduced.effects) {
       if (effect.type === 'take_over' || effect.type === 'resume' || effect.type === 'read_mode') issued.push({ seq: effect.seq, call: effect.type })
     }
   }
   const fire = (mode: NativeMode) => {
-    native = mode
-    events.push(mode)
+    native = { mode, gen: native.gen + 1 }
+    events.push(native)
     fired += 1
   }
   const run = (outcome: NativeOutcome) => {
@@ -1773,15 +1824,15 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
     if (call === undefined) return
     const after = fired
     const target = outcome === 'ok' ? CALL_TARGET[call.call] : null
-    if (target !== null && target !== native) fire(target)
-    const reply: ModeReply = outcome === 'no_view' || outcome === 'failed' ? { kind: outcome } : { kind: 'mode', mode: native }
+    if (target !== null && target !== native.mode) fire(target)
+    const reply: ModeReply = outcome === 'no_view' || outcome === 'failed' ? { kind: outcome } : { kind: 'mode', ...native }
     replies.push({ seq: call.seq, reply, after })
   }
   const deliverEvent = () => {
-    const mode = events.shift()
-    if (mode === undefined) return
+    const stamp = events.shift()
+    if (stamp === undefined) return
     delivered += 1
-    apply({ type: 'mode_changed', mode })
+    apply({ type: 'mode_changed', ...stamp })
   }
   const deliverReply = () => {
     const next = replies.shift()
@@ -1796,7 +1847,7 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
         apply(eventOf(command.command, state), command.at)
         break
       case 'touch':
-        if (native === 'agent') fire('user')
+        if (native.mode === 'agent') fire('user')
         break
       case 'run':
         run(command.outcome)
@@ -1814,7 +1865,7 @@ function nativeRunOf(commands: readonly NativeCommand[]): NativeRun {
     else if (events.length > 0) deliverEvent()
     else deliverReply()
   }
-  return { steps, state, native, quiet: !busy() }
+  return { steps, state, native: native.mode, quiet: !busy() }
 }
 
 function step(id: string, results: readonly ('ok' | 'no_effect' | 'not_run')[]): StepView {
@@ -1850,7 +1901,7 @@ describe('M5: the selectors and the layer frame', () => {
     for (const { event, before, after, native } of nativeRunOf(commands).steps) {
       if (event.type === 'mode_changed') window = false
       const call = before.modeCall
-      if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event === 'user') window = true
+      if (event.type === 'mode_replied' && call !== null && call.seq === event.seq && call.call === 'resume' && call.event?.mode === 'user') window = true
       if (window) continue
       for (const hidden of PLACEMENTS) {
         if (frame(presentationOf(after), hidden).full) expect({ event: event.type, native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ event: event.type, native: 'user', modelSaysAgent: false })
@@ -1858,7 +1909,7 @@ describe('M5: the selectors and the layer frame', () => {
     }
   })
 
-  it('a touch event that reaches the model after a Start resume started lets the user win for one step, until the native agent event corrects it (N22-R71)', () => {
+  it('a touch event that reaches the model after a Start resume started is older than the reply generation, so the Start goes out and the frame never fills (N22-R71, N22-R78)', () => {
     const script: readonly NativeCommand[] = [
       { kind: 'model', command: { kind: 'consent', event: 2 }, at: AT },
       { kind: 'model', command: { kind: 'open', chat: 0, id: 0, seed: 0, recovered: false }, at: AT },
@@ -1870,14 +1921,24 @@ describe('M5: the selectors and the layer frame', () => {
     ]
     const run = nativeRunOf(script)
     const glitch = run.steps.filter(({ after, native }) => frame(presentationOf(after), 'transparent').full && native === 'agent')
-    expect(glitch.map(({ pending }) => pending)).toEqual([1])
-    expect({ quiet: run.quiet, native: run.native, mode: modeOf(run.state), asks: run.state.asks.map((ask) => ask.phase), starts: [...run.state.starts.values()] }).toEqual({
+    const starts = [...run.state.starts.values()].map((phase) => (phase.kind === 'starting' ? `${phase.kind}:${phase.wait}` : phase.kind))
+    expect({ glitch: glitch.length, quiet: run.quiet, native: run.native, mode: modeOf(run.state), gen: run.state.modeGen, asks: run.state.asks.map((ask) => ask.phase), starts }).toEqual({
+      glitch: 0,
       quiet: true,
       native: 'agent',
       mode: 'agent',
+      gen: 2,
       asks: ['asking'],
-      starts: [{ kind: 'idle', failure: { kind: 'unavailable', reason: 'not_ready' } }],
+      starts: ['starting:worker'],
     })
+  })
+
+  test.prop([arbNativeScript], params(300))('a full frame means the native mode is user and the model mode is not agent, also while events are in flight (N22-R78)', (commands) => {
+    for (const { after, native } of nativeRunOf(commands).steps) {
+      for (const hidden of PLACEMENTS) {
+        if (frame(presentationOf(after), hidden).full) expect({ native, modelSaysAgent: modeOf(after) === 'agent' }).toEqual({ native: 'user', modelSaysAgent: false })
+      }
+    }
   })
 
   it('only a user frame is full, so only a user frame takes touches and VoiceOver (B4, B5)', () => {
@@ -1949,14 +2010,14 @@ describe('M5: the selectors and the layer frame', () => {
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
     expect(presentationOf(login.state)).toEqual({ kind: 'watch', chatId: CHAT })
-    login.send({ type: 'mode_replied', seq: 1, reply: USER })
+    login.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     expect(presentationOf(login.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
     login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
     expect(presentationOf(login.state)).toEqual({ kind: 'watch', chatId: CHAT })
     const pay = driver()
     pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
-    pay.send({ type: 'mode_replied', seq: 1, reply: USER })
+    pay.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     expect(presentationOf(pay.state)).toEqual({ kind: 'paying', chatId: CHAT, ask: PAYMENT_KEY })
     pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'give_back' })
     expect(presentationOf(pay.state)).toEqual({ kind: 'hidden' })
@@ -1965,29 +2026,29 @@ describe('M5: the selectors and the layer frame', () => {
   it('presentation: a hand-back or the Resume of a held ask drops the user frame, a Start waits for the holder, and an agent reply ends every hold', () => {
     const free = driver()
     free.send({ type: 'chats_known', chatIds: [CHAT], activeChatId: CHAT })
-    expect(free.send({ type: 'mode_changed', mode: 'user' })).toEqual([{ type: 'resume', seq: 1 }])
+    expect(free.send({ type: 'mode_changed', mode: 'user', gen: 1 })).toEqual([{ type: 'resume', seq: 1 }])
     free.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('running'), step: null }] })
     expect({ control: free.state.control, owner: free.state.modeCall?.owner, presentation: presentationOf(free.state) }).toEqual({
       control: { mode: 'user', hold: null },
       owner: { kind: 'handback' },
       presentation: { kind: 'hidden' },
     })
-    free.send({ type: 'mode_replied', seq: 1, reply: AGENT })
+    free.send({ type: 'mode_replied', seq: 1, reply: agent(2) })
     expect({ free: isFree(free.state), presentation: presentationOf(free.state) }).toEqual({ free: false, presentation: { kind: 'hidden' } })
     const resumed = watching()
     resumed.send({ type: 'free_take_over' })
-    resumed.send({ type: 'mode_replied', seq: 1, reply: USER })
+    resumed.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     expect(resumed.send({ type: 'free_resume' })).toEqual([{ type: 'resume', seq: 2 }])
     expect({ free: isFree(resumed.state), presentation: presentationOf(resumed.state) }).toEqual({ free: true, presentation: { kind: 'watch', chatId: CHAT } })
     const login = startDriver(true)
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
-    login.send({ type: 'mode_changed', mode: 'user' })
+    login.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     expect(presentationOf(login.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
     expect(login.send({ type: 'start_tapped', chatId: CHAT, toolUseId: START })).toEqual([])
     expect(presentationOf(login.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
     expect(login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })).toEqual([{ type: 'resume', seq: 1 }])
     expect(presentationOf(login.state)).toEqual({ kind: 'hidden' })
-    const replied = login.send({ type: 'mode_replied', seq: 1, reply: AGENT })
+    const replied = login.send({ type: 'mode_replied', seq: 1, reply: agent(2) })
     expect({ replied, asks: login.state.asks, presentation: presentationOf(login.state) }).toEqual({
       replied: [
         { type: 'answer', key: HANDOFF_KEY, answer: { tool: 'request_handoff', outcome: 'resolved', user_ms: 0 } },
@@ -2006,7 +2067,7 @@ describe('M5: the selectors and the layer frame', () => {
     const owned = watching()
     owned.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     owned.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.address, 'toolu_second') })
-    owned.send({ type: 'mode_changed', mode: 'user' })
+    owned.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     expect(presentationOf(owned.state)).toEqual({ kind: 'take_over', chatId: CHAT, ask: HANDOFF_KEY })
     expect(surfaceOf(owned.state)).toEqual({ kind: 'none' })
     const here = watching()
@@ -2024,10 +2085,10 @@ describe('M5: the selectors and the layer frame', () => {
     const login = watching()
     expect(bannerOf(login.state)).toBeNull()
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
-    login.send({ type: 'mode_changed', mode: 'user' })
+    login.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     expect(bannerOf(login.state)).toEqual({ kind: 'ask', ask: onlyAsk(login), choices: ['resume', 'cannot', 'end'], pending: false, enabled: ['resume', 'cannot', 'end'], handingBack: false })
     const free = watching()
-    free.send({ type: 'mode_changed', mode: 'user' })
+    free.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: true, notice: null, stopped: false })
     free.send({ type: 'view_mounted' })
     expect(bannerOf(free.state)).toEqual({ kind: 'free', canResume: false, notice: null, stopped: false })
@@ -2037,7 +2098,7 @@ describe('M5: the selectors and the layer frame', () => {
     const login = watching()
     login.send({ type: 'ask_opened', request: handoff(HANDOFF_SEEDS.login) })
     login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'take_over' })
-    login.send({ type: 'mode_replied', seq: 1, reply: USER })
+    login.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     login.send({ type: 'choose', key: HANDOFF_KEY, choice: 'resume' })
     expect({ presentation: presentationOf(login.state).kind, surface: surfaceOf(login.state).kind, banner: bannerOf(login.state) }).toEqual({
       presentation: 'watch',
@@ -2050,11 +2111,11 @@ describe('M5: the selectors and the layer frame', () => {
     const pay = driver()
     pay.send({ type: 'ask_opened', request: payment(PAYMENT_SEEDS.plain) })
     pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'pay' })
-    pay.send({ type: 'mode_replied', seq: 1, reply: USER })
+    pay.send({ type: 'mode_replied', seq: 1, reply: user(1) })
     pay.send({ type: 'choose', key: PAYMENT_KEY, choice: 'give_back' })
     expect(bannerOf(pay.state)).toEqual({ kind: 'ask', ask: onlyAsk(pay), choices: ['paid', 'not_paid', 'give_back'], pending: true, enabled: ['paid', 'not_paid'], handingBack: true })
     const handback = watching()
-    handback.send({ type: 'mode_changed', mode: 'user' })
+    handback.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     handback.send({ type: 'snapshot', agent: 'running', chats: [{ chatId: CHAT, task: cachedTask('awaiting_confirmation'), step: null }] })
     handback.send({ type: 'free_resume' })
     expect({ owner: handback.state.modeCall?.owner, banner: bannerOf(handback.state) }).toEqual({ owner: { kind: 'handback' }, banner: null })
@@ -2072,10 +2133,10 @@ describe('M5: the selectors and the layer frame', () => {
     const busy = watching()
     busy.send({ type: 'view_mounted' })
     expect(runViewOf(busy.state, CHAT).canTakeOver).toBe(false)
-    busy.send({ type: 'mode_replied', seq: 1, reply: AGENT })
+    busy.send({ type: 'mode_replied', seq: 1, reply: agent(0) })
     expect(runViewOf(busy.state, CHAT).canTakeOver).toBe(true)
     const user = watching()
-    user.send({ type: 'mode_changed', mode: 'user' })
+    user.send({ type: 'mode_changed', mode: 'user', gen: 1 })
     expect(runViewOf(user.state, CHAT).canTakeOver).toBe(false)
     expect(runViewOf(watching('ordered').state, CHAT)).toMatchObject({ nowLine: null, canTakeOver: false })
     const blurred = watching()

@@ -10,7 +10,7 @@ public final class AgentBrowserController {
     guard let attached, attached.container?.window != nil else { return nil }
     return attached
   }
-  public static var modeListener: ((BrowserMode) -> Void)?
+  public static var modeListener: ((ModeStamp) -> Void)?
   public static var processListener: ((Bool) -> Void)?
 
   private static var controllers: [UUID: AgentBrowserController] = [:]
@@ -54,8 +54,8 @@ public final class AgentBrowserController {
       guard let self, self.mode.mode == .agent else { return }
       self.mode.set(.user)
     }
-    mode.observe { mode in
-      DispatchQueue.main.async { AgentBrowserController.modeListener?(mode) }
+    mode.observe { stamp in
+      DispatchQueue.main.async { AgentBrowserController.modeListener?(stamp) }
     }
     driver.onActiveTabChange = { [weak self] webView in self?.show(webView) }
     driver.onProcessTerminated = { reloaded in AgentBrowserController.processListener?(reloaded) }
@@ -70,20 +70,18 @@ public final class AgentBrowserController {
     AgentBrowserController.attached = self
   }
 
-  public static func modeReply(_ command: (AgentBrowserController) -> BrowserMode) -> String {
+  public static func modeReply(_ command: (AgentBrowserController) -> ModeStamp) -> String {
     guard let current else { return BrowserBridge.error(.noView) }
     return BrowserBridge.modeReply(command(current))
   }
 
-  public func takeOver() -> BrowserMode {
+  public func takeOver() -> ModeStamp {
     mode.set(.user)
-    return mode.mode
   }
 
-  public func resume() -> BrowserMode {
+  public func resume() -> ModeStamp {
     container?.endEditing(true)
-    mode.set(.agent)
-    return mode.mode
+    return mode.set(.agent)
   }
 
   private func show(_ webView: WKWebView) {

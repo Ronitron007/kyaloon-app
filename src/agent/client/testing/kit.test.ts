@@ -335,12 +335,12 @@ describe('the fake native user mode (N22-D54)', () => {
     expect(native.loads(uuid(5))).toBe(1)
   })
 
-  it('modeFor(p).takeOver and resume set the mode, log the op, and send one event per change', async () => {
+  it('modeFor(p).takeOver and resume set the mode, log the op, and send one event per change with the generation of the change', async () => {
     const log = createSharedLog()
     const native = createFakeNative(log)
     const mode = native.modeFor(1)
     const seen: string[] = []
-    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}`))
+    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}:${event.gen}`))
     const other: string[] = []
     native.modeFor(2).addListener('onModeChange', (event) => other.push(event.mode))
     const call = async (send: () => Promise<string>) => {
@@ -351,19 +351,19 @@ describe('the fake native user mode (N22-D54)', () => {
     }
     await call(() => mode.takeOver())
     expect(native.mode(1)).toBe('user')
-    expect(readModeReply(await native.forProcess(1).getMode())).toEqual({ kind: 'mode', mode: 'user' })
-    expect(readModeReply(await mode.getMode())).toEqual({ kind: 'mode', mode: 'user' })
+    expect(readModeReply(await native.forProcess(1).getMode())).toEqual({ kind: 'mode', mode: 'user', gen: 1 })
+    expect(readModeReply(await mode.getMode())).toEqual({ kind: 'mode', mode: 'user', gen: 1 })
     await call(() => mode.takeOver())
     await call(() => mode.resume())
     await call(() => mode.resume())
     expect(native.mode(1)).toBe('agent')
     expect(seen).toEqual([
-      'event:user',
-      'reply:{"kind":"mode","mode":"user"}',
-      'reply:{"kind":"mode","mode":"user"}',
-      'event:agent',
-      'reply:{"kind":"mode","mode":"agent"}',
-      'reply:{"kind":"mode","mode":"agent"}',
+      'event:user:1',
+      'reply:{"kind":"mode","mode":"user","gen":1}',
+      'reply:{"kind":"mode","mode":"user","gen":1}',
+      'event:agent:2',
+      'reply:{"kind":"mode","mode":"agent","gen":2}',
+      'reply:{"kind":"mode","mode":"agent","gen":2}',
     ])
     expect(other).toEqual([])
     expect(log.entries).toEqual([
@@ -389,8 +389,8 @@ describe('the fake native user mode (N22-D54)', () => {
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect({ atCall, atReply, seen, held: native.held() }).toEqual({
       atCall: ['user', 1],
-      atReply: ['reply:{"kind":"mode","mode":"user"}'],
-      seen: ['reply:{"kind":"mode","mode":"user"}', 'event:user'],
+      atReply: ['reply:{"kind":"mode","mode":"user","gen":1}'],
+      seen: ['reply:{"kind":"mode","mode":"user","gen":1}', 'event:user'],
       held: 0,
     })
   })
@@ -415,7 +415,7 @@ describe('the fake native user mode (N22-D54)', () => {
     await mode.resume().then(record)
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect({ seen, held: native.held() }).toEqual({
-      seen: ['reply:{"kind":"mode","mode":"user"}', 'event:user', 'reply:{"kind":"mode","mode":"agent"}', 'event:agent'],
+      seen: ['reply:{"kind":"mode","mode":"user","gen":1}', 'event:user', 'reply:{"kind":"mode","mode":"agent","gen":2}', 'event:agent'],
       held: 0,
     })
   })
@@ -425,7 +425,7 @@ describe('the fake native user mode (N22-D54)', () => {
     native.echoOrder('after_reply')
     const mode = native.modeFor(1)
     const seen: string[] = []
-    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}`))
+    mode.addListener('onModeChange', (event) => seen.push(`event:${event.mode}:${event.gen}`))
     await mode.takeOver()
     await new Promise<void>((resolve) => setImmediate(resolve))
     native.touchAfterReply()
@@ -433,11 +433,12 @@ describe('the fake native user mode (N22-D54)', () => {
     const atReply = { seen: [...seen], held: native.held(), mode: native.mode(1), reply: readModeReply(reply) }
     await new Promise<void>((resolve) => setImmediate(resolve))
     await new Promise<void>((resolve) => setImmediate(resolve))
-    expect({ atReply, seen, held: native.held(), mode: native.mode(1) }).toEqual({
-      atReply: { seen: ['event:user'], held: 2, mode: 'agent', reply: { kind: 'mode', mode: 'agent' } },
-      seen: ['event:user', 'event:agent', 'event:user'],
+    expect({ atReply, seen, held: native.held(), mode: native.mode(1), stamp: native.stamp(1) }).toEqual({
+      atReply: { seen: ['event:user:1'], held: 2, mode: 'agent', reply: { kind: 'mode', mode: 'agent', gen: 2 } },
+      seen: ['event:user:1', 'event:agent:2', 'event:user:3'],
       held: 0,
       mode: 'user',
+      stamp: { mode: 'user', gen: 3 },
     })
   })
 
@@ -462,7 +463,7 @@ describe('the fake native user mode (N22-D54)', () => {
     expect(readModeReply(await native.modeFor(1).takeOver())).toEqual({ kind: 'no_view' })
     expect(native.mode(1)).toBe('agent')
     expect(seen).toEqual([])
-    expect(readModeReply(await native.modeFor(1).takeOver())).toEqual({ kind: 'mode', mode: 'user' })
+    expect(readModeReply(await native.modeFor(1).takeOver())).toEqual({ kind: 'mode', mode: 'user', gen: 1 })
     native.failModeNext('no_view')
     expect(readModeReply(await native.modeFor(1).resume())).toEqual({ kind: 'no_view' })
     expect(native.mode(1)).toBe('user')
@@ -477,7 +478,7 @@ describe('the fake native user mode (N22-D54)', () => {
     await flush()
     expect(pending.done()).toBe(false)
     expect(native.mode(1)).toBe('user')
-    expect(readModeReply(await native.modeFor(1).resume())).toEqual({ kind: 'mode', mode: 'agent' })
+    expect(readModeReply(await native.modeFor(1).resume())).toEqual({ kind: 'mode', mode: 'agent', gen: 2 })
   })
 
   it('the mode is per process, and a new process starts in agent', async () => {
@@ -486,7 +487,7 @@ describe('the fake native user mode (N22-D54)', () => {
     expect([native.mode(1), native.mode(2)]).toEqual(['user', 'agent'])
     native.kill(1)
     expect(native.mode(3)).toBe('agent')
-    expect(readModeReply(await native.forProcess(3).getMode())).toEqual({ kind: 'mode', mode: 'agent' })
+    expect(readModeReply(await native.forProcess(3).getMode())).toEqual({ kind: 'mode', mode: 'agent', gen: 0 })
     await expect(native.modeFor(1).resume()).rejects.toThrow('killed')
     const step = createAgentBrowser(native.forProcess(3)).step(stepRequest([{ type: 'click', ref: 3 }]))
     native.release()

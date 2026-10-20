@@ -16,7 +16,7 @@ import {
   type TaskState,
   type TaskStatus,
 } from '../../agent/agent-contracts'
-import type { ModeReply } from '../../agent/browser/agentBrowser'
+import type { ModeReply, ModeStamp } from '../../agent/browser/agentBrowser'
 import type { AgentPhase, CancelStartOutcome, ControlAnswer, ControlRequest, StartOutcome, StartRequest, StepView } from '../../agent/client'
 
 export type AskKey = `ask:${string}:${string}`
@@ -193,7 +193,7 @@ export interface ModeCall {
   readonly seq: number
   readonly call: 'read' | 'take_over' | 'resume'
   readonly owner: ModeOwner
-  readonly event?: NativeMode
+  readonly event?: ModeStamp
 }
 
 export interface FeedLine {
@@ -242,6 +242,7 @@ export interface AgentUiState {
   readonly control: Control
   readonly modeCall: ModeCall | null
   readonly modeSeq: number
+  readonly modeGen: number
   readonly freeNotice: AskNotice | null
   readonly asks: readonly OpenAsk[]
   readonly knownChats: readonly string[]
@@ -275,7 +276,7 @@ export type SystemEvent =
   | { readonly type: 'snapshot'; readonly agent: AgentPhase; readonly chats: readonly ChatRead[] }
   | { readonly type: 'chats_known'; readonly chatIds: readonly string[]; readonly activeChatId: string | null }
   | { readonly type: 'view_mounted' }
-  | { readonly type: 'mode_changed'; readonly mode: NativeMode }
+  | { readonly type: 'mode_changed'; readonly mode: NativeMode; readonly gen: number }
   | { readonly type: 'mode_replied'; readonly seq: number; readonly reply: ModeReply }
   | { readonly type: 'consent_loaded'; readonly granted: boolean }
   | { readonly type: 'consent_saved'; readonly ok: boolean }
@@ -309,6 +310,7 @@ export function initialState(noticeReady: boolean): AgentUiState {
     control: { mode: 'unknown' },
     modeCall: null,
     modeSeq: 0,
+    modeGen: 0,
     freeNotice: null,
     asks: [],
     knownChats: [],

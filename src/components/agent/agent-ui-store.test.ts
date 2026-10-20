@@ -567,6 +567,57 @@ describe('the Debug choice log (round-2 item 11)', () => {
   it('without __DEV__, choose logs nothing', async () => {
     expect((await choiceLog()).logged).toEqual([])
   })
+
+  it('a mode event with no valid stamp changes nothing and logs agent_ui.mode_event_invalid (N22-R78)', async () => {
+    const rig = track(createRig())
+    const logged: string[] = []
+    const listeners: ((event: { mode: string; gen: number }) => void)[] = []
+    const { store } = await wired(rig, (process) => ({
+      native: {
+        ...rig.native.modeFor(process.id),
+        addListener: (_event, listener) => {
+          listeners.push(listener)
+          return { remove: () => undefined }
+        },
+      },
+      log: (event, fields) => {
+        if (event === 'agent_ui.mode_event_invalid') logged.push(`${event} ${JSON.stringify(fields)}`)
+      },
+    }))
+    store.viewMounted()
+    await rig.settle()
+    const read = store.getState()
+    for (const listener of listeners) listener({ mode: 'user', gen: Number.NaN })
+    for (const listener of listeners) listener({ mode: 'paused', gen: 1 })
+    expect({ same: store.getState() === read, logged }).toEqual({
+      same: true,
+      logged: ['agent_ui.mode_event_invalid {"event":"{\\"mode\\":\\"user\\",\\"gen\\":null}"}', 'agent_ui.mode_event_invalid {"event":"{\\"mode\\":\\"paused\\",\\"gen\\":1}"}'],
+    })
+  })
+
+  it('in a Debug build, each mode event and each mode reply logs its stamp, and a stale event logs accepted false (N22-R78)', async () => {
+    Reflect.set(globalThis, '__DEV__', true)
+    const rig = track(createRig())
+    const logged: string[] = []
+    const { store, process } = await wired(rig, () => ({
+      log: (event, fields) => {
+        if (event === 'agent_ui.mode_event' || event === 'agent_ui.mode_reply') logged.push(`${event} ${JSON.stringify({ ...fields, at: undefined })}`)
+      },
+    }))
+    rig.native.echoOrder('after_reply')
+    store.viewMounted()
+    await rig.settle()
+    rig.native.touchPage(process.id)
+    await rig.settle()
+    store.dispatch({ type: 'free_resume' })
+    await rig.settle()
+    expect(logged).toEqual([
+      'agent_ui.mode_reply {"seq":1,"reply":{"kind":"mode","mode":"agent","gen":0},"accepted":true}',
+      'agent_ui.mode_event {"mode":"user","gen":1,"accepted":true}',
+      'agent_ui.mode_reply {"seq":2,"reply":{"kind":"mode","mode":"agent","gen":2},"accepted":true}',
+      'agent_ui.mode_event {"mode":"agent","gen":2,"accepted":false}',
+    ])
+  })
 })
 
 describe.each(ECHO_ORDERS)('every control flow through the store and the rig, with the echo event %s (N22-D5, N22-D7, N22-D8, N22-D19 to N22-D22, N22-D29, N22-D41)', (order) => {
@@ -1039,9 +1090,9 @@ function startBatch(onStart: (chatId: string, store: AgentUiStore) => void = () 
     attachUi: () => () => undefined,
   }
   const native: AgentBrowserModeNative = {
-    takeOver: async () => JSON.stringify({ ok: true, value: 'user' }),
+    takeOver: async () => JSON.stringify({ ok: true, value: { mode: 'user', gen: 1 } }),
     resume: () => new Promise<string>((resolve) => resumes.push(resolve)),
-    getMode: async () => JSON.stringify({ ok: true, value: 'agent' }),
+    getMode: async () => JSON.stringify({ ok: true, value: { mode: 'agent', gen: 0 } }),
     addListener: () => ({ remove: () => undefined }),
   }
   const store = createAgentUiStore({ agent, native, consent: memoryConsent(true), debug: true, now: () => RIG_START_MS, openRun: (chatId) => calls.push(`open_run ${chatId}`), log: () => undefined })
@@ -1050,7 +1101,7 @@ function startBatch(onStart: (chatId: string, store: AgentUiStore) => void = () 
     store,
     calls,
     settle: (chatId, outcome) => settlers.get(chatId)?.(outcome),
-    replyResume: (mode) => resumes.shift()?.(JSON.stringify({ ok: true, value: mode })),
+    replyResume: (mode) => resumes.shift()?.(JSON.stringify({ ok: true, value: { mode, gen: 2 } })),
   }
 }
 

@@ -6,29 +6,44 @@ public enum BrowserMode: String, Codable, Equatable {
   case user
 }
 
+public struct ModeStamp: Codable, Equatable {
+  public let mode: BrowserMode
+  public let gen: Int
+
+  public init(mode: BrowserMode, gen: Int) {
+    self.mode = mode
+    self.gen = gen
+  }
+}
+
 public final class ModeState {
   private let lock = NSLock()
-  private var current: BrowserMode = .agent
-  private var observers: [(BrowserMode) -> Void] = []
+  private var current = ModeStamp(mode: .agent, gen: 0)
+  private var observers: [(ModeStamp) -> Void] = []
 
   public init() {}
 
-  public var mode: BrowserMode {
+  public var mode: BrowserMode { stamp.mode }
+
+  public var stamp: ModeStamp {
     lock.lock()
     defer { lock.unlock() }
     return current
   }
 
-  public func set(_ mode: BrowserMode) {
+  @discardableResult
+  public func set(_ mode: BrowserMode) -> ModeStamp {
     lock.lock()
-    let changed = current != mode
-    current = mode
+    let changed = current.mode != mode
+    if changed { current = ModeStamp(mode: mode, gen: current.gen + 1) }
+    let stamp = current
     let toNotify = observers
     lock.unlock()
-    if changed { toNotify.forEach { $0(mode) } }
+    if changed { toNotify.forEach { $0(stamp) } }
+    return stamp
   }
 
-  public func observe(_ observer: @escaping (BrowserMode) -> Void) {
+  public func observe(_ observer: @escaping (ModeStamp) -> Void) {
     lock.lock()
     observers.append(observer)
     lock.unlock()
