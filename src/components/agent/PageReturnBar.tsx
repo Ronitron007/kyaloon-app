@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { Text, View } from 'react-native'
 import { Button } from 'heroui-native'
-import { NO_RETURN_SWAP, returnActionOf, returnSlotOf, returnSwapOf, returnViewOf, returnWakeIn, type ReturnSwap } from './agent-ui-dock'
+import { NO_RETURN_SWAP, returnActionOf, returnSlotOf, returnViewOf, swapOf, type ReturnSwap } from './agent-ui-dock'
 import { returnOf, type AgentUiState } from './agent-ui-model'
 import { pressHandlers } from './agent-ui-trace'
+import { wakeIn } from './agent-ui-view'
 import { DockMarkFace } from './AgentDock'
 import { useAgentUiDispatch, useAgentUiSelector } from './AgentUiProvider'
 import { sameData } from './same-data'
@@ -15,9 +16,9 @@ export function PageReturnBar({ activeChatId }: { readonly activeChatId: string 
   const [kept, setKept] = useState<ReturnSwap>(NO_RETURN_SWAP)
   const [tick, setTick] = useState(0)
   const now = Date.now()
-  const swap = returnSwapOf(kept, returnSlotOf(target), now)
+  const swap = swapOf(kept, returnSlotOf(target), now)
   if (swap !== kept) setKept(swap)
-  const wake = returnWakeIn(swap, now)
+  const wake = wakeIn(swap.settleAt, now)
   useEffect(() => {
     if (wake === null) return
     const timer = setTimeout(() => setTick((value) => value + 1), wake)

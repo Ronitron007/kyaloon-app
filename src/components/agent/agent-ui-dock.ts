@@ -219,7 +219,7 @@ function slotOf(dock: DockShown, parts: LabelParts): SlotKey {
   return `${dock.key}|${parts.button?.action.kind ?? 'none'}`
 }
 
-function swapOf<K extends string>(swap: Swap<K>, key: K | null, now: number): Swap<K> {
+export function swapOf<K extends string>(swap: Swap<K>, key: K | null, now: number): Swap<K> {
   if (key === swap.key) return swap
   return { key, settleAt: key === null ? null : now + SWAP_INERT_MS }
 }
@@ -458,14 +458,6 @@ function slotOfTarget(target: ReturnTarget): ReturnSlot {
 
 export function returnSlotOf(target: ReturnTarget | null): ReturnSlot | null {
   return target === null ? null : slotOfTarget(target)
-}
-
-export function returnSwapOf(swap: ReturnSwap, slot: ReturnSlot | null, now: number): ReturnSwap {
-  return swapOf(swap, slot, now)
-}
-
-export function returnWakeIn(swap: ReturnSwap, now: number): number | null {
-  return wakeIn(swap.settleAt, now)
 }
 
 export function returnViewOf(target: ReturnTarget, swap: ReturnSwap, now: number): ReturnView {

@@ -23,10 +23,9 @@ import {
   NO_RETURN_SWAP,
   returnActionOf,
   returnSlotOf,
-  returnSwapOf,
   returnViewOf,
-  returnWakeIn,
   spotOf,
+  swapOf,
   uiActionOf,
   type CirclePlace,
   type DockGeometry,
@@ -41,7 +40,7 @@ import {
   type SlotSwap,
 } from './agent-ui-dock'
 import { askKey, dockOf, initialState, reduceAgentUi, type AgentUiState, type HandBackView, type ReturnTarget, type SystemEvent, type UiAction } from './agent-ui-model'
-import type { WatchTapBuilder } from './agent-ui-view'
+import { wakeIn, type WatchTapBuilder } from './agent-ui-view'
 
 const CHAT = 'chat-a'
 const T = 1_760_000_000_000
@@ -971,15 +970,15 @@ describe('the dock actions and the return bar', () => {
   it('a bar that appears, or whose wait changes, keeps every button off at 299 ms and on at 300 ms, and the same slot keeps the same swap (PS-D11)', () => {
     const running: ReturnTarget = { chatId: CHAT, wait: { kind: 'agent' }, status: 'running', step: null, elsewhere: false }
     const minimised: ReturnTarget = { ...running, wait: { kind: 'minimised', key: PAY } }
-    const appeared = returnSwapOf(NO_RETURN_SWAP, returnSlotOf(running), T)
-    const changed = returnSwapOf(appeared, returnSlotOf(minimised), T + 1_000)
+    const appeared = swapOf(NO_RETURN_SWAP, returnSlotOf(running), T)
+    const changed = swapOf(appeared, returnSlotOf(minimised), T + 1_000)
     const off = (target: ReturnTarget, swap: ReturnSwap, now: number) => returnViewOf(target, swap, now).buttons.map((button) => button.disabled)
     expect({
       appeared: [off(running, appeared, T + 299), off(running, appeared, T + 300)],
       changed: [off(minimised, changed, T + 1_299), off(minimised, changed, T + 1_300)],
-      same: returnSwapOf(changed, returnSlotOf(minimised), T + 5_000) === changed,
+      same: swapOf(changed, returnSlotOf(minimised), T + 5_000) === changed,
       stale: off(minimised, appeared, T + 5_000),
-      wake: [returnWakeIn(changed, T + 1_100), returnWakeIn(changed, T + 1_300)],
+      wake: [wakeIn(changed.settleAt, T + 1_100), wakeIn(changed.settleAt, T + 1_300)],
     }).toEqual({
       appeared: [[true], [false]],
       changed: [
