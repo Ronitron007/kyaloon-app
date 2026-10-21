@@ -15,3 +15,10 @@ export function scoreTone(score: number, rubricVersion: string | null | undefine
   if (fraction >= 0.5) return 'orange'
   return 'red'
 }
+
+export const SCORE_INK: Readonly<Record<ScoreTone, string>> = {
+  green: 'text-score-green-ink',
+  gold: 'text-score-gold-ink',
+  orange: 'text-score-orange-ink',
+  red: 'text-score-red-ink',
+}

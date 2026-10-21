@@ -27,6 +27,7 @@ export interface ChatHistoryEnvelope {
 
 export const RENDER_TOOL_MAP: Record<string, string> = {
   render_products: 'product_render',
+  render_answer_card: 'answer_card',
   show_product_recommendations: 'product_recommendations',
   show_product_detail: 'product_detail_inline',
   show_product_comparison: 'product_comparison_inline',
@@ -45,16 +46,25 @@ function decodedId(): string {
   return `decoded-${Date.now()}-${++decodedIdCounter}`
 }
 
+export function renderToolContent(toolName: string, input: Record<string, unknown>, toolUseId?: string): ToolUseContent {
+  const tool_type = RENDER_TOOL_MAP[toolName] ?? toolName
+  const id = toolUseId === undefined ? {} : { tool_use_id: toolUseId }
+  if (tool_type === 'answer_card') {
+    const parsed = parseContract('RenderAnswerCardInput', input)
+    return { tool_type, ...id, card: parsed.ok ? parsed.value : null }
+  }
+  return { tool_type, ...id, ...input } as unknown as ToolUseContent
+}
+
 export function renderToolToChatMessage(
   toolName: string,
   input: Record<string, unknown>,
   seq?: number,
 ): ChatMessage {
-  const tool_type = RENDER_TOOL_MAP[toolName] ?? toolName
   return {
     id: decodedId(),
     role: 'tool_use',
-    content: { tool_type, ...input } as unknown as ToolUseContent,
+    content: renderToolContent(toolName, input),
     status: 'sent',
     created_at: new Date().toISOString(),
     ...(seq !== undefined && { seq }),

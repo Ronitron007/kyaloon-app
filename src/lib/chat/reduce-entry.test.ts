@@ -68,6 +68,28 @@ describe('no duplicate rows', () => {
   })
 })
 
+describe('the answer card (render_answer_card)', () => {
+  const card = {
+    find_id: 'find_1',
+    outcome: 'no_fit',
+    headline: 'No product meets everything you asked for.',
+    items: [],
+    left_out: [{ reason: 'over ₹2,000', count: 7 }],
+    notes: [],
+  }
+
+  it('a live render_answer_card takes the place of its skeleton as one answer_card with the parsed card', () => {
+    let entry = reduceEntry(makeEmptyEntry(), { type: 'render_start', tool_use_id: 'a1', component: 'render_answer_card', seq: 7 }, T)
+    entry = reduceEntry(entry, { type: 'render', tool_use_id: 'a1', component: 'render_answer_card', input: card, seq: 7 }, T)
+    expect(entry.messages.map(message => message.content)).toStrictEqual([{ tool_type: 'answer_card', tool_use_id: 'a1', card }])
+  })
+
+  it('a live render_answer_card that fails RenderAnswerCardInput gives an answer_card with card null', () => {
+    const entry = reduceEntry(makeEmptyEntry(), { type: 'render', tool_use_id: 'a1', component: 'render_answer_card', input: { ...card, outcome: 'maybe' }, seq: 7 }, T)
+    expect(entry.messages.map(message => message.content)).toStrictEqual([{ tool_type: 'answer_card', tool_use_id: 'a1', card: null }])
+  })
+})
+
 describe('reduceRunEvent (N21-D53)', () => {
   it('adds the text of a run to a loaded chat under the run turn_id, and leaves a chat that is not loaded alone', () => {
     const chats = new Map([['chat-1', withMessages([history])]])

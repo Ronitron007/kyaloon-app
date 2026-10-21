@@ -1,4 +1,4 @@
-import type { StartPurchaseTaskResult } from '../agent/agent-contracts'
+import type { RenderAnswerCardInput, StartPurchaseTaskResult } from '../agent/agent-contracts'
 import type { AgentStep, AgentStepsContent } from './chat/agent-steps'
 
 export interface ChatMetadata {
@@ -173,8 +173,15 @@ export interface StartPurchaseTaskContent {
   result?: StartPurchaseTaskResult['status']
 }
 
+export interface AnswerCardContent {
+  tool_type: 'answer_card'
+  tool_use_id?: string
+  card: RenderAnswerCardInput | null
+}
+
 export type ToolUseContent =
   | ProductRenderContent
+  | AnswerCardContent
   | SupplementSuggestionsContent
   | UserProfileFormContent
   | UserProfileFormSubmissionContent
