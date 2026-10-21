@@ -183,4 +183,23 @@ describe('claimText', () => {
       'Grains: 1,00,00,00,00,000',
     ])
   })
+
+  it('picks the form of a number from its rounded value, so a value that rounds onto a limit looks like the limit', () => {
+    const amount = (num: number, unit: string): Claim => ({ attribute: 'x', label: 'X', unit, comparator: 'eq', value: { shape: 'amount', num, unit } })
+    expect([
+      amount(9.999e-7, 'g'),
+      amount(1e-6, 'g'),
+      amount(999999999999.999, 'g'),
+      amount(1e12, 'g'),
+      amount(99999999999999.9, 'paise'),
+      amount(1e14, 'paise'),
+    ].map(claimText)).toEqual([
+      'X: 0.000001 g',
+      'X: 0.000001 g',
+      'X: 1.00e+12 g',
+      'X: 1.00e+12 g',
+      'X: ₹1.00e+12',
+      'X: ₹1.00e+12',
+    ])
+  })
 })

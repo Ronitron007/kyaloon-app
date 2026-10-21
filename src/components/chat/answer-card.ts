@@ -72,10 +72,18 @@ function decimalsFor(magnitude: number): number {
   return 2 - Math.floor(Math.log10(magnitude))
 }
 
+function isTiny(magnitude: number): boolean {
+  return magnitude !== 0 && Number(magnitude.toExponential(2)) < SMALLEST_FIXED
+}
+
+function isHuge(magnitude: number): boolean {
+  return Number(magnitude.toFixed(2)) >= GROUPED_LIMIT
+}
+
 function numberText(num: number): string {
-  const magnitude = Math.abs(num)
   if (!Number.isFinite(num)) return String(num)
-  if (magnitude >= GROUPED_LIMIT || (magnitude !== 0 && magnitude < SMALLEST_FIXED)) return num.toPrecision(3)
+  const magnitude = Math.abs(num)
+  if (isTiny(magnitude) || isHuge(magnitude)) return num.toExponential(2)
   const [whole = '0', fraction = ''] = magnitude.toFixed(decimalsFor(magnitude)).split('.')
   const kept = fraction.replace(/0+$/, '')
   const digits = kept === '' ? inrDigits(Number(whole)) : `${inrDigits(Number(whole))}.${kept}`
@@ -84,7 +92,7 @@ function numberText(num: number): string {
 
 function rupeeText(paise: number): string {
   const amount = Math.abs(paise) / 100
-  const text = amount >= GROUPED_LIMIT ? `₹${amount.toPrecision(3)}` : rupees(amount)
+  const text = isHuge(amount) ? `₹${amount.toExponential(2)}` : rupees(amount)
   return paise < 0 && text !== rupees(0) ? `-${text}` : text
 }
 
