@@ -195,7 +195,7 @@ describe('the answer card in history', () => {
       seq: 4,
       content: fixtures.map((fixture, index) => ({ type: 'tool_use', id: `toolu_${index}`, name: 'render_answer_card', input: fixture.input })),
     }])
-    expect([fixtures.length, fixtures.filter(fixture => fixture.valid).length]).toEqual([22, 5])
+    expect([fixtures.length, fixtures.filter(fixture => fixture.valid).length]).toEqual([28, 6])
     expect(rows).toStrictEqual(fixtures.map(fixture => ({ tool_type: 'answer_card', card: fixture.valid ? fixture.input : null })))
   })
 })
