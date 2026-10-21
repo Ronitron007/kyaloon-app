@@ -1,7 +1,7 @@
 import type { RenderAnswerCardInput } from '../../agent/agent-contracts'
 import type { SafetyStatus } from '../../lib/chat-types'
 import { scoreOutOf, scoreTone, type ScoreTone } from '../../lib/score-scale'
-import { rupees } from '../agent/agent-ui-view'
+import { inrDigits, rupees } from '../agent/agent-ui-view'
 
 export type AnswerItem = RenderAnswerCardInput['items'][number]
 type AnswerPrice = NonNullable<AnswerItem['price']>
@@ -64,8 +64,17 @@ const BOUND_TEXT: Readonly<Record<'gte' | 'lte' | 'gt' | 'lt', string>> = {
   lt: 'less than',
 }
 
+function decimalsFor(magnitude: number): number {
+  if (magnitude === 0 || magnitude >= 0.01) return 2
+  return Math.min(20, 1 - Math.floor(Math.log10(magnitude)))
+}
+
 function numberText(num: number): string {
-  return String(Math.round(num * 100) / 100)
+  const magnitude = Math.abs(num)
+  const [whole = '0', fraction = ''] = magnitude.toFixed(decimalsFor(magnitude)).split('.')
+  const kept = fraction.replace(/0+$/, '')
+  const digits = kept === '' ? inrDigits(Number(whole)) : `${inrDigits(Number(whole))}.${kept}`
+  return num < 0 && digits !== '0' ? `-${digits}` : digits
 }
 
 function daysText(days: number): string {
@@ -73,7 +82,7 @@ function daysText(days: number): string {
 }
 
 function amountText(num: number, unit: string): string {
-  if (unit === 'paise') return rupees(num / 100)
+  if (unit === 'paise') return num < 0 ? `-${rupees(-num / 100)}` : rupees(num / 100)
   if (unit === 'd') return daysText(num)
   if (unit === '%') return `${numberText(num)}%`
   if (unit === '1' || unit.startsWith('{')) return numberText(num)

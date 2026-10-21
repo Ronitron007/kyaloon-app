@@ -121,7 +121,7 @@ describe('claimText', () => {
       'Share of the dose: 0.33',
       'Isolate share: at least 0.8',
       'Vitamin K2: 400 mcg',
-      'Vitamin D3: less than 2000 IU',
+      'Vitamin D3: less than 2,000 IU',
       'Capsules: 60',
       'Fat: more than 12.5%',
       'Shelf life: 30 days',
@@ -136,5 +136,26 @@ describe('claimText', () => {
       { attribute: 'diet_vegan', label: 'Vegan', comparator: 'eq', value: { shape: 'flag', on: false } },
     ]
     expect(claims.map(claimText)).toEqual(['Zinc: at least 10 mg', 'Sugar: at most 1 g', 'Course: 1 day', 'Vegan: No'])
+  })
+
+  it('puts the minus sign before the rupee sign, keeps the digits of a small amount, and groups a large amount as Indian digits', () => {
+    const claims: Claim[] = [
+      { attribute: 'price_change', label: 'Price change', unit: 'paise', comparator: 'eq', value: { shape: 'amount', num: -50, unit: 'paise' } },
+      { attribute: 'selenium', label: 'Selenium', unit: 'mg', comparator: 'eq', value: { shape: 'amount', num: 0.004, unit: 'mg' } },
+      { attribute: 'vitamin_b12', label: 'Vitamin B12', unit: 'mg', comparator: 'gte', value: { shape: 'amount', num: 0.0024, unit: 'mg' } },
+      { attribute: 'cfu', label: 'Live cultures', unit: '[CFU]', comparator: 'gte', value: { shape: 'amount', num: 123456789, unit: '[CFU]' } },
+      { attribute: 'net_carbs', label: 'Net carbs', unit: 'g', comparator: 'eq', value: { shape: 'amount', num: -2.5, unit: 'g' } },
+      { attribute: 'protein_range', label: 'Protein', unit: 'g', comparator: 'between', value: { shape: 'range', low: 0.005, high: 1234.567, unit: 'g' } },
+      { attribute: 'zero_sugar', label: 'Sugar', unit: 'g', comparator: 'eq', value: { shape: 'amount', num: 0, unit: 'g' } },
+    ]
+    expect(claims.map(claimText)).toEqual([
+      'Price change: -₹0.50',
+      'Selenium: 0.004 mg',
+      'Vitamin B12: at least 0.0024 mg',
+      'Live cultures: at least 12,34,56,789 CFU',
+      'Net carbs: -2.5 g',
+      'Protein: 0.005 g to 1,234.57 g',
+      'Sugar: 0 g',
+    ])
   })
 })
