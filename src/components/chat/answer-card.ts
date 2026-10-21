@@ -64,25 +64,35 @@ const BOUND_TEXT: Readonly<Record<'gte' | 'lte' | 'gt' | 'lt', string>> = {
   lt: 'less than',
 }
 
+const GROUPED_LIMIT = 1e12
+
 function decimalsFor(magnitude: number): number {
-  if (magnitude === 0 || magnitude >= 0.01) return 2
-  return Math.min(20, 1 - Math.floor(Math.log10(magnitude)))
+  if (magnitude === 0 || magnitude >= 1) return 2
+  return Math.min(20, 2 - Math.floor(Math.log10(magnitude)))
 }
 
 function numberText(num: number): string {
   const magnitude = Math.abs(num)
+  if (!Number.isFinite(num) || magnitude >= GROUPED_LIMIT) return String(num)
   const [whole = '0', fraction = ''] = magnitude.toFixed(decimalsFor(magnitude)).split('.')
   const kept = fraction.replace(/0+$/, '')
   const digits = kept === '' ? inrDigits(Number(whole)) : `${inrDigits(Number(whole))}.${kept}`
   return num < 0 && digits !== '0' ? `-${digits}` : digits
 }
 
+function rupeeText(paise: number): string {
+  const amount = Math.abs(paise) / 100
+  const text = amount >= GROUPED_LIMIT ? `₹${String(amount)}` : rupees(amount)
+  return paise < 0 && text !== rupees(0) ? `-${text}` : text
+}
+
 function daysText(days: number): string {
-  return `${numberText(days)} ${days === 1 ? 'day' : 'days'}`
+  const text = numberText(days)
+  return `${text} ${text === '1' ? 'day' : 'days'}`
 }
 
 function amountText(num: number, unit: string): string {
-  if (unit === 'paise') return num < 0 ? `-${rupees(-num / 100)}` : rupees(num / 100)
+  if (unit === 'paise') return rupeeText(num)
   if (unit === 'd') return daysText(num)
   if (unit === '%') return `${numberText(num)}%`
   if (unit === '1' || unit.startsWith('{')) return numberText(num)

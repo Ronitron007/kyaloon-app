@@ -118,7 +118,7 @@ describe('claimText', () => {
     ]
     expect(claims.map(claimText)).toEqual([
       'Price per pack: at most ₹2,000',
-      'Share of the dose: 0.33',
+      'Share of the dose: 0.333',
       'Isolate share: at least 0.8',
       'Vitamin K2: 400 mcg',
       'Vitamin D3: less than 2,000 IU',
@@ -156,6 +156,27 @@ describe('claimText', () => {
       'Net carbs: -2.5 g',
       'Protein: 0.005 g to 1,234.57 g',
       'Sugar: 0 g',
+    ])
+  })
+
+  it('keeps three digits under 1, writes a huge or endless value as JavaScript does, drops the sign of a price that rounds to zero, and names one shown day as day', () => {
+    const claims: Claim[] = [
+      { attribute: 'iodine', label: 'Iodine', unit: 'mg', comparator: 'eq', value: { shape: 'amount', num: 0.012, unit: 'mg' } },
+      { attribute: 'copper', label: 'Copper', unit: 'mg', comparator: 'eq', value: { shape: 'amount', num: 0.555, unit: 'mg' } },
+      { attribute: 'spores', label: 'Spores', unit: 'g', comparator: 'eq', value: { shape: 'amount', num: 1e21, unit: 'g' } },
+      { attribute: 'share', label: 'Share', unit: '%', comparator: 'eq', value: { shape: 'ratio', a: 1e308, b: 1e-308 } },
+      { attribute: 'rebate', label: 'Rebate', unit: 'paise', comparator: 'eq', value: { shape: 'amount', num: -0.4, unit: 'paise' } },
+      { attribute: 'course', label: 'Course', comparator: 'eq', value: { shape: 'span', days: 1.001 } },
+      { attribute: 'price_cap', label: 'Price cap', unit: 'paise', comparator: 'lte', value: { shape: 'amount', num: 2e15, unit: 'paise' } },
+    ]
+    expect(claims.map(claimText)).toEqual([
+      'Iodine: 0.012 mg',
+      'Copper: 0.555 mg',
+      'Spores: 1e+21 g',
+      'Share: Infinity%',
+      'Rebate: ₹0',
+      'Course: 1 day',
+      'Price cap: at most ₹20000000000000',
     ])
   })
 })
