@@ -159,7 +159,7 @@ describe('claimText', () => {
     ])
   })
 
-  it('keeps three digits under 1, writes a huge or endless value as JavaScript does, drops the sign of a price that rounds to zero, and names one shown day as day', () => {
+  it('keeps three digits under 1, writes a tiny or huge value with three digits and a power of ten, writes an endless value as JavaScript does, drops the sign of a price that rounds to zero, and names one shown day as day', () => {
     const claims: Claim[] = [
       { attribute: 'iodine', label: 'Iodine', unit: 'mg', comparator: 'eq', value: { shape: 'amount', num: 0.012, unit: 'mg' } },
       { attribute: 'copper', label: 'Copper', unit: 'mg', comparator: 'eq', value: { shape: 'amount', num: 0.555, unit: 'mg' } },
@@ -167,16 +167,20 @@ describe('claimText', () => {
       { attribute: 'share', label: 'Share', unit: '%', comparator: 'eq', value: { shape: 'ratio', a: 1e308, b: 1e-308 } },
       { attribute: 'rebate', label: 'Rebate', unit: 'paise', comparator: 'eq', value: { shape: 'amount', num: -0.4, unit: 'paise' } },
       { attribute: 'course', label: 'Course', comparator: 'eq', value: { shape: 'span', days: 1.001 } },
-      { attribute: 'price_cap', label: 'Price cap', unit: 'paise', comparator: 'lte', value: { shape: 'amount', num: 2e15, unit: 'paise' } },
+      { attribute: 'price_cap', label: 'Price cap', unit: 'paise', comparator: 'lte', value: { shape: 'amount', num: 1e23, unit: 'paise' } },
+      { attribute: 'trace', label: 'Trace', unit: 'mg', comparator: 'eq', value: { shape: 'amount', num: 1e-21, unit: 'mg' } },
+      { attribute: 'grains', label: 'Grains', comparator: 'eq', value: { shape: 'amount', num: 1e11, unit: '{count}' } },
     ]
     expect(claims.map(claimText)).toEqual([
       'Iodine: 0.012 mg',
       'Copper: 0.555 mg',
-      'Spores: 1e+21 g',
+      'Spores: 1.00e+21 g',
       'Share: Infinity%',
       'Rebate: ₹0',
       'Course: 1 day',
-      'Price cap: at most ₹20000000000000',
+      'Price cap: at most ₹1.00e+21',
+      'Trace: 1.00e-21 mg',
+      'Grains: 1,00,00,00,00,000',
     ])
   })
 })

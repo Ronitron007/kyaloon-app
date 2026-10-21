@@ -65,15 +65,17 @@ const BOUND_TEXT: Readonly<Record<'gte' | 'lte' | 'gt' | 'lt', string>> = {
 }
 
 const GROUPED_LIMIT = 1e12
+const SMALLEST_FIXED = 1e-6
 
 function decimalsFor(magnitude: number): number {
   if (magnitude === 0 || magnitude >= 1) return 2
-  return Math.min(20, 2 - Math.floor(Math.log10(magnitude)))
+  return 2 - Math.floor(Math.log10(magnitude))
 }
 
 function numberText(num: number): string {
   const magnitude = Math.abs(num)
-  if (!Number.isFinite(num) || magnitude >= GROUPED_LIMIT) return String(num)
+  if (!Number.isFinite(num)) return String(num)
+  if (magnitude >= GROUPED_LIMIT || (magnitude !== 0 && magnitude < SMALLEST_FIXED)) return num.toPrecision(3)
   const [whole = '0', fraction = ''] = magnitude.toFixed(decimalsFor(magnitude)).split('.')
   const kept = fraction.replace(/0+$/, '')
   const digits = kept === '' ? inrDigits(Number(whole)) : `${inrDigits(Number(whole))}.${kept}`
@@ -82,7 +84,7 @@ function numberText(num: number): string {
 
 function rupeeText(paise: number): string {
   const amount = Math.abs(paise) / 100
-  const text = amount >= GROUPED_LIMIT ? `₹${String(amount)}` : rupees(amount)
+  const text = amount >= GROUPED_LIMIT ? `₹${amount.toPrecision(3)}` : rupees(amount)
   return paise < 0 && text !== rupees(0) ? `-${text}` : text
 }
 
