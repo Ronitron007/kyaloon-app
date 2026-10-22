@@ -175,3 +175,27 @@ describe('the Start card in history', () => {
     expect(rows).toStrictEqual([{ tool_type: 'start_purchase_task', tool_use_id: 'toolu_1' }])
   })
 })
+
+const toolInputExamples = import.meta.glob<string>('../../agent/contracts/examples/tool-inputs.json', { eager: true, import: 'default', query: '?raw' })
+
+function answerCardFixtures(): Array<{ valid: boolean; input: unknown }> {
+  const fixtures: unknown = JSON.parse(Object.values(toolInputExamples)[0] ?? '[]')
+  if (!Array.isArray(fixtures)) return []
+  return fixtures.flatMap((fixture: unknown) => {
+    if (typeof fixture !== 'object' || fixture === null || !('schema' in fixture) || fixture.schema !== 'RenderAnswerCardInput') return []
+    return 'valid' in fixture && typeof fixture.valid === 'boolean' && 'input' in fixture ? [{ valid: fixture.valid, input: fixture.input }] : []
+  })
+}
+
+describe('the answer card in history', () => {
+  it('a render_answer_card tool_use decodes to one answer_card: the parsed card for each accepted fixture, card null for each refused one', () => {
+    const fixtures = answerCardFixtures()
+    const rows = toolRows([{
+      role: 'assistant',
+      seq: 4,
+      content: fixtures.map((fixture, index) => ({ type: 'tool_use', id: `toolu_${index}`, name: 'render_answer_card', input: fixture.input })),
+    }])
+    expect([fixtures.length, fixtures.filter(fixture => fixture.valid).length]).toEqual([28, 6])
+    expect(rows).toStrictEqual(fixtures.map(fixture => ({ tool_type: 'answer_card', card: fixture.valid ? fixture.input : null })))
+  })
+})

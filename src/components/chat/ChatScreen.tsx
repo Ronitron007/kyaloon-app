@@ -31,6 +31,7 @@ import { ProductSheet } from './ProductSheet'
 import { ScrollToEndButton } from './ScrollToEndButton'
 import { useStickToEnd } from './useStickToEnd'
 import {
+  AnswerCard,
   ConversationStartersCard,
   MultipleChoiceCard,
   ProductComparisonCard,
@@ -67,6 +68,8 @@ function ChatTool({ message, pendingId, onSend, tap }: { message: ChatMessage; p
   switch (content.tool_type) {
     case 'product_render':
       return <ProductRenderCard content={content} tap={tap} />
+    case 'answer_card':
+      return <AnswerCard content={content} tap={tap} />
     case 'product_recommendations':
       return <ProductRecommendationsCard content={content} tap={tap} />
     case 'product_detail_inline':

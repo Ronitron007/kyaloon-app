@@ -21,7 +21,7 @@ concurrency:
 env:
     # The selected immutable release. Change it only in a deliberate mirror-update PR,
     # together with the mirror files.
-    AGENT_CONTRACTS_RELEASE: e6c41426d503fcc1b60dc15c77f144930221735b
+    AGENT_CONTRACTS_RELEASE: 2d0eebcd4a2eadef2e8b16e420a8277862b45305
 
 jobs:
     contracts:

@@ -4,14 +4,7 @@ import { BottomSheet, Button, Chip, Spinner } from 'heroui-native'
 import { fetchProductSheet } from '../../lib/catalog-api'
 import type { ChatProductContext } from '../../lib/chat-types'
 import { PRODUCT_LOAD_FAILED, PRODUCT_MISSING, TRY_AGAIN } from '../../lib/mentions/rules'
-import { scoreOutOf, scoreTone, type ScoreTone } from '../../lib/score-scale'
-
-const SCORE_INK: Record<ScoreTone, string> = {
-  green: 'text-score-green-ink',
-  gold: 'text-score-gold-ink',
-  orange: 'text-score-orange-ink',
-  red: 'text-score-red-ink',
-}
+import { SCORE_INK, scoreOutOf, scoreTone } from '../../lib/score-scale'
 
 type SheetState =
   | { status: 'loading' }

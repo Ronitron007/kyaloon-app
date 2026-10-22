@@ -43,4 +43,9 @@ describe('workerFrameToEvent device tools (N21-D29)', () => {
     expect(workerFrameToEvent({ type: 'tool_use_start', seq: 11, tool_use_id: 'tu_12_0', name: 'show_product_detail' }))
       .toEqual({ type: 'render_start', tool_use_id: 'tu_12_0', component: 'show_product_detail', seq: 11 })
   })
+
+  it('a render_answer_card block_end gives a render event, as a render_products block_end does', () => {
+    expect(workerFrameToEvent({ type: 'block_end', seq: 9, block: { type: 'tool_use', id: 'tu_9_0', name: 'render_answer_card', input: { find_id: 'find_1' } } }))
+      .toEqual({ type: 'render', tool_use_id: 'tu_9_0', component: 'render_answer_card', input: { find_id: 'find_1' }, seq: 9 })
+  })
 })

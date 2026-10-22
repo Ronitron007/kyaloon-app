@@ -3,6 +3,7 @@ import { Image, Linking, Pressable, Text, View } from 'react-native'
 import { Button, Card, Input, Skeleton, TextField } from 'heroui-native'
 import type {
   ActivityLevel,
+  AnswerCardContent,
   ChatProductContext,
   ComparisonProduct,
   ConversationStartersContent,
@@ -19,6 +20,8 @@ import type {
 } from '../../lib/chat-types'
 import { apiBase } from '../../lib/api-base'
 import { fetchProductSheet } from '../../lib/catalog-api'
+import { SCORE_INK } from '../../lib/score-scale'
+import { ANSWER_NOT_SHOWN, claimText, laneLabel, leftOutLines, priceText, scoreOf, verdictOf, type AnswerItem } from './answer-card'
 import { QUICK_STORE_HINT, productTapOf, type QuickStore } from './product-tap'
 
 export interface ProductTapContext {
@@ -42,9 +45,9 @@ function Shell({ title, children }: { title?: string; children: ReactNode }) {
   )
 }
 
-function ProductBody({ product, verdict, tap }: { product: ChatProductContext; verdict?: string; tap: ProductTapContext }) {
+function ProductBody({ product, verdict, facts, tap }: { product: ChatProductContext; verdict?: string; facts?: ReactNode; tap: ProductTapContext }) {
   const price = tap.store === null ? product.primary_buy_link?.price_inr : null
-  const facts = [
+  const fetchedFacts = [
     product.final_score != null ? `Score ${product.final_score}` : null,
     product.safety_status,
     price != null ? `₹${price}` : null,
@@ -68,7 +71,7 @@ function ProductBody({ product, verdict, tap }: { product: ChatProductContext; v
       <View className="flex-1 gap-0.5">
         <Text className="text-xs text-field-placeholder">{product.brand}</Text>
         <Text className="text-[15px] font-semibold text-foreground">{product.product_name}</Text>
-        <Text className="text-xs text-muted">{facts}</Text>
+        {facts ?? <Text className="text-xs text-muted">{fetchedFacts}</Text>}
         {verdict ? <Text className="text-[13px] text-muted">{verdict}</Text> : null}
         {tap.store === null ? null : <Text className="text-[13px] font-semibold text-accent">{QUICK_STORE_HINT[tap.store]}</Text>}
       </View>
@@ -76,7 +79,7 @@ function ProductBody({ product, verdict, tap }: { product: ChatProductContext; v
   )
 }
 
-function RemoteProduct({ id, verdict, tap }: { id: string; verdict?: string; tap: ProductTapContext }) {
+function RemoteProduct({ id, verdict, facts, tap }: { id: string; verdict?: string; facts?: ReactNode; tap: ProductTapContext }) {
   const [product, setProduct] = useState<ChatProductContext | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -90,9 +93,16 @@ function RemoteProduct({ id, verdict, tap }: { id: string; verdict?: string; tap
     })
     return () => controller.abort()
   }, [id])
-  if (failed) return <Text className="text-field-placeholder">Couldn't load this product.</Text>
+  if (failed) {
+    return (
+      <View className="gap-0.5">
+        <Text className="text-field-placeholder">Couldn't load this product.</Text>
+        {facts}
+      </View>
+    )
+  }
   if (!product) return <Skeleton className="h-[72px] rounded-lg" />
-  return <ProductBody product={product} verdict={verdict} tap={tap} />
+  return <ProductBody product={product} verdict={verdict} facts={facts} tap={tap} />
 }
 
 export function ProductRenderCard({ content, tap = OPEN_LINK }: { content: ProductRenderContent; tap?: ProductTapContext }) {
@@ -206,6 +216,53 @@ export function SafetyVerdictCard({ content }: { content: SafetyVerdictContent }
       <Text className="text-muted">{content.summary}</Text>
       <Text className="text-field-placeholder">Evidence: {content.evidence_level}</Text>
       {content.recommendation ? <Text className="text-foreground">{content.recommendation}</Text> : null}
+    </Shell>
+  )
+}
+
+function AnswerItemView({ item, tap }: { item: AnswerItem; tap: ProductTapContext }) {
+  const score = scoreOf(item.eval_final)
+  const facts = (
+    <Text className="text-xs text-muted">
+      {tap.store === null ? `${priceText(item.price)} · ` : null}
+      <Text className={score.tone === null ? undefined : `font-semibold ${SCORE_INK[score.tone]}`}>{score.text}</Text>
+      {` · ${laneLabel(item.lane)}`}
+    </Text>
+  )
+  return (
+    <View className="gap-1">
+      <RemoteProduct id={item.product_id} facts={facts} tap={tap} />
+      {item.claims.map(claim => (
+        <Text key={claim.attribute} className="text-[13px] text-foreground">{claimText(claim)}</Text>
+      ))}
+      {item.conditions.map(condition => {
+        const verdict = verdictOf(condition.verdict)
+        return (
+          <View key={condition.id} className="gap-0.5">
+            <Text className="text-[13px] text-foreground">
+              {`${condition.label}: `}
+              <Text className={`font-semibold ${STATUS_CLASS[verdict.status]}`}>{verdict.label}</Text>
+            </Text>
+            {condition.evidence.map((evidence, index) => (
+              <Text key={index} className="text-xs text-muted">{evidence.text}</Text>
+            ))}
+          </View>
+        )
+      })}
+    </View>
+  )
+}
+
+export function AnswerCard({ content, tap = OPEN_LINK }: { content: AnswerCardContent; tap?: ProductTapContext }) {
+  const card = content.card
+  if (card === null) return <Text className="text-field-placeholder">{ANSWER_NOT_SHOWN}</Text>
+  return (
+    <Shell title={card.headline}>
+      {card.items.map(item => <AnswerItemView key={item.product_id} item={item} tap={tap} />)}
+      {leftOutLines(card.left_out).map((line, index) => (
+        <Text key={index} className="text-xs text-field-placeholder">{line}</Text>
+      ))}
+      {card.notes.map((note, index) => <Text key={index} className="italic text-muted">{note}</Text>)}
     </Shell>
   )
 }

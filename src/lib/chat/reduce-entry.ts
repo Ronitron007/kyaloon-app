@@ -1,8 +1,8 @@
 import type { AgentStep } from './agent-steps'
 import { applyAgentStep, stepFromAgentActivity, stepFromToolProgress } from './agent-steps'
-import type { ChatEntry, ChatMessage, ToolUseContent } from '../chat-types'
-import { RENDER_TOOL_MAP } from './history-decode'
-import type { ChatStreamEvent, RenderEvent, RunEvent } from './stream/events'
+import type { ChatEntry, ChatMessage } from '../chat-types'
+import { renderToolContent } from './history-decode'
+import type { ChatStreamEvent, RunEvent } from './stream/events'
 import { TRACE_ENABLED } from '../trace-flag'
 
 let localIdCounter = 0
@@ -85,11 +85,6 @@ export function appendAssistantBlock(
     if (sameSeq || text.startsWith(currentText)) return replaceAt(prev, index, text, seq)
   }
   return [...prev, bubble(text, turnId, kind, seq, true)]
-}
-
-function renderEventToToolUseContent(event: RenderEvent): ToolUseContent {
-  const tool_type = RENDER_TOOL_MAP[event.component] ?? event.component
-  return { tool_type, tool_use_id: event.tool_use_id, ...event.input } as unknown as ToolUseContent
 }
 
 function stampTurnStart(entry: ChatEntry, turnId: string, now: number): ChatEntry {
@@ -191,7 +186,7 @@ export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: st
     }
     case 'render': {
       next = closeOpenReasoning(next, turnId, now)
-      const content = renderEventToToolUseContent(event)
+      const content = renderToolContent(event.component, event.input, event.tool_use_id)
       const idx = next.messages.findIndex(
         (message) => message.role === 'tool_use' && typeof message.content !== 'string'
           && 'tool_use_id' in message.content && message.content.tool_use_id === event.tool_use_id,
