@@ -212,7 +212,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
 
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     let id = ObjectIdentifier(webView)
-    dialogs.end(webView, .processTerminated)
+    dialogs.end(webView)
     terminated.insert(id)
     for (key, entry) in pending where entry.webView == id {
       pending.removeValue(forKey: key)
@@ -241,7 +241,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
         return .cancel
       }
       mainFrameMethod[ObjectIdentifier(webView)] = navigationAction.request.httpMethod ?? "GET"
-      dialogs.end(webView, .navigation)
+      dialogs.end(webView)
     }
     return .allow
   }
@@ -330,7 +330,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
 
   private func discard(_ webView: WKWebView) {
     let id = ObjectIdentifier(webView)
-    dialogs.end(webView, .tabClosed)
+    dialogs.end(webView)
     webView.navigationDelegate = nil
     webView.uiDelegate = nil
     webView.stopLoading()
@@ -354,7 +354,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
     let outcome: DeadlineOutcome<LoadOutcome> = Deadline.wait(milliseconds: deadlineMs) { finish in
       DispatchQueue.main.async {
         let webView = self.tabs[self.active].webView
-        self.dialogs.end(webView, .navigation)
+        self.dialogs.end(webView)
         let navigation = start(webView)
         if let navigation {
           self.pending[ObjectIdentifier(navigation)] = (ObjectIdentifier(webView), finish)
@@ -383,10 +383,6 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
   private func resolve(_ navigation: WKNavigation?, _ outcome: LoadOutcome) {
     guard let navigation else { return }
     pending.removeValue(forKey: ObjectIdentifier(navigation))?.finish(outcome)
-  }
-
-  private func onMain<T>(_ body: @escaping () -> T) -> T {
-    Thread.isMainThread ? body() : DispatchQueue.main.sync(execute: body)
   }
 }
 

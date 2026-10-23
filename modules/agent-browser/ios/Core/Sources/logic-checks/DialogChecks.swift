@@ -62,14 +62,12 @@ func dialogAnswerChecks(_ c: Checker) {
   var delivered: [DialogReply] = []
   let answer = DialogAnswer(kind: .confirm) { delivered.append($0) }
   c.equal("dialog answer: the first end delivers its reply", answer.finish(.answered(.confirm(true))), true)
-  c.equal("dialog answer: a second end delivers nothing", answer.finish(.expired), false)
+  c.equal("dialog answer: a second end delivers nothing", answer.finish(.unanswered), false)
   c.equal("dialog answer: the handler gets exactly one reply", delivered, [.confirm(true)])
 
-  for end in [DialogEnd.navigation, .tabClosed, .processTerminated, .cleared, .expired, .background, .tabBusy] {
-    var replies: [DialogReply] = []
-    DialogAnswer(kind: .prompt) { replies.append($0) }.finish(end)
-    c.equal("dialog answer: \(end) gives a prompt its default answer null", replies, [.prompt(nil)])
-  }
+  var unanswered: [DialogReply] = []
+  DialogAnswer(kind: .prompt) { unanswered.append($0) }.finish(.unanswered)
+  c.equal("dialog answer: an end with no answer gives a prompt its default answer null", unanswered, [.prompt(nil)])
 
   var dropped: [DialogReply] = []
   do { _ = DialogAnswer(kind: .confirm) { dropped.append($0) } }
@@ -81,7 +79,7 @@ func dialogAnswerChecks(_ c: Checker) {
 
   let calls = Counter()
   let racing = DialogAnswer(kind: .alert) { _ in calls.increment() }
-  DispatchQueue.concurrentPerform(iterations: 64) { _ in racing.finish(.expired) }
+  DispatchQueue.concurrentPerform(iterations: 64) { _ in racing.finish(.unanswered) }
   c.equal("dialog answer: 64 ends at the same time deliver one reply", calls.count, 1)
 }
 
@@ -146,16 +144,16 @@ func dialogBookChecks(_ c: Checker) {
     c.equal("dialog book: the prompt gets the text of its answer", log.replies["second"], [.prompt("110001")])
   }
 
-  for end in [DialogEnd.navigation, .tabClosed, .processTerminated, .cleared] {
+  do {
     let timers = FakeSchedule()
     let log = AnswerLog()
     let book = DialogBook<String>(schedule: timers.schedule)
     book.open(pincode, on: "tab", answer: log.answer("prompt", .prompt))
-    let first = book.end("tab", end)
+    let first = book.end("tab", .unanswered)
     let second = book.end("tab", .answered(.prompt("x")))
     timers.fire(0)
-    c.equal("dialog book: \(end) answers a prompt null once, and later ends answer nothing", [log.replies["prompt"] ?? []], [[.prompt(nil)]])
-    c.equal("dialog book: \(end) ends the dialog only the first time", [first, second], [true, false])
+    c.equal("dialog book: an end with no answer answers a prompt null once, and later ends answer nothing", [log.replies["prompt"] ?? []], [[.prompt(nil)]])
+    c.equal("dialog book: an end with no answer ends the dialog only the first time", [first, second], [true, false])
   }
 
   do {
@@ -179,10 +177,10 @@ func dialogBookChecks(_ c: Checker) {
     book.end("popup", .answered(.prompt("110001")))
     c.equal("dialog book: an end on one tab leaves the dialog of another tab held", [book.dialog(on: "opener") != nil, log.replies["opener"]?.isEmpty ?? true], [true, true])
     book.open(pincode, on: "popup", answer: log.answer("again", .prompt))
-    book.endAll(.background, except: "opener")
+    book.endAll(.unanswered, except: "opener")
     c.equal("dialog book: endAll except a tab ends the others and keeps that tab", [log.replies["again"] ?? [], log.replies["opener"] ?? []], [[.prompt(nil)], []])
     book.open(pincode, on: "popup", answer: log.answer("third", .prompt))
-    book.endAll(.cleared)
+    book.endAll(.unanswered)
     c.equal("dialog book: endAll answers every tab once with its default", [log.replies["opener"] ?? [], log.replies["third"] ?? []], [[.confirm(false)], [.prompt(nil)]])
     c.equal("dialog book: endAll cancels every timer", timers.cancelled, [true, true, true, true])
   }

@@ -337,7 +337,6 @@ describe('describeNavBlocked', () => {
       'navigation blocked: reason external_scheme',
       'navigation blocked: reason host_outside_scope',
       'navigation blocked: reason checkout_route',
-      'navigation blocked: reason target_unknown',
       'navigation blocked: reason tab_limit',
     ])
   })

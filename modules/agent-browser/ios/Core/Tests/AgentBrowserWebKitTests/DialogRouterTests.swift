@@ -192,7 +192,7 @@ final class DialogRouterTests: XCTestCase {
     waitUntil("the native alert shows", timeout: 10) { shown.count == 1 }
     XCTAssertEqual(shown.first?.message, "Saved")
     XCTAssertNil(driver.dialogs.activeDialog())
-    driver.dialogs.end(opener, .tabClosed)
+    driver.dialogs.end(opener)
     waitUntil("the opener runs past its alert") { opener.title == "after" }
   }
 

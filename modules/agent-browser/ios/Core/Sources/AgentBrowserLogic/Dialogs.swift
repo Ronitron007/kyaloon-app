@@ -43,13 +43,7 @@ public enum DialogReply: Equatable {
 
 public enum DialogEnd: Equatable {
   case answered(DialogReply)
-  case navigation
-  case tabClosed
-  case processTerminated
-  case cleared
-  case expired
-  case background
-  case tabBusy
+  case unanswered
 }
 
 public enum DialogRule {
@@ -140,12 +134,12 @@ public final class DialogBook<Tab: Hashable> {
   @discardableResult
   public func open(_ facts: DialogFacts, on tab: Tab, answer: DialogAnswer) -> HeldDialog? {
     guard entries[tab] == nil else {
-      answer.finish(.tabBusy)
+      answer.finish(.unanswered)
       return nil
     }
     tokens += 1
     let held = HeldDialog(token: tokens, facts: facts)
-    let cancelTimer = schedule(lifetimeMs) { [weak self] in self?.end(tab, .expired, token: held.token) }
+    let cancelTimer = schedule(lifetimeMs) { [weak self] in self?.end(tab, .unanswered, token: held.token) }
     entries[tab] = Entry(held: held, answer: answer, cancelTimer: cancelTimer)
     return held
   }

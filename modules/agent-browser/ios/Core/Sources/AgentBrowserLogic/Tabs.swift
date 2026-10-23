@@ -35,7 +35,6 @@ public enum NavBlockReason: String, Equatable {
   case externalScheme = "external_scheme"
   case hostOutsideScope = "host_outside_scope"
   case checkoutRoute = "checkout_route"
-  case targetUnknown = "target_unknown"
   case tabLimit = "tab_limit"
 }
 

@@ -126,7 +126,7 @@ public final class AgentBrowserController {
   }
 
   public func readChore() -> String {
-    let now = Thread.isMainThread ? presenceNow() : DispatchQueue.main.sync(execute: presenceNow)
+    let now = onMain(presenceNow)
     return bridge.readChore(now)
   }
 

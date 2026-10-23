@@ -45,7 +45,7 @@ final class DialogRouter: DialogPort {
   }
 
   func endAll() {
-    onMain { self.book.endAll(.cleared) }
+    onMain { self.book.endAll(.unanswered) }
   }
 
   func alert(_ message: String, in webView: WKWebView, completion: @escaping () -> Void) {
@@ -70,8 +70,8 @@ final class DialogRouter: DialogPort {
     book.dialog(on: ObjectIdentifier(webView)) != nil
   }
 
-  func end(_ webView: WKWebView, _ cause: DialogEnd) {
-    book.end(ObjectIdentifier(webView), cause)
+  func end(_ webView: WKWebView) {
+    book.end(ObjectIdentifier(webView), .unanswered)
   }
 
   func watch(_ onDialog: @escaping () -> Void) -> UUID {
@@ -95,7 +95,7 @@ final class DialogRouter: DialogPort {
   private func open(_ facts: DialogFacts, in webView: WKWebView, answer: DialogAnswer) {
     let tab = ObjectIdentifier(webView)
     guard DialogRule.holds(mode: mode.mode, activeTab: tab == active) else {
-      answer.finish(.background)
+      answer.finish(.unanswered)
       return
     }
     guard book.open(facts, on: tab, answer: answer) != nil else { return }
@@ -110,7 +110,7 @@ final class DialogRouter: DialogPort {
 
   private func dropBackground() {
     guard mode.mode == .agent else { return }
-    book.endAll(.background, except: active)
+    book.endAll(.unanswered, except: active)
   }
 
   private func ended(_ held: HeldDialog) {
@@ -161,10 +161,6 @@ final class DialogRouter: DialogPort {
       })
     }
     return alert
-  }
-
-  private func onMain<T>(_ body: @escaping () -> T) -> T {
-    Thread.isMainThread ? body() : DispatchQueue.main.sync(execute: body)
   }
 }
 #endif
