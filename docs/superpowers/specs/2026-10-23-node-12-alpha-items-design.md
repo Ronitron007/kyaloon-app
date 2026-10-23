@@ -821,3 +821,41 @@ Corrections to the explorer reports of 2026-10-23:
 - `readSignals` is `src/agent/runtime/reader/signals.ts:38-53`.
 - The Swift echo also needs the `new_tab` change, not only `fake-native.ts` (section 5.2).
 - `tests/runtime/act.spec.ts:593-600` does not need a change (section 6.5).
+
+## 10. Review amendments (2026-10-23)
+
+An independent review read this spec and the plan against the code at `c310400`. It found no blocker. The amendments below change sections 4 to 6. Where an amendment and an earlier section disagree, the amendment wins. Each builder applies the amendments that name its unit.
+
+### Global rule
+
+- **A0.** Never call `DispatchQueue.main.sync` while the runner lock or `documentLock` is held. Run `endAll()` and every other main-thread call after the lock is released. Keep a held-dialog flag under `documentLock` (set and cleared on main), so an off-main reader never needs `main.sync`.
+
+### U2. Dialogs
+
+- **A1.** A dialog that opens before the action reaches the page gives `not_run/dialog_open`, not `ok`. This covers a dialog during the version probe (`WebKitRuntime.swift:58-63`) and a dialog that opens after the watcher fired but before the `main.async` block calls `__callAsyncJavaScript` (`:105-114`). In that block, skip the call when the target tab holds a dialog, and map it to `.notSent(detail: "dialog_open")`.
+- **A2.** The `ok` override of U2.2 applies only when the runtime call ended with no reply. A `.value` reply keeps its own status, and only the stop (`after_dialog` for later actions) is added. An action whose `ok` means that a read or a condition held (every row with a read kind, plus `wait_for`, `scroll` and `scroll_to_text`) gets `not_run/dialog_open` instead of `ok`. RN3 is part of this rule.
+- **A3.** A navigation that Swift starts (`navigate`, `go_back`, `go_forward`, `reload`, `loadUrl`) first ends a held dialog of its target tab with the default answer, then starts the load. Reason: the web content process sits in the dialog call, so a load can wait until the deadline. Add an XCTest that runs `navigate` while a `confirm` is held.
+- **A4.** A dialog in a tab that is not active is answered at once with the default, in agent mode. In user mode it shows as the native alert. Reason: a popup shares the web content process of its opener, so a held background dialog can freeze the active tab. Add an XCTest with an `alert()` in the opener while the popup is active.
+- **A5.** A web content process termination ends a held dialog of that tab (`webViewWebContentProcessDidTerminate`, `WebKitPageDriver.swift:155-168`).
+- **A6.** The user-mode alert closes on every end path of its dialog and on the change to agent mode. Each alert action carries the token of one dialog, and a tap on a stale token does nothing. Build the presenter closure after `bridge` exists (`AgentBrowserController.swift:58`). Test the alert through the presenter closure, not through a bare `UIWindow`.
+- **A7.** A budget fallback never replaces the dialog content line: with a held dialog the content stays `[content] unavailable reason=dialog_open` (Contract:3157). Add a golden for `[get_text, click]` where the click opens a `confirm`: the dialog page keeps the `get_text` read block (I06), and the click gets `ok` with the stop.
+
+### U3. Tabs and popups
+
+- **A8.** A dead popup tab closes with no URL gate: call `recoverActiveTab` first for a popup, before the `lastCommittedGetURL()` and `TabRecovery.mayReload` checks (`StepRunner.swift:442-449`, `Recovery.swift:14-22`). Reset `silentSinceMs` on `.closed`. Add a logic check with a payment-host popup on a POST page.
+- **A9.** Set `preferences.javaScriptCanOpenWindowsAutomatically` before the first `makeWebView()` call (`WebKitPageDriver.swift:32`), because a web view copies its configuration when it is made.
+- **A10.** A tab close calls `finish(.failed)` on each `pending` entry of that tab, as `:100-103` does.
+- **A11.** The `main.async` block of `evaluate` checks that the active document number still equals the number at the version check. If a popup or a tab switch changed it, the call is not sent (`.invalid`).
+- **A12.** The check "switch_tab and close_tab raise the document counter" must run against the real driver: add an XCTest for D10. The logic check on `FakeTabs` stays, but it does not count as the proof.
+
+### U4. execute_js
+
+- **A13.** A script that a dialog cuts off returns `outcome_unknown/script_error` with detail `dialog_open`, and later actions return `not_run/after_dialog`. Reason: `execute_js` has a side effect, so "not run" would let the model run it again. `invalid_result` is not used, because the client already uses it for a reply that fails the contract (`results.ts:131-144`). Add a golden and check that `nativeGolden.test.ts` accepts it.
+- **A14.** The checkout guard (RN2) also covers a `window.open` that the script starts while it runs. Clear the guard with `defer`, so an early refusal cannot leave it on. The guard does nothing in user mode.
+- **A15.** Script read details: a script with no `return` gives one `[read] kind=script` block with zero lines (if the contract refuses an empty block, give one line `undefined` and say so in the PR). Cut the head and the tail at whole lines, so a cut never splits a `{{secret}}` mask (I07). Put a newline after the model script inside the wrapper, so a final `//` comment cannot hide the closing brace.
+- **A16.** Masking replaces D13: mask a run of 13 to 19 digits (spaces or dashes allowed) only when it passes the Luhn check (card numbers), and a run of 12 digits only when it passes the Verhoeff check (Aadhaar). Reason: a plain digit-length rule also masks 13-digit millisecond times and 12-digit phone numbers that start with 91.
+- **A17.** The runtime golden lists change with the probe: `RuntimeBridgeChecks.swift:8-11` and `bridge.test.ts:27-37` assert exactly seven goldens. Add the probe golden to both lists, and write it with the same generator as the other runtime goldens (find it before the task, and say in the PR if it had to be written by hand).
+
+### Plan fixes
+
+- **A18.** Lab step 3 of U2 expects `after_dialog`, but the lab form sends one action. Send a two-action step from the lab Worker (`npm run lab:worker`, command `step`), or drop the `after_dialog` expectation from that lab step and keep it in the logic checks.

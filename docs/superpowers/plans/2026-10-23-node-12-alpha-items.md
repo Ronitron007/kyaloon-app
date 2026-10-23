@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Review amendments:** spec section 10 (A0 to A18) changes U2 to U4. Before you start a unit, read every amendment that names it, and build the amendment where it differs from a task below.
+
 **Goal:** Turn on the four node 12 alpha items in the agent browser: the UPI app hand-off, JS dialogs with `answer_dialog`, popups and tabs, and `execute_js` with `world`.
 
 **Architecture:** Each gated action gets a port protocol in `AgentBrowserLogic`, a WebKit implementation in `AgentBrowserWebKit`, and an optional argument of `StepRunner.init`, as `get_location` has. Pure rules (scheme classes, dialog answers, tab rules, the script stage table, the script read filter) live in `AgentBrowserLogic`, so `swift run logic-checks` covers them on macOS. WebKit behavior gets XCTest on the `kyaloon-verify` simulator. The contract does not change.
