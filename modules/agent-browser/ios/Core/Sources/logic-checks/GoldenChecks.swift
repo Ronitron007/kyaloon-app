@@ -145,10 +145,10 @@ func goldenCases() -> [(file: String, json: String)] {
   throwing.runReply = .value(.threw)
   step("script-error", [priceScript, click], scripts: throwing) { _, _, runtime in runtime.observeReply = .value(productParts()) }
   let unknownStage = FakeScripts()
-  unknownStage.probeReply = .value(ProbeReply(stage: "unknown", secretFocused: false))
+  unknownStage.probeReply = .value(ProbeReply(stage: "unknown", secretFocused: false, href: Fixture.targetURL))
   step("script-stage", [executeJS("return document.title", world: "page")], scripts: unknownStage)
   let secretFocused = FakeScripts()
-  secretFocused.probeReply = .value(ProbeReply(stage: "product", secretFocused: true))
+  secretFocused.probeReply = .value(ProbeReply(stage: "product", secretFocused: true, href: Fixture.targetURL))
   step("script-field", [priceScript], scripts: secretFocused) { _, _, runtime in runtime.observeReply = .value(productParts()) }
   let cutDialogs = FakeDialogs()
   let cutScripts = FakeScripts()

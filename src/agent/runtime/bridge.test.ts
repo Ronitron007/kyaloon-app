@@ -45,14 +45,15 @@ describe('runtime bridge goldens', () => {
     expect(schema?.safeParse(golden(file)).error?.issues ?? []).toEqual([])
   })
 
-  it('probe.cart is a cart with no focused secret field', () => {
-    expect(ProbeReply.parse(golden('probe.cart.json'))).toEqual({ stage: 'cart', secret_focused: false })
+  it('probe.cart is a cart with no focused secret field, at the href of the cart', () => {
+    expect(ProbeReply.parse(golden('probe.cart.json'))).toEqual({ stage: 'cart', secret_focused: false, href: 'https://shop.test/cart' })
   })
 
   it.each<[string, Record<string, unknown>]>([
-    ['a stage outside the contract', { stage: 'checkout', secret_focused: false }],
-    ['no secret_focused', { stage: 'cart' }],
-    ['an extra field', { stage: 'cart', secret_focused: false, value: '4111' }],
+    ['a stage outside the contract', { stage: 'checkout', secret_focused: false, href: 'https://shop.test/cart' }],
+    ['no secret_focused', { stage: 'cart', href: 'https://shop.test/cart' }],
+    ['no href', { stage: 'cart', secret_focused: false }],
+    ['an extra field', { stage: 'cart', secret_focused: false, href: 'https://shop.test/cart', value: '4111' }],
   ])('a probe reply with %s does not parse', (_name, reply) => {
     expect(ProbeReply.safeParse(reply).success).toBe(false)
   })

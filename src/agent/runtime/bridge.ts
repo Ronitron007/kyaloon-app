@@ -170,5 +170,5 @@ export type ChoreFactsReply = z.infer<typeof ChoreFactsReply>
 export const ProbeCall = z.strictObject({ payment_hosts: z.array(Hostname) })
 export type ProbeCall = z.infer<typeof ProbeCall>
 
-export const ProbeReply = z.strictObject({ stage: Stage, secret_focused: z.boolean() })
+export const ProbeReply = z.strictObject({ stage: Stage, secret_focused: z.boolean(), href: z.string() })
 export type ProbeReply = z.infer<typeof ProbeReply>

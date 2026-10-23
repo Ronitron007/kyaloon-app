@@ -15,7 +15,19 @@ final class ScriptTests: XCTestCase {
   globalThis.__ky = {
     version: 1,
     probe() {
-      return { stage: 'product', secret_focused: false };
+      return { stage: 'product', secret_focused: false, href: location.href };
+    },
+  };
+  """
+
+  private static let movingProbeStub = """
+  globalThis.__ky = {
+    version: 1,
+    probe() {
+      const href = location.href;
+      globalThis.moves = (globalThis.moves || 0) + 1;
+      history.pushState({}, '', '?moves=' + globalThis.moves);
+      return { stage: 'product', secret_focused: false, href };
     },
   };
   """
@@ -88,6 +100,17 @@ final class ScriptTests: XCTestCase {
     XCTAssertEqual(evaluate("typeof kept", in: .page, on: browser.driver.activeWebView), "undefined")
     loadHTMLWithHistory(browser.driver, Self.page, base: "https://shop.example/p/whey?next=1")
     XCTAssertEqual(readTexts(try step(browser, [script("return typeof kept")])), [#"  text "\"undefined\"""#])
+  }
+
+  func testAScriptWhosePageMovedAfterTheProbeRunsNothing() throws {
+    let browser = makeBrowser(source: Self.movingProbeStub)
+    for world in [ScriptWorld.isolated, .page] {
+      let reply = try step(browser, [script("globalThis.ran = true; return 1", world: world)])
+      XCTAssertEqual(result(reply), "not_run/stage_not_allowed/document_changed")
+      XCTAssertEqual(readTexts(reply), [])
+    }
+    XCTAssertEqual(evaluate("typeof ran", in: Self.scratchWorld, on: browser.driver.activeWebView), "undefined")
+    XCTAssertEqual(evaluate("typeof ran", in: .page, on: browser.driver.activeWebView), "undefined")
   }
 
   func testAPaymentStagePageRefusesTheScript() throws {

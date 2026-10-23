@@ -442,7 +442,7 @@ public final class StepRunner {
     }
     let left = min(Self.scriptCapMs, endMs - clock.nowMs())
     guard left > 0 else { return result(.outcomeUnknown, "deadline") }
-    let reply = scripts.run(source, world: world, document: documents, deadlineMs: left)
+    let reply = scripts.run(source, world: world, document: documents, href: probe.href, deadlineMs: left)
     let navigated = driver.documentCounter > documents
     let cutByDialog = dialogHeld
     switch reply {
@@ -456,6 +456,8 @@ public final class StepRunner {
       return result(.outcomeUnknown, "script_error", navigated: navigated)
     case .value(.navigated):
       return result(.outcomeUnknown, "invalid_result", "navigated", navigated: true)
+    case .value(.documentChanged):
+      return result(.notRun, "stage_not_allowed", "document_changed", navigated: navigated)
     case .notSent where cutByDialog:
       return result(.notRun, "dialog_open", navigated: navigated)
     case .timedOut where cutByDialog, .invalid where cutByDialog:

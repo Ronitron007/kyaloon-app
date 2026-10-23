@@ -54,12 +54,12 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
     run("probe", deadlineMs: deadlineMs) { call.bridgeObject() }
   }
 
-  public func run(_ script: String, world: ScriptWorld, document: Int, deadlineMs: Int) -> RuntimeReply<ScriptRun> {
+  public func run(_ script: String, world: ScriptWorld, document: Int, href: String, deadlineMs: Int) -> RuntimeReply<ScriptRun> {
     guard !Thread.isMainThread else { return .notSent(detail: "main_thread") }
     let target = world == .page ? WKContentWorld.page : scratch
     let body = ScriptSource.body(script: script)
     let outcome = evaluate(document: document, deadlineMs: deadlineMs) { webView, finish in
-      webView.__callAsyncJavaScript(body, arguments: [:], inFrame: nil, in: target, completionHandler: finish)
+      webView.__callAsyncJavaScript(body, arguments: [ScriptSource.hrefArgument: href], inFrame: nil, in: target, completionHandler: finish)
     }
     switch outcome {
     case .timedOut:

@@ -352,12 +352,12 @@ final class FakeDialogs: DialogPort {
 }
 
 final class FakeScripts: ScriptPort {
-  var probeReply: RuntimeReply<ProbeReply> = .value(ProbeReply(stage: "product", secretFocused: false))
+  var probeReply: RuntimeReply<ProbeReply> = .value(ProbeReply(stage: "product", secretFocused: false, href: Fixture.targetURL))
   var runReply: RuntimeReply<ScriptRun> = .value(.returned(#"{"price_inr":194,"in_stock":true,"sku":"W2LB"}"#))
   var onProbe: (() -> Void)?
   var onRun: (() -> Void)?
   private(set) var probes: [(call: ProbeCall, deadlineMs: Int)] = []
-  private(set) var runs: [(script: String, world: ScriptWorld, document: Int, deadlineMs: Int)] = []
+  private(set) var runs: [(script: String, world: ScriptWorld, document: Int, href: String, deadlineMs: Int)] = []
 
   func probe(_ call: ProbeCall, deadlineMs: Int) -> RuntimeReply<ProbeReply> {
     probes.append((call, deadlineMs))
@@ -365,8 +365,8 @@ final class FakeScripts: ScriptPort {
     return probeReply
   }
 
-  func run(_ script: String, world: ScriptWorld, document: Int, deadlineMs: Int) -> RuntimeReply<ScriptRun> {
-    runs.append((script, world, document, deadlineMs))
+  func run(_ script: String, world: ScriptWorld, document: Int, href: String, deadlineMs: Int) -> RuntimeReply<ScriptRun> {
+    runs.append((script, world, document, href, deadlineMs))
     onRun?()
     return runReply
   }

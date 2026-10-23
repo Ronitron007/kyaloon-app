@@ -64,7 +64,7 @@ func runtimeBridgeChecks(_ c: Checker) {
   c.equal("runtime golden: act.read-text cut nothing", read?.truncated, 0)
   c.equal("runtime golden: settle.ok", runtimeGolden(SettleOutcome.self, "settle.ok.json"), SettleOutcome(result: .ok, ms: 412, stage: "product"))
   c.equal("runtime golden: settle.challenge", runtimeGolden(SettleOutcome.self, "settle.challenge.json"), SettleOutcome(result: .challenge, ms: 1830, stage: "challenge"))
-  c.equal("runtime golden: probe.cart is a cart with no focused secret", runtimeGolden(ProbeReply.self, "probe.cart.json"), ProbeReply(stage: "cart", secretFocused: false))
+  c.equal("runtime golden: probe.cart is a cart with no focused secret", runtimeGolden(ProbeReply.self, "probe.cart.json"), ProbeReply(stage: "cart", secretFocused: false, href: "https://shop.test/cart"))
   c.equal("runtime bridge: a probe call carries the payment hosts", ProbeCall(paymentHosts: ["razorpay.com"]).bridgeObject()["payment_hosts"] as? [String], ["razorpay.com"])
   c.equal("runtime golden: locate.ok", runtimeGolden(LocateOutcome.self, "locate.ok.json"), .rect(PageRect(x: 270, y: 471.5, width: 96, height: 36)))
   c.equal("runtime bridge: a locate reason decodes", try? ContractCoding.decode(LocateOutcome.self, from: #"{"reason":"hidden"}"#), .reason("hidden"))

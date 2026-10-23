@@ -56,7 +56,7 @@ func scriptGateChecks(_ c: Checker) {
     for world in [ScriptWorld.isolated, .page] {
       do {
         let bench = ScriptBench()
-        bench.scripts.probeReply = .value(ProbeReply(stage: stage, secretFocused: false))
+        bench.scripts.probeReply = .value(ProbeReply(stage: stage, secretFocused: false, href: Fixture.targetURL))
         let reply = try bench.step([executeJS(world: world.rawValue)])
         let allowed = runs[stage]?.contains(world) == true
         c.equal("script: the stage table, \(stage) with world \(world.rawValue) \(allowed ? "runs" : "is not_run stage_not_allowed script_stage")",
@@ -71,7 +71,7 @@ func scriptGateChecks(_ c: Checker) {
   for world in [ScriptWorld.isolated, .page] {
     do {
       let bench = ScriptBench()
-      bench.scripts.probeReply = .value(ProbeReply(stage: "product", secretFocused: true))
+      bench.scripts.probeReply = .value(ProbeReply(stage: "product", secretFocused: true, href: Fixture.targetURL))
       let reply = try bench.step([executeJS(world: world.rawValue)])
       c.equal("script: a focused secret field refuses world \(world.rawValue) with not_run field_not_allowed secret_focused and runs no script",
               [line(reply.results[0]), "\(bench.scripts.runs.count)"], ["not_run/field_not_allowed/secret_focused", "0"])
@@ -142,6 +142,10 @@ func scriptSourceChecks(_ c: Checker) {
           body.contains("try {\n  __kyValue = await (async () => {\nreturn 1 // last\n})();\n} catch (__kyError) {\n  return 'T';\n}"), body)
   c.check("script: the wrapper puts a newline after the script, so a final // comment cannot hide the closing brace", body.contains("// last\n})();"), body)
   c.check("script: the wrapper normalizes the value before JSON.stringify", body.contains("JSON.stringify(__kyNormalize(__kyValue))"), body)
+  let hrefCheck = body.range(of: "if (location.href !== __kyHref) return 'D';")
+  c.check("script: the wrapper compares location.href with the href of the probe before the script runs",
+          hrefCheck.map { $0.upperBound <= (body.range(of: "return 1 // last")?.lowerBound ?? body.startIndex) } == true, body)
+  c.equal("script: the reply tag D is a changed document", ScriptSource.run(fromReply: "D"), .documentChanged)
   c.equal("script: the reply tag R gives the JSON text", ScriptSource.run(fromReply: #"R{"a":1}"#), .returned(#"{"a":1}"#))
   c.equal("script: the reply tag R with no text gives an empty result", ScriptSource.run(fromReply: "R"), .returned(""))
   c.equal("script: the reply tag T is a throw", ScriptSource.run(fromReply: "T"), .threw)
@@ -171,6 +175,7 @@ func scriptRunnerChecks(_ c: Checker) {
     c.equal("script: the probe carries the payment hosts", bench.scripts.probes.first?.call, ProbeCall(paymentHosts: SitePolicy.paymentHostSuffixes))
     c.equal("script: the probe gets at most 10 s", bench.scripts.probes.first?.deadlineMs, RuntimeSettings.standard.readCallMs)
     c.equal("script: the script runs on the document that the probe saw", bench.scripts.runs.first?.document, 3)
+    c.equal("script: the script gets the href that the probe saw", bench.scripts.runs.first?.href, Fixture.targetURL)
     c.check("script: the script gets the time left in the step, at most 45 s", (bench.scripts.runs.first?.deadlineMs ?? 0) <= 30_000 && (bench.scripts.runs.first?.deadlineMs ?? 0) > 29_000, "\(bench.scripts.runs.first?.deadlineMs ?? 0)")
     c.equal("script: settle runs after an ok script", bench.runtime.settleCalls.count, 1)
     c.equal("script: the runtime act call is never used for execute_js", bench.runtime.calls.count, 0)
@@ -191,6 +196,16 @@ func scriptRunnerChecks(_ c: Checker) {
     c.equal("script: a world outside isolated and page, or no script, is not_run invalid_action", replies.map(line), Array(repeating: "not_run/invalid_action/script_fields", count: 3))
     c.equal("script: an invalid action makes no probe", bench.scripts.probes.count, 0)
   } catch { c.check("script: fields", false, "\(error)") }
+
+  do {
+    let bench = ScriptBench()
+    bench.runtime.settleReply = .value(settledOk)
+    bench.scripts.runReply = .value(.documentChanged)
+    let reply = try bench.step([executeJS(), executeJS()])
+    c.equal("script: a script whose page moved after the probe is not_run stage_not_allowed document_changed, and the rest is after_failure",
+            reply.results.map(line), ["not_run/stage_not_allowed/document_changed", "not_run/after_failure/"])
+    c.equal("script: a script whose page moved gets no settle and no read block", [bench.runtime.settleCalls.count, observationLine(reply.page, "[read] ") == nil ? 0 : 1], [0, 0])
+  } catch { c.check("script: moved page", false, "\(error)") }
 
   do {
     let runner = Fixture.runner()
@@ -247,7 +262,7 @@ func scriptErrorChecks(_ c: Checker) {
 
   do {
     let bench = ScriptBench()
-    bench.scripts.probeReply = .value(ProbeReply(stage: "listing", secretFocused: false))
+    bench.scripts.probeReply = .value(ProbeReply(stage: "listing", secretFocused: false, href: Fixture.targetURL))
     bench.scripts.runReply = .invalid
     bench.scripts.onRun = { bench.dialogs.open(removeConfirm) }
     let reply = try bench.step([executeJS(), ActionPayload(type: "click", ref: 3)])
@@ -303,7 +318,7 @@ func scriptGuardRunnerChecks(_ c: Checker) {
 
   do {
     let bench = ScriptBench()
-    bench.scripts.probeReply = .value(ProbeReply(stage: "payment", secretFocused: false))
+    bench.scripts.probeReply = .value(ProbeReply(stage: "payment", secretFocused: false, href: Fixture.targetURL))
     _ = try bench.step([executeJS()])
     c.equal("script: a refused script turns the guard on and off", [bench.driver.guardBegins, bench.driver.checkoutGuard.on ? 1 : 0], [1, 0])
     _ = try bench.step([ActionPayload(type: "click", ref: 3)])

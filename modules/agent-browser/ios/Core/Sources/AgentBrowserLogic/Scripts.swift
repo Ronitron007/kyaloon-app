@@ -21,11 +21,12 @@ public enum ScriptRun: Equatable {
   case syntaxError
   case threw
   case navigated
+  case documentChanged
 }
 
 public protocol ScriptPort: AnyObject {
   func probe(_ call: ProbeCall, deadlineMs: Int) -> RuntimeReply<ProbeReply>
-  func run(_ script: String, world: ScriptWorld, document: Int, deadlineMs: Int) -> RuntimeReply<ScriptRun>
+  func run(_ script: String, world: ScriptWorld, document: Int, href: String, deadlineMs: Int) -> RuntimeReply<ScriptRun>
 }
 
 public enum ScriptGate {
@@ -203,12 +204,15 @@ public enum CheckDigit {
 public enum ScriptSource {
   public static let returnedTag = "R"
   public static let threwTag = "T"
+  public static let movedTag = "D"
+  public static let hrefArgument = "__kyHref"
   public static let maxDepth = 32
   public static let maxItems = 1_000
   public static let nodeTextUnits = 300
 
   public static func body(script: String) -> String {
     normalizer + """
+    if (location.href !== \(hrefArgument)) return '\(movedTag)';
     let __kyValue;
     try {
       __kyValue = await (async () => {
@@ -229,6 +233,7 @@ public enum ScriptSource {
 
   public static func run(fromReply reply: String) -> ScriptRun? {
     if reply == threwTag { return .threw }
+    if reply == movedTag { return .documentChanged }
     guard reply.hasPrefix(returnedTag) else { return nil }
     return .returned(String(reply.dropFirst(returnedTag.count)))
   }

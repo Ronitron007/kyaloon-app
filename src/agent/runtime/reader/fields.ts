@@ -129,10 +129,10 @@ export function classifyField(facts: FieldFacts): FieldClass {
 }
 
 function fieldFactsOf(element: Element): FieldFacts {
-  const maxLength = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.maxLength : -1
+  const maxLength = isInput(element) || isTextArea(element) ? element.maxLength : -1
   return {
     tag: element.localName,
-    type: element instanceof HTMLInputElement ? element.type : '',
+    type: isInput(element) ? element.type : '',
     autocomplete: element.getAttribute('autocomplete') ?? '',
     inputmode: element.getAttribute('inputmode') ?? '',
     maxlength: maxLength > 0 ? maxLength : undefined,
@@ -159,12 +159,12 @@ export function maskValue(element: Element, field: FieldClass, raw: string): str
 }
 
 function isPlaceholderChoice(element: Element): boolean {
-  return element instanceof HTMLSelectElement && !Array.from(element.selectedOptions).some((option) => option.value !== '' && !option.disabled)
+  return isSelect(element) && !Array.from(element.selectedOptions).some((option) => option.value !== '' && !option.disabled)
 }
 
 export function pageFields(): PageField[] {
   return Array.from(document.querySelectorAll('input, textarea, select'))
-    .filter((element) => !(element instanceof HTMLInputElement && NOT_TEXT_INPUTS.has(element.type)) && isElementVisible(element))
+    .filter((element) => !(isInput(element) && NOT_TEXT_INPUTS.has(element.type)) && isElementVisible(element))
     .map((element) => ({ element, field: fieldClassOf(element) }))
 }
 
@@ -193,23 +193,23 @@ function isCodeLength({ inputmode, type, maxlength }: FieldFacts): boolean {
 }
 
 function isPasswordInput(element: Element): boolean {
-  return element instanceof HTMLInputElement && element.type === 'password'
+  return isInput(element) && element.type === 'password'
 }
 
 export function isField(element: Element): boolean {
-  return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement || isEditingHost(element)
+  return isInput(element) || isTextArea(element) || isSelect(element) || isEditingHost(element)
 }
 
 export function controlValue(element: Element): string | undefined {
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value
-  if (element instanceof HTMLSelectElement) return element.selectedOptions[0]?.text ?? ''
-  if (element instanceof HTMLElement && isEditingHost(element)) return element.innerText
+  if (isInput(element) || isTextArea(element)) return element.value
+  if (isSelect(element)) return element.selectedOptions[0]?.text ?? ''
+  if (isHtml(element) && isEditingHost(element)) return element.innerText
   return undefined
 }
 
 function labelOf(element: Element): string {
   const labelledBy = (element.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter((id) => id !== '')
-  const labels = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement ? Array.from(element.labels ?? []) : []
+  const labels = isInput(element) || isTextArea(element) || isSelect(element) ? Array.from(element.labels ?? []) : []
   const parts = [
     ...labelledBy.map((id) => element.ownerDocument.getElementById(id)?.textContent ?? ''),
     element.getAttribute('aria-label') ?? '',
@@ -226,4 +226,22 @@ function codeBoxGroupSize(element: Element): number {
     if (boxes > 1) return boxes
   }
   return 1
+}
+
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
+
+function isHtml(element: Element): element is HTMLElement {
+  return element.namespaceURI === HTML_NAMESPACE
+}
+
+function isInput(element: Element): element is HTMLInputElement {
+  return isHtml(element) && element.localName === 'input'
+}
+
+function isTextArea(element: Element): element is HTMLTextAreaElement {
+  return isHtml(element) && element.localName === 'textarea'
+}
+
+function isSelect(element: Element): element is HTMLSelectElement {
+  return isHtml(element) && element.localName === 'select'
 }
