@@ -26,6 +26,7 @@ public final class AgentBrowserController {
   let sceneObserver = SceneObserver(activity: AppActivity())
   private let clock: MonotonicClock
   private let recognizer = TouchPauseRecognizer()
+  private let windowProbe = WindowProbe()
   private weak var container: UIView?
   private var keyboardTokens: [NSObjectProtocol] = []
 
@@ -69,6 +70,7 @@ public final class AgentBrowserController {
       DispatchQueue.main.async { AgentBrowserController.navBlockedListener?(reason) }
     }
     driver.dialogs.present = { [weak self] alert in self?.present(alert) ?? false }
+    windowProbe.onWindow = { [weak self] in self?.driver.dialogs.syncAlerts() }
     recognizer.onTouch = { [weak self] in
       guard let self else { return }
       self.stampPresence()
@@ -97,9 +99,11 @@ public final class AgentBrowserController {
     if let old = self.container, old !== container { old.removeGestureRecognizer(recognizer) }
     self.container = container
     container.addGestureRecognizer(recognizer)
+    container.addSubview(windowProbe)
     sceneObserver.watch(container)
     show(driver.activeWebView)
     AgentBrowserController.attached = self
+    driver.dialogs.syncAlerts()
   }
 
   public static func modeReply(_ command: (AgentBrowserController) -> ModeStamp) -> String {
@@ -146,6 +150,10 @@ public final class AgentBrowserController {
   private func present(_ alert: UIAlertController) -> Bool {
     guard var top = container?.window?.rootViewController else { return false }
     while let next = top.presentedViewController { top = next }
+    guard !top.isBeingDismissed, top.viewIfLoaded?.window != nil else {
+      top.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] _ in self?.driver.dialogs.syncAlerts() }
+      return false
+    }
     top.present(alert, animated: true)
     return true
   }
@@ -161,5 +169,24 @@ public final class AgentBrowserController {
 
 private struct ResumeRequest: Decodable {
   let quietMs: Int
+}
+
+private final class WindowProbe: UIView {
+  var onWindow: (() -> Void)?
+
+  init() {
+    super.init(frame: .zero)
+    isHidden = true
+    isUserInteractionEnabled = false
+  }
+
+  required init?(coder: NSCoder) {
+    nil
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil { onWindow?() }
+  }
 }
 #endif

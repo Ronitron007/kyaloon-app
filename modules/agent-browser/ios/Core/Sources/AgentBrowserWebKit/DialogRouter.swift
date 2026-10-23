@@ -132,7 +132,7 @@ final class DialogRouter: DialogPort {
     fire.forEach { $0() }
   }
 
-  private func syncAlerts() {
+  func syncAlerts() {
     guard mode.mode == .user else {
       alerts.values.forEach { $0.dismiss(animated: false) }
       alerts = [:]

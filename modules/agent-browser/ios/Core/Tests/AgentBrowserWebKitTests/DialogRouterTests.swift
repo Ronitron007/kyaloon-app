@@ -161,6 +161,43 @@ final class DialogRouterTests: XCTestCase {
     waitUntil("the tap answers false") { driver.activeWebView.title == "false" }
   }
 
+  private func userModeBrowser(presentWhen ready: @escaping (UIView) -> Bool) -> (AgentBrowserController, UIView, () -> [String?]) {
+    let controller = AgentBrowserController.controller(for: UUID())
+    let container = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+    var shown: [String?] = []
+    controller.driver.dialogs.present = { alert in
+      guard ready(container) else { return false }
+      shown.append(alert.message)
+      return true
+    }
+    controller.attach(to: container)
+    _ = controller.takeOver()
+    controller.driver.dialogs.confirm("Remove?", in: controller.driver.activeWebView) { _ in }
+    return (controller, container, { shown })
+  }
+
+  func testAHeldUserModeDialogWhoseAlertCouldNotShowShowsWhenTheBrowserGetsAWindow() {
+    let (controller, container, shown) = userModeBrowser { $0.window != nil }
+    XCTAssertNotNil(controller.driver.dialogs.activeDialog())
+    XCTAssertEqual(shown(), [])
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    window.addSubview(container)
+    XCTAssertEqual(shown(), ["Remove?"])
+    offMainThread { controller.driver.dialogs.endAll() }
+  }
+
+  func testAHeldUserModeDialogWhoseAlertCouldNotShowShowsWhenTheBrowserAttachesAgain() {
+    var ready = false
+    let (controller, container, shown) = userModeBrowser { _ in ready }
+    XCTAssertEqual(shown(), [])
+    ready = true
+    controller.attach(to: container)
+    XCTAssertEqual(shown(), ["Remove?"])
+    controller.attach(to: container)
+    XCTAssertEqual(shown(), ["Remove?"])
+    offMainThread { controller.driver.dialogs.endAll() }
+  }
+
   func testANavigateWhileAConfirmIsHeldAnswersItAndLoadsBeforeTheDeadline() throws {
     let (driver, _) = makeDriver()
     loadHTMLWithHistory(driver, Self.page, base: Self.base)
