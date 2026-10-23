@@ -14,10 +14,10 @@ func goldenCases() -> [(file: String, json: String)] {
   let click = ActionPayload(type: "click", ref: 3)
   var cases: [(String, String)] = []
 
-  func step(_ name: String, _ actions: [ActionPayload], dialogs: DialogPort? = nil, tabs: Bool = false, setup: (StepRunner, FakeDriver, FakeRuntime) -> Void = { _, _, _ in }) {
+  func step(_ name: String, _ actions: [ActionPayload], dialogs: DialogPort? = nil, tabs: Bool = false, scripts: ScriptPort? = nil, setup: (StepRunner, FakeDriver, FakeRuntime) -> Void = { _, _, _ in }) {
     let driver = FakeDriver()
     let runtime = FakeRuntime()
-    let runner = Fixture.runner(driver: driver, runtime: runtime, dialogs: dialogs, tabs: tabs ? driver : nil)
+    let runner = Fixture.runner(driver: driver, runtime: runtime, dialogs: dialogs, tabs: tabs ? driver : nil, scripts: scripts)
     setup(runner, driver, runtime)
     let request = Fixture.request(actions)
     let reply = try! runner.step(request)
@@ -134,6 +134,32 @@ func goldenCases() -> [(file: String, json: String)] {
     driver.popup(razorpayCheckout, title: "Razorpay Checkout")
     _ = driver.switchTab(to: 0)
     runtime.observeReply = .value(productParts())
+  }
+
+  let priceScript = executeJS("return { price_inr: 194, in_stock: true, sku: 'W2LB' }")
+  step("script-ok", [priceScript], scripts: FakeScripts()) { _, _, runtime in
+    runtime.observeReply = .value(productParts())
+    runtime.settleReply = .value(settledOk)
+  }
+  let throwing = FakeScripts()
+  throwing.runReply = .value(.threw)
+  step("script-error", [priceScript, click], scripts: throwing) { _, _, runtime in runtime.observeReply = .value(productParts()) }
+  let unknownStage = FakeScripts()
+  unknownStage.probeReply = .value(ProbeReply(stage: "unknown", secretFocused: false))
+  step("script-stage", [executeJS("return document.title", world: "page")], scripts: unknownStage)
+  let secretFocused = FakeScripts()
+  secretFocused.probeReply = .value(ProbeReply(stage: "product", secretFocused: true))
+  step("script-field", [priceScript], scripts: secretFocused) { _, _, runtime in runtime.observeReply = .value(productParts()) }
+  let cutDialogs = FakeDialogs()
+  let cutScripts = FakeScripts()
+  cutScripts.runReply = .invalid
+  cutScripts.onRun = { cutDialogs.open(removeConfirm) }
+  step("script-dialog", [executeJS("document.querySelector('.remove').click(); return true"), click], dialogs: cutDialogs, scripts: cutScripts)
+  let noReturn = FakeScripts()
+  noReturn.runReply = .value(.returned(""))
+  step("script-empty", [executeJS("document.title")], scripts: noReturn) { _, _, runtime in
+    runtime.observeReply = .value(productParts())
+    runtime.settleReply = .value(settledOk)
   }
 
   do {

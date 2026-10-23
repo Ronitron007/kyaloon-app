@@ -13,6 +13,7 @@ public final class StepRunner {
   private static let settleMarginMs = 1_000
   private static let replyFrameBytes = #"{"page":,"results":,"timings":}"#.utf8.count
   private static let observePlaceholderMs = 1_000_000
+  private static let scriptCapMs = 45_000
 
   private let driver: PageDriver
   private let runtime: PageRuntime
@@ -23,6 +24,7 @@ public final class StepRunner {
   private let location: LocationProvider?
   private let dialogs: DialogPort?
   private let tabs: TabPort?
+  private let scripts: ScriptPort?
   private let onHighlight: ((PageRect) -> Void)?
 
   private let lock = NSLock()
@@ -91,6 +93,7 @@ public final class StepRunner {
     location: LocationProvider? = nil,
     dialogs: DialogPort? = nil,
     tabs: TabPort? = nil,
+    scripts: ScriptPort? = nil,
     onHighlight: ((PageRect) -> Void)? = nil
   ) {
     self.driver = driver
@@ -102,6 +105,7 @@ public final class StepRunner {
     self.location = location
     self.dialogs = dialogs
     self.tabs = tabs
+    self.scripts = scripts
     self.onHighlight = onHighlight
   }
 
@@ -243,38 +247,51 @@ public final class StepRunner {
     func popupOpened() -> Bool {
       action.type != "new_tab" && driver.currentPage().tabCount > tabsBefore
     }
-    let begun = clock.nowMs()
-    var acted = act(action, row: row, rawAction: rawAction, index: index, scope: scope, endMs: run.end)
-    acted.result.ms = clock.nowMs() - begun
-    run.actMs += acted.result.ms ?? 0
-
+    let guardsCheckout = action.type == "execute_js" && scripts != nil
+    var checkoutBlocked = false
+    var acted: Acted
     var stageChanged = false
-    var popped = popupOpened()
-    if !popped, acted.result.status == .ok, row.settle == .auto, action.settle != "skip", !dialogOpened(since: heldBefore) {
-      let settled = settle(rawAction: rawAction, before: acted.before, navigated: acted.navigated, run: &run)
-      acted.navigated = acted.navigated || settled.navigated
-      switch settled.end {
-      case .answered(let outcome):
-        switch outcome.result {
-        case .expectFailed:
-          acted.result.status = .noEffect
-          acted.result.reason = "expect_failed"
-        case .challenge:
-          waitForChallenge(run: &run)
-          acted.result.detail = "challenge_wait"
-        case .ok:
+    var popped: Bool
+    do {
+      if guardsCheckout { driver.beginCheckoutGuard() }
+      defer { if guardsCheckout { checkoutBlocked = driver.endCheckoutGuard() } }
+      let begun = clock.nowMs()
+      acted = act(action, row: row, rawAction: rawAction, index: index, scope: scope, endMs: run.end)
+      acted.result.ms = clock.nowMs() - begun
+      run.actMs += acted.result.ms ?? 0
+
+      popped = popupOpened()
+      if !popped, acted.result.status == .ok, row.settle == .auto, action.settle != "skip", !dialogOpened(since: heldBefore) {
+        let settled = settle(rawAction: rawAction, before: acted.before, navigated: acted.navigated, run: &run)
+        acted.navigated = acted.navigated || settled.navigated
+        switch settled.end {
+        case .answered(let outcome):
+          switch outcome.result {
+          case .expectFailed:
+            acted.result.status = .noEffect
+            acted.result.reason = "expect_failed"
+          case .challenge:
+            waitForChallenge(run: &run)
+            acted.result.detail = "challenge_wait"
+          case .ok:
+            break
+          }
+          if let before = acted.before {
+            stageChanged = outcome.stage != before.stage
+          }
+        case .deadline where action.expect != nil:
+          acted.result.status = .outcomeUnknown
+          acted.result.reason = "deadline"
+        case .deadline, .unanswered:
           break
         }
-        if let before = acted.before {
-          stageChanged = outcome.stage != before.stage
-        }
-      case .deadline where action.expect != nil:
-        acted.result.status = .outcomeUnknown
-        acted.result.reason = "deadline"
-      case .deadline, .unanswered:
-        break
+        popped = popupOpened()
       }
-      popped = popupOpened()
+    }
+    if checkoutBlocked {
+      var blocked = ActionResult(index: index, type: action.type, status: .commitBlocked, reason: "cart_cta", detail: "checkout_route")
+      blocked.ms = acted.result.ms
+      acted.result = blocked
     }
 
     if dialogOpened(since: heldBefore) {
@@ -363,6 +380,9 @@ public final class StepRunner {
     case "get_location":
       guard let location else { return refused(.notRun, "not_sent", "phase_unavailable") }
       return locate(with: location, index: index, type: action.type, deadlineMs: deadline)
+    case "execute_js":
+      guard let scripts else { return refused(.notRun, "not_sent", "phase_unavailable") }
+      return script(action, with: scripts, index: index, endMs: endMs)
     case "answer_dialog":
       guard let dialogs else { return refused(.notRun, "not_sent", "phase_unavailable") }
       guard let held = dialogs.activeDialog() else { return refused(.notRun, "no_dialog") }
@@ -399,6 +419,53 @@ public final class StepRunner {
     case .servicesOff: return result(.notRun, "location_denied", "services_off")
     case .unavailable: return result(.noEffect, "no_change", "location_unavailable")
     case .timedOut: return result(.timeout, "deadline")
+    }
+  }
+
+  private func script(_ action: ActionPayload, with scripts: ScriptPort, index: Int, endMs: Int) -> Acted {
+    func result(_ status: ActionStatus, _ reason: String? = nil, _ detail: String? = nil, navigated: Bool = false) -> Acted {
+      Acted(result: ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail), navigated: navigated)
+    }
+    guard let source = action.script, !source.isEmpty, let world = ScriptWorld(field: action.world) else {
+      return result(.notRun, "invalid_action", "script_fields")
+    }
+    let documents = driver.documentCounter
+    let probed = call(deadlineMs: min(settings.readCallMs, endMs - clock.nowMs())) {
+      scripts.probe(ProbeCall(paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: $0)
+    }
+    guard case .value(let probe) = probed else {
+      return dialogHeld ? result(.notRun, "dialog_open") : result(.notRun, "stage_not_allowed", "probe_failed")
+    }
+    remember(stage: probe.stage, document: documents)
+    if case .block(let status, let reason, let detail) = ScriptGate.check(stage: probe.stage, world: world, secretFocused: probe.secretFocused) {
+      return result(status, reason, detail)
+    }
+    let left = min(Self.scriptCapMs, endMs - clock.nowMs())
+    guard left > 0 else { return result(.outcomeUnknown, "deadline") }
+    let reply = scripts.run(source, world: world, document: documents, deadlineMs: left)
+    let navigated = driver.documentCounter > documents
+    let cutByDialog = dialogHeld
+    switch reply {
+    case .value(.returned(let json)):
+      var acted = result(.ok, navigated: navigated)
+      acted.read = ScriptRead.make(json)
+      return acted
+    case .value(.syntaxError):
+      return result(.notRun, "invalid_action", "script_syntax", navigated: navigated)
+    case .value(.threw):
+      return result(.outcomeUnknown, "script_error", navigated: navigated)
+    case .value(.navigated):
+      return result(.outcomeUnknown, "invalid_result", "navigated", navigated: true)
+    case .notSent where cutByDialog:
+      return result(.notRun, "dialog_open", navigated: navigated)
+    case .timedOut where cutByDialog, .invalid where cutByDialog:
+      return result(.outcomeUnknown, "script_error", "dialog_open", navigated: navigated)
+    case .timedOut:
+      return result(.outcomeUnknown, "deadline", navigated: navigated)
+    case .invalid:
+      return result(.outcomeUnknown, "script_error", navigated: navigated)
+    case .notSent(let detail):
+      return result(.notRun, "not_sent", detail, navigated: navigated)
     }
   }
 

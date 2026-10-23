@@ -45,6 +45,8 @@ final class FakeDriver: PageDriver, TabPort {
   private(set) var reloads: [Int] = []
   private(set) var rebuilds: [URL] = []
   private(set) var recoveries: [URL?] = []
+  private(set) var checkoutGuard = CheckoutGuard()
+  private(set) var guardBegins = 0
 
   func currentPage() -> PageFacts {
     var page = facts
@@ -110,6 +112,23 @@ final class FakeDriver: PageDriver, TabPort {
     rebuilds.append(url)
     documentCounter += 1
     return .rebuilt
+  }
+
+  func beginCheckoutGuard() {
+    guardBegins += 1
+    checkoutGuard.begin()
+  }
+
+  func endCheckoutGuard() -> Bool {
+    checkoutGuard.end()
+  }
+
+  @discardableResult
+  func pageNavigates(to url: URL, mode: BrowserMode = .agent) -> Bool {
+    guard checkoutGuard.admits(url, mode: mode) else { return false }
+    facts.url = url
+    documentCounter += 1
+    return true
   }
 
   func popup(_ url: URL, title: String = "") {
@@ -276,9 +295,10 @@ extension Fixture {
     location: LocationProvider? = nil,
     dialogs: DialogPort? = nil,
     tabs: TabPort? = nil,
+    scripts: ScriptPort? = nil,
     onHighlight: ((PageRect) -> Void)? = nil
   ) -> StepRunner {
-    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, activity: activity, location: location, dialogs: dialogs, tabs: tabs, onHighlight: onHighlight)
+    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, activity: activity, location: location, dialogs: dialogs, tabs: tabs, scripts: scripts, onHighlight: onHighlight)
     _ = runner.configure(context())
     return runner
   }
@@ -328,5 +348,26 @@ final class FakeDialogs: DialogPort {
   func endAll() {
     endAllCalls += 1
     held = nil
+  }
+}
+
+final class FakeScripts: ScriptPort {
+  var probeReply: RuntimeReply<ProbeReply> = .value(ProbeReply(stage: "product", secretFocused: false))
+  var runReply: RuntimeReply<ScriptRun> = .value(.returned(#"{"price_inr":194,"in_stock":true,"sku":"W2LB"}"#))
+  var onProbe: (() -> Void)?
+  var onRun: (() -> Void)?
+  private(set) var probes: [(call: ProbeCall, deadlineMs: Int)] = []
+  private(set) var runs: [(script: String, world: ScriptWorld, document: Int, deadlineMs: Int)] = []
+
+  func probe(_ call: ProbeCall, deadlineMs: Int) -> RuntimeReply<ProbeReply> {
+    probes.append((call, deadlineMs))
+    onProbe?()
+    return probeReply
+  }
+
+  func run(_ script: String, world: ScriptWorld, document: Int, deadlineMs: Int) -> RuntimeReply<ScriptRun> {
+    runs.append((script, world, document, deadlineMs))
+    onRun?()
+    return runReply
   }
 }

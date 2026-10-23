@@ -29,6 +29,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
   private let documentLock = NSLock()
   private var activeDocument = 0
   private var commitWatchers: [UUID: () -> Void] = [:]
+  private var checkoutGuard = CheckoutGuard()
 
   public var onActiveTabChange: ((WKWebView) -> Void)?
   public var onProcessTerminated: ((Bool) -> Void)?
@@ -132,6 +133,14 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
     }
   }
 
+  public func beginCheckoutGuard() {
+    onMain { self.checkoutGuard.begin() }
+  }
+
+  public func endCheckoutGuard() -> Bool {
+    onMain { self.checkoutGuard.end() }
+  }
+
   public func openTab(_ url: URL, deadlineMs: Int) -> TabOpen {
     let opened = onMain { () -> Bool in
       guard self.tabs.count < TabRule.maxTabs else { return false }
@@ -227,6 +236,10 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
     guard NavigationRule.allows(scheme: navigationAction.request.url?.scheme,
                                 isFormResubmission: navigationAction.navigationType == .formResubmitted) else { return .cancel }
     if navigationAction.targetFrame?.isMainFrame == true {
+      if webView === tabs[active].webView, !checkoutGuard.admits(navigationAction.request.url, mode: mode.mode) {
+        onNavBlocked?(.checkoutRoute)
+        return .cancel
+      }
       mainFrameMethod[ObjectIdentifier(webView)] = navigationAction.request.httpMethod ?? "GET"
       dialogs.end(webView, .navigation)
     }
@@ -243,7 +256,10 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
       onNavBlocked?(reason)
       return nil
     case .open:
-      break
+      guard checkoutGuard.admits(url, mode: mode.mode) else {
+        onNavBlocked?(.checkoutRoute)
+        return nil
+      }
     }
     let popup = makeWebView(configuration)
     tabs.append(Tab(webView: popup, popup: Popup(opener: webView)))

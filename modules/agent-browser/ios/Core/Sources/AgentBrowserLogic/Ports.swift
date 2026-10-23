@@ -83,6 +83,8 @@ public protocol PageDriver: AnyObject {
   func switchTab(to index: Int) -> Bool
   func lastCommittedGetURL() -> URL?
   func recoverActiveTab(at url: URL?) -> RebuildOutcome
+  func beginCheckoutGuard()
+  func endCheckoutGuard() -> Bool
 }
 
 public enum RuntimeReply<Value> {
