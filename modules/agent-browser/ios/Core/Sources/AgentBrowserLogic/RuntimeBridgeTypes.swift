@@ -419,6 +419,28 @@ public struct ChoreCall: Equatable {
   }
 }
 
+public struct ProbeCall: Equatable {
+  public var paymentHosts: [String]
+
+  public init(paymentHosts: [String]) {
+    self.paymentHosts = paymentHosts
+  }
+
+  public func bridgeObject() -> [String: Any] {
+    ["payment_hosts": paymentHosts]
+  }
+}
+
+public struct ProbeReply: Codable, Equatable {
+  public var stage: String
+  public var secretFocused: Bool
+
+  public init(stage: String, secretFocused: Bool) {
+    self.stage = stage
+    self.secretFocused = secretFocused
+  }
+}
+
 public struct ChorePresence: Equatable {
   public var idleMs: Int
   public var active: Bool
