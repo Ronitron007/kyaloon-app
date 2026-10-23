@@ -109,6 +109,16 @@ func scriptReadChecks(_ c: Checker) {
   }
   c.equal("script read: two cards in one result are both masked",
           ScriptRead.make("[4111111111111111,4222222222222]").lines, ["[{{secret}},{{secret}}]"])
+  let cardThenMore: [(String, String, String)] = [
+    ("a card followed by an expiry", "4111 1111 1111 1111 12/26", "{{secret}} 12/26"),
+    ("a card followed by a CVV group", "4111-1111-1111-1111-123", "{{secret}}-123"),
+    ("two cards in one run of groups", "4111 1111 1111 1111 4111 1111 1111 1111", "{{secret}} {{secret}}"),
+  ]
+  for (name, text, expected) in cardThenMore {
+    c.equal("script read: \(name) masks the card and keeps the rest", ScriptRead.make("[\(text)]").lines, ["[\(expected)]"])
+  }
+  c.equal("script read: a 16-digit run that fails the Luhn check stays as it is when more groups follow",
+          ScriptRead.make("[4111 1111 1111 1112 12/26]").lines, ["[4111 1111 1111 1112 12/26]"])
 
   c.equal("script read: an empty result gives a script block with zero lines", ScriptRead.make(""), ActRead(kind: "script", lines: []))
 

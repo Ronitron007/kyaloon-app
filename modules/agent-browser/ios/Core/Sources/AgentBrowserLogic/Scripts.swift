@@ -87,12 +87,14 @@ public enum ScriptRead {
         continue
       }
       var digits = [first]
+      var groupEnds: [(digits: Int, end: Int)] = []
       var end = start + 1
       while end < scalars.count {
         if let next = digit(scalars[end]) {
           digits.append(next)
           end += 1
         } else if scalars[end] == " " || scalars[end] == "-", end + 1 < scalars.count, let next = digit(scalars[end + 1]) {
+          groupEnds.append((digits.count, end))
           digits.append(next)
           end += 2
         } else {
@@ -101,6 +103,9 @@ public enum ScriptRead {
       }
       if isSecretNumber(digits) {
         pieces.append(.secret)
+      } else if let card = groupEnds.first(where: { cardLengths.contains($0.digits) && CheckDigit.luhn(Array(digits.prefix($0.digits))) }) {
+        pieces.append(.secret)
+        end = card.end
       } else {
         pieces += scalars[start..<end].map(Piece.scalar)
       }
@@ -152,10 +157,12 @@ public enum ScriptRead {
     ("0"..."9").contains(scalar) ? Int(scalar.value - 48) : nil
   }
 
+  private static let cardLengths = 13...19
+
   static func isSecretNumber(_ digits: [Int]) -> Bool {
     switch digits.count {
     case 12: return CheckDigit.verhoeff(digits)
-    case 13...19: return CheckDigit.luhn(digits)
+    case cardLengths: return CheckDigit.luhn(digits)
     default: return false
     }
   }
