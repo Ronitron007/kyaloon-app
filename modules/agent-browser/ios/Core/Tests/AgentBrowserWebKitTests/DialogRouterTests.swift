@@ -176,6 +176,26 @@ final class DialogRouterTests: XCTestCase {
     XCTAssertEqual(got, false)
   }
 
+  func testADialogDuringALoadThatSwiftStartedEndsTheWaitAtOnce() {
+    let (driver, _) = makeDriver()
+    loadHTMLWithHistory(driver, Self.page, base: Self.base)
+    let webView = driver.activeWebView
+    var dismissed = false
+    func alertWhenPending() {
+      if driver.pendingNavigationCount > 0 {
+        driver.dialogs.alert("Welcome", in: webView) { dismissed = true }
+      } else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(5)) { alertWhenPending() }
+      }
+    }
+    DispatchQueue.main.async { alertWhenPending() }
+    let started = Date()
+    XCTAssertEqual(offMainThread { driver.load(URL(string: "https://10.255.255.1/")!, deadlineMs: 8_000) }, .timedOut)
+    XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+    offMainThread { driver.dialogs.endAll() }
+    XCTAssertTrue(dismissed)
+  }
+
   private func openerBehindAPopup(_ driver: WebKitPageDriver) -> WKWebView {
     loadHTMLWithHistory(driver, Self.page, base: Self.base)
     let opener = driver.activeWebView

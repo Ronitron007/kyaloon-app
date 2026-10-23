@@ -360,6 +360,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
       DispatchQueue.main.async {
         let webView = self.tabs[self.active].webView
         self.dialogs.end(webView)
+        watch.dialog = self.dialogs.watch { finish(.timedOut) }
         let navigation = start(webView)
         if let navigation {
           self.pending[ObjectIdentifier(navigation)] = (ObjectIdentifier(webView), finish)
@@ -380,7 +381,10 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
         ]
       }
     }
-    DispatchQueue.main.async { watch.observations.forEach { $0.invalidate() } }
+    DispatchQueue.main.async {
+      watch.observations.forEach { $0.invalidate() }
+      watch.dialog.map(self.dialogs.unwatch)
+    }
     if case .value(let value) = outcome { return value }
     return .timedOut
   }
@@ -393,5 +397,6 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
 
 private final class SettleWatch {
   var observations: [NSKeyValueObservation] = []
+  var dialog: UUID?
 }
 #endif

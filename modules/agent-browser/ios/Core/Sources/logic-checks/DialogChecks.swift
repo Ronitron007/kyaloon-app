@@ -367,6 +367,22 @@ func dialogStepChecks(_ c: Checker) {
   do {
     let dialogs = FakeDialogs()
     let driver = FakeDriver()
+    driver.loadOutcome = .timedOut
+    driver.onLoad = { [unowned driver] in
+      driver.documentCounter += 1
+      dialogs.open(DialogFacts(kind: .alert, text: "Welcome"))
+    }
+    let runtime = FakeRuntime()
+    runtime.settleReply = .value(settledOk)
+    let reply = try Fixture.runner(driver: driver, runtime: runtime, dialogs: dialogs).step(Fixture.request([ActionPayload(type: "navigate", targetId: "t1", url: Fixture.targetURL), click]))
+    c.equal("dialog: a navigate whose load a dialog ends is ok load_incomplete, and the rest is after_dialog", reply.results.map(line), ["ok//load_incomplete", "not_run/after_dialog/"])
+    c.equal("dialog: a navigate that a dialog ends gets no settle, and the page is the dialog page with no observe call", [runtime.settleCalls.count, runtime.observeCalls.count, runtime.calls.count], [0, 0, 0])
+    c.equal("dialog: the page after the navigate shows the dialog", observationLine(reply.page, "[dialog] "), #"[dialog] kind=alert text="Welcome""#)
+  } catch { c.check("dialog: a dialog during a navigate", false, "\(error)") }
+
+  do {
+    let dialogs = FakeDialogs()
+    let driver = FakeDriver()
     let runtime = FakeRuntime()
     runtime.observeReply = .value(productParts())
     let runner = Fixture.runner(driver: driver, runtime: runtime, dialogs: dialogs)
