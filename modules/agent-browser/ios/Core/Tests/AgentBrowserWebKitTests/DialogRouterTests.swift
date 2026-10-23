@@ -163,31 +163,37 @@ final class DialogRouterTests: XCTestCase {
     XCTAssertEqual(got, false)
   }
 
-  func testAnAlertInAWebViewThatIsNotActiveIsAnsweredAtOnceInAgentMode() {
-    let (driver, _) = makeDriver()
-    let other = WKWebView(frame: .zero)
-    other.uiDelegate = driver
-    other.loadHTMLString("<script>alert('Saved'); document.title = 'after';</script>", baseURL: URL(string: "https://shop.example/"))
-    waitUntil("the page runs past its alert", timeout: 10) { other.title == "after" }
-    XCTAssertNil(driver.dialogs.activeDialog())
-    XCTAssertFalse(driver.dialogs.holds(other))
+  private func openerBehindAPopup(_ driver: WebKitPageDriver) -> WKWebView {
+    loadHTMLWithHistory(driver, Self.page, base: Self.base)
+    let opener = driver.activeWebView
+    XCTAssertEqual(evaluate("String(window.open('about:blank') !== null)", in: .page, on: opener), "true")
+    XCTAssertFalse(driver.activeWebView === opener)
+    return opener
   }
 
-  func testAnAlertInAWebViewThatIsNotActiveShowsTheNativeAlertInUserMode() {
+  func testAnAlertInTheOpenerWhileThePopupIsActiveIsAnsweredAtOnceInAgentMode() {
+    let (driver, _) = makeDriver()
+    let opener = openerBehindAPopup(driver)
+    _ = evaluate("setTimeout(() => { alert('Saved'); document.title = 'after'; }, 0); true", in: .page, on: opener)
+    waitUntil("the opener runs past its alert", timeout: 10) { opener.title == "after" }
+    XCTAssertNil(driver.dialogs.activeDialog())
+    XCTAssertFalse(driver.dialogs.holds(opener))
+  }
+
+  func testAnAlertInTheOpenerWhileThePopupIsActiveShowsTheNativeAlertInUserMode() {
     let (driver, _) = makeDriver(.user)
     var shown: [UIAlertController] = []
     driver.dialogs.present = { alert in
       shown.append(alert)
       return true
     }
-    let other = WKWebView(frame: .zero)
-    other.uiDelegate = driver
-    other.loadHTMLString("<script>alert('Saved'); document.title = 'after';</script>", baseURL: URL(string: "https://shop.example/"))
+    let opener = openerBehindAPopup(driver)
+    _ = evaluate("setTimeout(() => { alert('Saved'); document.title = 'after'; }, 0); true", in: .page, on: opener)
     waitUntil("the native alert shows", timeout: 10) { shown.count == 1 }
     XCTAssertEqual(shown.first?.message, "Saved")
     XCTAssertNil(driver.dialogs.activeDialog())
-    driver.dialogs.end(other, .tabClosed)
-    waitUntil("the page runs past its alert") { other.title == "after" }
+    driver.dialogs.end(opener, .tabClosed)
+    waitUntil("the opener runs past its alert") { opener.title == "after" }
   }
 
   func testARuntimeCallWhileADialogIsHeldIsNotSentAndNeverRunsLater() throws {

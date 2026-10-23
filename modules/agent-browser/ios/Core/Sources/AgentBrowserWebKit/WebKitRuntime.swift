@@ -63,7 +63,7 @@ public final class WebKitRuntime: PageRuntime {
     case .notSent(let detail): return .notSent(detail: detail)
     }
     if let base = call["ref_base"] as? Int, base != RefBase.of(document: document) { return .notSent(detail: "document_changed") }
-    let outcome = evaluate(deadlineMs: deadlineMs - Self.elapsedMs(since: started)) { webView, finish in
+    let outcome = evaluate(document: document, deadlineMs: deadlineMs - Self.elapsedMs(since: started)) { webView, finish in
       webView.__callAsyncJavaScript("return JSON.stringify(await globalThis.__ky.\(name)(call))", arguments: ["call": call], inFrame: nil, in: self.world, completionHandler: finish)
     }
     guard driver.documentCounter == document else { return .invalid }
@@ -86,7 +86,7 @@ public final class WebKitRuntime: PageRuntime {
       if lock.withLock({ verifiedDocument == document }) { return .value(document) }
       let remaining = deadlineMs - Self.elapsedMs(since: started)
       guard remaining > 0 else { return .timedOut }
-      let outcome = evaluate(deadlineMs: remaining) { webView, finish in
+      let outcome = evaluate(document: document, deadlineMs: remaining) { webView, finish in
         webView.__evaluateJavaScript(Self.versionProbe, inFrame: nil, in: self.world, completionHandler: finish)
       }
       switch outcome {
@@ -107,7 +107,7 @@ public final class WebKitRuntime: PageRuntime {
     }
   }
 
-  private func evaluate(deadlineMs: Int, _ start: @escaping (WKWebView, @escaping (Any?, Error?) -> Void) -> Void) -> DeadlineOutcome<Settled> {
+  private func evaluate(document: Int, deadlineMs: Int, _ start: @escaping (WKWebView, @escaping (Any?, Error?) -> Void) -> Void) -> DeadlineOutcome<Settled> {
     var commitWatch: UUID?
     var dialogWatch: UUID?
     let sent = SentFlag()
@@ -115,6 +115,7 @@ public final class WebKitRuntime: PageRuntime {
       commitWatch = driver.watchCommits { finish(.navigated) }
       dialogWatch = driver.dialogs.watch { finish(.dialog(sent: sent.value)) }
       DispatchQueue.main.async {
+        guard self.driver.documentCounter == document else { return finish(.navigated) }
         let webView = self.driver.activeWebView
         guard !self.driver.dialogs.holds(webView) else { return finish(.dialog(sent: false)) }
         sent.value = true

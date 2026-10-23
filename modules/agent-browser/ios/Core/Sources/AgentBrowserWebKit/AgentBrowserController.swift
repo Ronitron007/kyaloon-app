@@ -13,6 +13,7 @@ public final class AgentBrowserController {
   public static var modeListener: ((ModeStamp) -> Void)?
   public static var processListener: ((Bool) -> Void)?
   public static var externalAppListener: ((ExternalAppEvent) -> Void)?
+  public static var navBlockedListener: ((NavBlockReason) -> Void)?
 
   private static var controllers: [UUID: AgentBrowserController] = [:]
   private static var attached: AgentBrowserController?
@@ -53,6 +54,7 @@ public final class AgentBrowserController {
       activity: sceneObserver.activity,
       location: CoreLocationProvider(),
       dialogs: driver.dialogs,
+      tabs: driver,
       onHighlight: { rect in
         DispatchQueue.main.async {
           HighlightOverlay.show(rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), in: driver.activeWebView, durationMs: settings.highlightMs)
@@ -60,6 +62,10 @@ public final class AgentBrowserController {
       }
     )
     bridge = BrowserBridge(runner: runner)
+    driver.decidePopup = { [weak runner] url in runner?.popupDecision(for: url) ?? .block(.hostOutsideScope) }
+    driver.onNavBlocked = { reason in
+      DispatchQueue.main.async { AgentBrowserController.navBlockedListener?(reason) }
+    }
     driver.dialogs.present = { [weak self] alert in self?.present(alert) ?? false }
     recognizer.onTouch = { [weak self] in
       guard let self else { return }

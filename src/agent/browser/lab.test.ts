@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { KeyName, parseContract, type ActionType, type NativeAction } from '../agent-contracts'
-import { createAgentBrowser, EXTERNAL_APP_OUTCOMES, type AgentBrowserNative } from './agentBrowser'
+import { createAgentBrowser, EXTERNAL_APP_OUTCOMES, NAV_BLOCK_REASONS, type AgentBrowserNative } from './agentBrowser'
 import {
   buildLabContext,
   buildLabStep,
   describeChoreRead,
   describeExternalApp,
+  describeNavBlocked,
   describeNativeTiming,
   describeTiming,
   isRuntimeSnapshot,
@@ -327,5 +328,17 @@ describe('describeExternalApp', () => {
     const line = describeExternalApp(withUrl)
     expect(line).toBe('external app: scheme phonepe, mode agent, outcome blocked')
     expect([line.includes('://'), line.includes('x@y'), line.includes('194')]).toEqual([false, false, false])
+  })
+})
+
+describe('describeNavBlocked', () => {
+  it('names the reason and nothing else', () => {
+    expect(NAV_BLOCK_REASONS.map((reason) => describeNavBlocked({ reason }))).toEqual([
+      'navigation blocked: reason external_scheme',
+      'navigation blocked: reason host_outside_scope',
+      'navigation blocked: reason checkout_route',
+      'navigation blocked: reason target_unknown',
+      'navigation blocked: reason tab_limit',
+    ])
   })
 })

@@ -14,10 +14,10 @@ func goldenCases() -> [(file: String, json: String)] {
   let click = ActionPayload(type: "click", ref: 3)
   var cases: [(String, String)] = []
 
-  func step(_ name: String, _ actions: [ActionPayload], dialogs: DialogPort? = nil, setup: (StepRunner, FakeDriver, FakeRuntime) -> Void = { _, _, _ in }) {
+  func step(_ name: String, _ actions: [ActionPayload], dialogs: DialogPort? = nil, tabs: Bool = false, setup: (StepRunner, FakeDriver, FakeRuntime) -> Void = { _, _, _ in }) {
     let driver = FakeDriver()
     let runtime = FakeRuntime()
-    let runner = Fixture.runner(driver: driver, runtime: runtime, dialogs: dialogs)
+    let runner = Fixture.runner(driver: driver, runtime: runtime, dialogs: dialogs, tabs: tabs ? driver : nil)
     setup(runner, driver, runtime)
     let request = Fixture.request(actions)
     let reply = try! runner.step(request)
@@ -117,6 +117,23 @@ func goldenCases() -> [(file: String, json: String)] {
       afterRead.open(removeConfirm)
       return .invalid
     }
+  }
+
+  step("new-tab-url", [newTab(url: Fixture.targetURL)], tabs: true)
+  step("new-tab-target", [newTab(targetId: "t1", url: Fixture.targetURL)], tabs: true)
+  step("tab-limit", [newTab()], tabs: true) { _, driver, _ in
+    driver.popup(razorpayCheckout, title: "Razorpay Checkout")
+    driver.popup(razorpayCheckout, title: "Razorpay Checkout")
+  }
+  step("close-tab", [closeTab(1)], tabs: true) { _, driver, runtime in
+    driver.popup(razorpayCheckout, title: "Razorpay Checkout")
+    runtime.observeReply = .value(productParts())
+  }
+  step("tab-missing", [closeTab(2)], tabs: true)
+  step("list-tabs", [ActionPayload(type: "list_tabs")], tabs: true) { _, driver, runtime in
+    driver.popup(razorpayCheckout, title: "Razorpay Checkout")
+    _ = driver.switchTab(to: 0)
+    runtime.observeReply = .value(productParts())
   }
 
   do {

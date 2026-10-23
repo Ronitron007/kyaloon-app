@@ -187,6 +187,17 @@ describe('the fake native browser (N21-D38)', () => {
     expect((await click).results).toEqual([{ ...parsed('StepReply', goldenText('StepReply.challenge-wait.json')).results[0], ref: 9 }])
   })
 
+  it('the fake native echoes new_tab target_id as the contract echo rule does, so the reply passes I04', async () => {
+    const native = createFakeNative(createSharedLog())
+    const browser = createAgentBrowser(native.forProcess(1))
+    const actions: StepRequest['actions'] = [{ type: 'new_tab', target_id: 't9', url: 'https://blinkit.com/prn/whey/prid/9' }]
+    const reply = browser.step(stepRequest(actions))
+    native.release()
+    const value = await reply
+    expect(value.results.map((result) => result.target_id)).toEqual(['t9'])
+    expect(validateStepResultForCall({ status_line: 'Open a tab', actions }, phoneResult(value, 'tu_1'))).toEqual([])
+  })
+
   it('the default reply of a 4-action step is not a take-over, and each default reply passes the I04 to I07 checks', async () => {
     const native = createFakeNative(createSharedLog())
     const browser = createAgentBrowser(native.forProcess(1))

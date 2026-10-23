@@ -9,6 +9,7 @@ public final class StepRunner {
   ]
   private static let blockedByDialog = pageActions.union(["execute_js"])
   private static let highlighted: Set<String> = ["click", "input_text", "select_option", "hover"]
+  private static let targetEchoTypes: Set<String> = ["navigate", "new_tab"]
   private static let settleMarginMs = 1_000
   private static let replyFrameBytes = #"{"page":,"results":,"timings":}"#.utf8.count
   private static let observePlaceholderMs = 1_000_000
@@ -21,6 +22,7 @@ public final class StepRunner {
   public let activity: AppActivity
   private let location: LocationProvider?
   private let dialogs: DialogPort?
+  private let tabs: TabPort?
   private let onHighlight: ((PageRect) -> Void)?
 
   private let lock = NSLock()
@@ -47,6 +49,7 @@ public final class StepRunner {
     static let afterNavigation = Stop(status: .notRun, reason: "after_navigation")
     static let afterStageChange = Stop(status: .notRun, reason: "after_stage_change")
     static let afterDialog = Stop(status: .notRun, reason: "after_dialog")
+    static let afterNewTab = Stop(status: .notRun, reason: "after_new_tab")
     static let appBackground = Stop(status: .notRun, reason: "after_failure", detail: "app_background")
   }
 
@@ -87,6 +90,7 @@ public final class StepRunner {
     activity: AppActivity = AppActivity(),
     location: LocationProvider? = nil,
     dialogs: DialogPort? = nil,
+    tabs: TabPort? = nil,
     onHighlight: ((PageRect) -> Void)? = nil
   ) {
     self.driver = driver
@@ -97,6 +101,7 @@ public final class StepRunner {
     self.activity = activity
     self.location = location
     self.dialogs = dialogs
+    self.tabs = tabs
     self.onHighlight = onHighlight
   }
 
@@ -143,6 +148,10 @@ public final class StepRunner {
     case .failed, .noHistory: return reply(ok: false, error: "load_failed")
     case .processTerminated: return reply(ok: false, error: "process_terminated")
     }
+  }
+
+  public func popupDecision(for url: URL?) -> PopupDecision {
+    PopupGate.check(url: url, scope: locked { scope }, mode: mode.mode)
   }
 
   public func cancel(_ request: CancelRequest) -> CancelReply {
@@ -230,13 +239,18 @@ public final class StepRunner {
       run.stop = .afterFailure
       return ActionResult(index: index, type: action.type, status: .notRun, reason: "dialog_open")
     }
+    let tabsBefore = driver.currentPage().tabCount
+    func popupOpened() -> Bool {
+      action.type != "new_tab" && driver.currentPage().tabCount > tabsBefore
+    }
     let begun = clock.nowMs()
     var acted = act(action, row: row, rawAction: rawAction, index: index, scope: scope, endMs: run.end)
     acted.result.ms = clock.nowMs() - begun
     run.actMs += acted.result.ms ?? 0
 
     var stageChanged = false
-    if acted.result.status == .ok, row.settle == .auto, action.settle != "skip", !dialogOpened(since: heldBefore) {
+    var popped = popupOpened()
+    if !popped, acted.result.status == .ok, row.settle == .auto, action.settle != "skip", !dialogOpened(since: heldBefore) {
       let settled = settle(rawAction: rawAction, before: acted.before, navigated: acted.navigated, run: &run)
       acted.navigated = acted.navigated || settled.navigated
       switch settled.end {
@@ -260,6 +274,7 @@ public final class StepRunner {
       case .deadline, .unanswered:
         break
       }
+      popped = popupOpened()
     }
 
     if dialogOpened(since: heldBefore) {
@@ -271,6 +286,8 @@ public final class StepRunner {
         acted.result = backgrounded
       }
       run.stop = .appBackground
+    } else if popped {
+      run.stop = .afterNewTab
     } else if acted.navigated {
       run.stop = .afterNavigation
     } else if acted.result.status != .ok {
@@ -295,14 +312,17 @@ public final class StepRunner {
     func refused(_ status: ActionStatus, _ reason: String, _ detail: String? = nil) -> Acted {
       Acted(result: ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail))
     }
-    switch action.type {
-    case "navigate":
+    func gated(_ open: (URL) -> Acted) -> Acted {
       switch PolicyGate.checkNavigate(targetId: action.targetId, url: action.url, scope: scope) {
       case .block(let status, let reason, let detail):
         return refused(status, reason, detail)
       case .allow:
-        return loaded(driver.load(URL(string: action.url ?? "")!, deadlineMs: deadline))
+        return open(URL(string: action.url ?? "")!)
       }
+    }
+    switch action.type {
+    case "navigate":
+      return gated { loaded(driver.load($0, deadlineMs: deadline)) }
     case "go_back", "go_forward":
       let back = action.type == "go_back"
       guard let target = back ? driver.backURL() : driver.forwardURL() else { return refused(.notRun, "no_history") }
@@ -318,6 +338,28 @@ public final class StepRunner {
     case "switch_tab":
       guard let tab = action.index else { return refused(.notRun, "invalid_action") }
       return driver.switchTab(to: tab) ? Acted(result: ActionResult(index: index, type: action.type, status: .ok)) : refused(.notRun, "tab_missing")
+    case "new_tab":
+      guard let tabs else { return refused(.notRun, "not_sent", "phase_unavailable") }
+      func open(_ url: URL) -> Acted {
+        switch tabs.openTab(url, deadlineMs: deadline) {
+        case .atLimit: return refused(.notRun, "tab_limit")
+        case .opened(let outcome): return loaded(outcome)
+        }
+      }
+      return action.url == nil && action.targetId == nil ? open(TabRule.blank) : gated(open)
+    case "close_tab":
+      guard let tabs else { return refused(.notRun, "not_sent", "phase_unavailable") }
+      guard let tab = action.index else { return refused(.notRun, "invalid_action") }
+      switch tabs.closeTab(at: tab) {
+      case .closed: return Acted(result: ActionResult(index: index, type: action.type, status: .ok))
+      case .missing: return refused(.notRun, "tab_missing")
+      case .lastTab: return refused(.notRun, "invalid_action")
+      }
+    case "list_tabs":
+      guard let tabs else { return refused(.notRun, "not_sent", "phase_unavailable") }
+      var acted = Acted(result: ActionResult(index: index, type: action.type, status: .ok))
+      acted.read = ActRead(kind: TabRule.readKind, lines: TabRule.readLines(tabs.listTabs()))
+      return acted
     case "get_location":
       guard let location else { return refused(.notRun, "not_sent", "phase_unavailable") }
       return locate(with: location, index: index, type: action.type, deadlineMs: deadline)
@@ -473,17 +515,22 @@ public final class StepRunner {
 
   private func deadTab(index: Int, type: String) -> ActionResult {
     let current = driver.currentPage().url
-    let rebuilt = driver.lastCommittedGetURL().map { target in
-      TabRecovery.mayReload(current: current, target: target) && driver.rebuildActiveTab(at: target)
-    } ?? false
-    if rebuilt { silentSinceMs = nil }
-    return ActionResult(index: index, type: type, status: .outcomeUnknown, reason: "no_response", detail: rebuilt ? "tab_rebuilt" : "tab_unresponsive")
+    let target = driver.lastCommittedGetURL().flatMap { TabRecovery.mayReload(current: current, target: $0) ? $0 : nil }
+    let outcome = driver.recoverActiveTab(at: target)
+    if outcome != .refused { silentSinceMs = nil }
+    let detail: String
+    switch outcome {
+    case .rebuilt: detail = "tab_rebuilt"
+    case .closed: detail = "tab_closed"
+    case .refused: detail = "tab_unresponsive"
+    }
+    return ActionResult(index: index, type: type, status: .outcomeUnknown, reason: "no_response", detail: detail)
   }
 
   static func echo(_ result: ActionResult, _ action: ActionPayload) -> ActionResult {
     var echoed = result
     echoed.ref = action.ref
-    echoed.targetId = action.type == "navigate" ? action.targetId : nil
+    echoed.targetId = targetEchoTypes.contains(action.type) ? action.targetId : nil
     return echoed
   }
 

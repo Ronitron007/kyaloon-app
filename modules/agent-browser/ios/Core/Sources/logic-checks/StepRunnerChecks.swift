@@ -695,7 +695,7 @@ func runtimeStepChecks(_ c: Checker) {
   do {
     let runtime = FakeRuntime()
     let runner = Fixture.runner(runtime: runtime)
-    for type in ["execute_js", "screenshot", "new_tab", "get_cookies"] {
+    for type in ["execute_js", "screenshot", "get_cookies"] {
       c.equal("phase: \(type) is not_run not_sent phase_unavailable", line(try runner.step(Fixture.request([ActionPayload(type: type)])).results[0]), "not_run/not_sent/phase_unavailable")
     }
     c.equal("phase: no runtime call for an action of a later phase", runtime.calls.count, 0)
@@ -715,7 +715,7 @@ func runtimeStepChecks(_ c: Checker) {
 
 func echoesCall(_ reply: StepReply, _ actions: [ActionPayload]) -> Bool {
   reply.results.count == actions.count && zip(reply.results, actions).allSatisfy { result, action in
-    result.ref == action.ref && result.targetId == (action.type == "navigate" ? action.targetId : nil)
+    result.ref == action.ref && result.targetId == (["navigate", "new_tab"].contains(action.type) ? action.targetId : nil)
   }
 }
 

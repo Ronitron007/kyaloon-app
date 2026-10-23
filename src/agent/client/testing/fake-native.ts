@@ -128,7 +128,7 @@ function sameTypes(a: StepRequest, b: StepRequest): boolean {
 function echoOf(action: NativeAction): { ref?: number; target_id?: string } {
   return {
     ...('ref' in action && action.ref !== undefined ? { ref: action.ref } : {}),
-    ...(action.type === 'navigate' && 'target_id' in action && action.target_id !== undefined ? { target_id: action.target_id } : {}),
+    ...((action.type === 'navigate' || action.type === 'new_tab') && 'target_id' in action && action.target_id !== undefined ? { target_id: action.target_id } : {}),
   }
 }
 
