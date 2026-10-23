@@ -14,10 +14,10 @@ func goldenCases() -> [(file: String, json: String)] {
   let click = ActionPayload(type: "click", ref: 3)
   var cases: [(String, String)] = []
 
-  func step(_ name: String, _ actions: [ActionPayload], setup: (StepRunner, FakeDriver, FakeRuntime) -> Void = { _, _, _ in }) {
+  func step(_ name: String, _ actions: [ActionPayload], dialogs: DialogPort? = nil, setup: (StepRunner, FakeDriver, FakeRuntime) -> Void = { _, _, _ in }) {
     let driver = FakeDriver()
     let runtime = FakeRuntime()
-    let runner = Fixture.runner(driver: driver, runtime: runtime)
+    let runner = Fixture.runner(driver: driver, runtime: runtime, dialogs: dialogs)
     setup(runner, driver, runtime)
     let request = Fixture.request(actions)
     let reply = try! runner.step(request)
@@ -35,6 +35,7 @@ func goldenCases() -> [(file: String, json: String)] {
   cases.append(("PageSnapshot.runtime-product.json", ContractCoding.encode(ObservationComposer.compose(facts: productFacts, parts: productParts(), reads: []))))
   cases.append(("PageSnapshot.runtime-budget.json", ContractCoding.encode(ObservationComposer.compose(facts: composerFacts, parts: budgetParts(), reads: []))))
   cases.append(("PageSnapshot.runtime-fallback.json", ContractCoding.encode(ObservationComposer.compose(facts: composerFacts, parts: fallbackParts(), reads: []))))
+  cases.append(("PageSnapshot.dialog-confirm.json", ContractCoding.encode(ObservationComposer.compose(facts: cartFacts, dialog: removeConfirm, stage: "cart", reads: []))))
   step("navigate-ok", [navigate])
   step("navigate-incomplete", [navigate]) { _, driver, _ in driver.loadOutcome = .timedOut }
   step("navigate-failed", [navigate]) { _, driver, _ in driver.loadOutcome = .failed }
@@ -91,6 +92,32 @@ func goldenCases() -> [(file: String, json: String)] {
     runtime.onAct = { _ in runner.activity.set(active: false) }
   }
   step("phase-unavailable", [ActionPayload(type: "screenshot"), click])
+
+  let pending = FakeDialogs()
+  step("answer-dialog", [answerDialog(false), click], dialogs: pending) { _, _, runtime in
+    pending.open(removeConfirm)
+    runtime.outcome = .value(okClick)
+    runtime.settleReply = .value(settledOk)
+    runtime.observeReply = .value(productParts())
+  }
+  step("no-dialog", [answerDialog(true)], dialogs: FakeDialogs())
+  let opened = FakeDialogs()
+  step("after-dialog", [click, click], dialogs: opened) { runner, _, runtime in
+    runtime.observeReply = .value(productParts())
+    _ = try? runner.observe(ObserveRequest(taskId: Fixture.taskId, maxChars: 8_000, deadlineMs: 4_000))
+    runtime.actReply = { _ in
+      opened.open(removeConfirm)
+      return .invalid
+    }
+  }
+  let afterRead = FakeDialogs()
+  step("dialog-after-read", [getText, click], dialogs: afterRead) { _, _, runtime in
+    runtime.actReply = { call in
+      guard call.index == 1 else { return .value(readTextReply) }
+      afterRead.open(removeConfirm)
+      return .invalid
+    }
+  }
 
   do {
     let clock = FakeClock()

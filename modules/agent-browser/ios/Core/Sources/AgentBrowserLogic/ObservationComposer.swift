@@ -26,15 +26,24 @@ public struct CompositionLimits: Equatable {
 
 public enum ObservationComposer {
   public static func compose(facts: PageFacts, parts: ObserveParts, reads: [IndexedRead], limits: CompositionLimits = .standard) -> PageSnapshot {
-    let draft = Draft(facts: facts, parts: parts, reads: reads)
+    fit(Draft(facts: facts, parts: parts, reads: reads, dialog: nil), items: parts.itemCount, limits: limits)
+  }
+
+  public static func compose(facts: PageFacts, dialog: DialogFacts, stage: String, reads: [IndexedRead], limits: CompositionLimits = .standard) -> PageSnapshot {
+    let parts = ObserveParts(stage: stage, content: .unavailable(dialogReason))
+    return fit(Draft(facts: facts, parts: parts, reads: reads, dialog: dialog), items: 0, limits: limits)
+  }
+
+  private static func fit(_ draft: Draft, items: Int, limits: CompositionLimits) -> PageSnapshot {
     if let snapshot = draft.fitted(limits) { return snapshot }
-    let fallback = draft.budgetFallback(omitting: parts.itemCount)
+    let fallback = draft.budgetFallback(omitting: items)
     return fallback.fitted(limits) ?? fallback.snapshot(fallback.candidate(cut: fallback.prunable))
   }
 }
 
 private let readTotalUnits = 8_000
 private let budgetReason = "budget"
+private let dialogReason = "dialog_open"
 
 private struct Line {
   let text: String
@@ -84,6 +93,7 @@ private struct Candidate {
 private struct Draft {
   let page: PageLine
   let signals: Signals
+  let dialog: Line?
   var sections: [Line]
   var content: Content
   var offscreen: ObserveParts.Offscreen?
@@ -92,9 +102,12 @@ private struct Draft {
   let readFloor: Int
   var omitted: Int
 
-  init(facts: PageFacts, parts: ObserveParts, reads: [IndexedRead]) {
+  init(facts: PageFacts, parts: ObserveParts, reads: [IndexedRead], dialog: DialogFacts?) {
     page = PageLine(facts, stage: parts.stage)
-    signals = parts.signals
+    var signals = parts.signals
+    signals.dialogOpen = dialog.map { _ in true }
+    self.signals = signals
+    self.dialog = dialog.map(dialogLine)
     let view = parts.view.map { [Line("[view] screen=\($0.screen) screens=\($0.screens) size=\($0.width)x\($0.height) scrolled=\($0.scrolled)%")] } ?? []
     sections = view + parts.blocking.flatMap { layer in
       [Line("[blocking] kind=\(layer.kind) label=\(PageString.quote(layer.label)) covers=\(layer.covers)%")] + layer.items.flatMap(itemLines)
@@ -117,7 +130,7 @@ private struct Draft {
   }
 
   var fallback: String? {
-    guard case .unavailable(let reason) = content else { return nil }
+    guard case .unavailable(let reason) = content, reason != dialogReason else { return nil }
     return reason
   }
 
@@ -133,7 +146,7 @@ private struct Draft {
   func budgetFallback(omitting items: Int) -> Draft {
     var fallback = self
     fallback.sections = []
-    fallback.content = .unavailable(budgetReason)
+    fallback.content = dialog == nil ? .unavailable(budgetReason) : content
     fallback.offscreen = nil
     fallback.frames = []
     fallback.omitted = items
@@ -156,7 +169,7 @@ private struct Draft {
     let contentCut = min(cut, contentPrunable)
     let landmarkCut = min(cut - contentCut, landmarkPrunable)
     var readLinesLeft = readLineCount - readFloor - (cut - contentCut - landmarkCut)
-    var pageLines = [Line("<<PAGE>>"), Line(page.text)] + sections
+    var pageLines = [Line("<<PAGE>>"), Line(page.text)] + (dialog.map { [$0] } ?? []) + sections
     switch content {
     case .items(let items, let ranks, let truncated):
       let cutItems = truncated + contentCut
@@ -270,6 +283,11 @@ private func itemLines(_ item: ObservationItemPart) -> [Line] {
   }
 }
 
+private func dialogLine(_ dialog: DialogFacts) -> Line {
+  let text = "[dialog] kind=\(dialog.kind.rawValue) text=\(PageString.render(dialog.text, units: DialogRule.textUnits))"
+  return Line(text + (dialog.defaultText.map { " default=\(PageString.render($0, units: DialogRule.textUnits))" } ?? ""))
+}
+
 private func offscreenLine(_ offscreen: ObserveParts.Offscreen, cut: Int) -> String {
   let counts = "[offscreen] above=\(offscreen.above) below=\(offscreen.below)"
   guard let landmarks = offscreen.landmarksBelow, cut == 0 || cut < landmarks.count else { return counts }
@@ -286,6 +304,7 @@ private func signalsLine(_ signals: Signals) -> String {
     ("otp_prompt", signals.otpPrompt.map { String($0) }),
     ("location_prompt", signals.locationPrompt.map { String($0) }),
     ("app_wall", signals.appWall.map { String($0) }),
+    ("dialog_open", signals.dialogOpen.map { String($0) }),
   ]
   return (["[signals]"] + values.compactMap { key, value in value.map { "\(key)=\($0)" } }).joined(separator: " ")
 }

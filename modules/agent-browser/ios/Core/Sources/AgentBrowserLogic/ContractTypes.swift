@@ -83,6 +83,7 @@ public struct Signals: Codable, Equatable {
   public var otpPrompt: Bool?
   public var locationPrompt: Bool?
   public var appWall: Bool?
+  public var dialogOpen: Bool?
 
   public init() {}
 }

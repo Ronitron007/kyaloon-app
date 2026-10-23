@@ -204,6 +204,15 @@ describe('H: the hand-back rows', () => {
     }
   })
 
+  it('a failed chore read while settling goes back to watching and never returns control, so a held page dialog never hands the page back', () => {
+    const d = settledLogin()
+    expect(d.state.chore?.step).toEqual({ kind: 'settling', doneSince: AT + 2_000 })
+    for (let offset = 3_000; offset <= 30_000; offset += 1_000) {
+      expect(resumeEffects(d.read({ kind: 'failed' }, offset))).toEqual([])
+      expect(d.state.chore?.step).toEqual({ kind: 'watching' })
+    }
+  })
+
   it.each<[string, ChoreFactsRead]>([
     ['keyboard', facts({}, { keyboard: true, idleMs: 7_999 })],
     ['away', facts({}, { active: false })],

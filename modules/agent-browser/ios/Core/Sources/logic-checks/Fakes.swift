@@ -195,9 +195,10 @@ extension Fixture {
     clock: FakeClock = FakeClock(),
     activity: AppActivity = AppActivity(),
     location: LocationProvider? = nil,
+    dialogs: DialogPort? = nil,
     onHighlight: ((PageRect) -> Void)? = nil
   ) -> StepRunner {
-    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, activity: activity, location: location, onHighlight: onHighlight)
+    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, activity: activity, location: location, dialogs: dialogs, onHighlight: onHighlight)
     _ = runner.configure(context())
     return runner
   }
@@ -217,5 +218,35 @@ final class FakeOpener: ExternalAppOpener {
   func answer(_ found: Bool) {
     guard !waiting.isEmpty else { return }
     waiting.removeFirst()(found)
+  }
+}
+
+final class FakeDialogs: DialogPort {
+  private(set) var held: HeldDialog?
+  private(set) var answers: [DialogReply] = []
+  private(set) var endAllCalls = 0
+  var endsBeforeAnswer = false
+  var onAnswer: (() -> Void)?
+  private var tokens = 0
+
+  func open(_ facts: DialogFacts) {
+    tokens += 1
+    held = HeldDialog(token: tokens, facts: facts)
+  }
+
+  func activeDialog() -> HeldDialog? { held }
+
+  func answer(_ token: Int, with reply: DialogReply) -> Bool {
+    if endsBeforeAnswer { held = nil }
+    guard held?.token == token else { return false }
+    held = nil
+    answers.append(reply)
+    onAnswer?()
+    return true
+  }
+
+  func endAll() {
+    endAllCalls += 1
+    held = nil
   }
 }

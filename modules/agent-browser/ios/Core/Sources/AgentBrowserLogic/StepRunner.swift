@@ -7,6 +7,7 @@ public final class StepRunner {
     "click", "input_text", "select_option", "hover", "press_key",
     "scroll", "scroll_to_text", "scroll_and_collect", "wait_for",
   ]
+  private static let blockedByDialog = pageActions.union(["execute_js"])
   private static let highlighted: Set<String> = ["click", "input_text", "select_option", "hover"]
   private static let settleMarginMs = 1_000
   private static let replyFrameBytes = #"{"page":,"results":,"timings":}"#.utf8.count
@@ -19,6 +20,7 @@ public final class StepRunner {
   public let settings: RuntimeSettings
   public let activity: AppActivity
   private let location: LocationProvider?
+  private let dialogs: DialogPort?
   private let onHighlight: ((PageRect) -> Void)?
 
   private let lock = NSLock()
@@ -27,6 +29,7 @@ public final class StepRunner {
   private var startedActions = 0
   private var cancelRequested = false
   private var silentSinceMs: Int?
+  private var lastStage: (document: Int, stage: String)?
 
   private enum Occupant: Equatable {
     case step(toolUseId: String)
@@ -43,6 +46,7 @@ public final class StepRunner {
     static let afterFailure = Stop(status: .notRun, reason: "after_failure")
     static let afterNavigation = Stop(status: .notRun, reason: "after_navigation")
     static let afterStageChange = Stop(status: .notRun, reason: "after_stage_change")
+    static let afterDialog = Stop(status: .notRun, reason: "after_dialog")
     static let appBackground = Stop(status: .notRun, reason: "after_failure", detail: "app_background")
   }
 
@@ -82,6 +86,7 @@ public final class StepRunner {
     settings: RuntimeSettings = .standard,
     activity: AppActivity = AppActivity(),
     location: LocationProvider? = nil,
+    dialogs: DialogPort? = nil,
     onHighlight: ((PageRect) -> Void)? = nil
   ) {
     self.driver = driver
@@ -91,6 +96,7 @@ public final class StepRunner {
     self.settings = settings
     self.activity = activity
     self.location = location
+    self.dialogs = dialogs
     self.onHighlight = onHighlight
   }
 
@@ -100,7 +106,12 @@ public final class StepRunner {
   }
 
   public func clear(_ request: ClearTaskRequest) -> ClearTaskReply {
-    locked { if scope?.taskId == request.taskId { scope = nil } }
+    let cleared = locked { () -> Bool in
+      guard scope?.taskId == request.taskId else { return false }
+      scope = nil
+      return true
+    }
+    if cleared { dialogs?.endAll() }
     return ClearTaskReply(ok: true)
   }
 
@@ -203,7 +214,7 @@ public final class StepRunner {
   }
 
   public func readChore(_ presence: ChorePresence) throws -> ChoreRead {
-    guard case .value(let facts) = runtime.chore(ChoreCall(paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: settings.readCallMs) else {
+    guard !dialogHeld, case .value(let facts) = runtime.chore(ChoreCall(paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: settings.readCallMs) else {
       throw BrowserError.noRuntime
     }
     return ChoreRead(facts: facts, presence: presence)
@@ -214,13 +225,18 @@ public final class StepRunner {
       run.stop = .afterFailure
       return ActionResult(index: index, type: action.type, status: .notRun, reason: "invalid_action", detail: "action_type")
     }
+    let heldBefore = dialogs?.activeDialog()
+    if heldBefore != nil, Self.blockedByDialog.contains(action.type) {
+      run.stop = .afterFailure
+      return ActionResult(index: index, type: action.type, status: .notRun, reason: "dialog_open")
+    }
     let begun = clock.nowMs()
     var acted = act(action, row: row, rawAction: rawAction, index: index, scope: scope, endMs: run.end)
     acted.result.ms = clock.nowMs() - begun
     run.actMs += acted.result.ms ?? 0
 
     var stageChanged = false
-    if acted.result.status == .ok, row.settle == .auto, action.settle != "skip" {
+    if acted.result.status == .ok, row.settle == .auto, action.settle != "skip", !dialogOpened(since: heldBefore) {
       let settled = settle(rawAction: rawAction, before: acted.before, navigated: acted.navigated, run: &run)
       acted.navigated = acted.navigated || settled.navigated
       switch settled.end {
@@ -246,7 +262,9 @@ public final class StepRunner {
       }
     }
 
-    if !activity.isActive {
+    if dialogOpened(since: heldBefore) {
+      run.stop = .afterDialog
+    } else if !activity.isActive {
       if acted.result.status != .notRun {
         var backgrounded = ActionResult(index: index, type: action.type, status: .outcomeUnknown, reason: "app_backgrounded")
         backgrounded.ms = acted.result.ms
@@ -303,6 +321,13 @@ public final class StepRunner {
     case "get_location":
       guard let location else { return refused(.notRun, "not_sent", "phase_unavailable") }
       return locate(with: location, index: index, type: action.type, deadlineMs: deadline)
+    case "answer_dialog":
+      guard let dialogs else { return refused(.notRun, "not_sent", "phase_unavailable") }
+      guard let held = dialogs.activeDialog() else { return refused(.notRun, "no_dialog") }
+      guard let accept = action.accept, let reply = DialogRule.reply(to: held.facts, accept: accept, text: action.text) else {
+        return refused(.notRun, "invalid_action")
+      }
+      return dialogs.answer(held.token, with: reply) ? Acted(result: ActionResult(index: index, type: action.type, status: .ok)) : refused(.notRun, "no_dialog")
     case _ where Self.pageActions.contains(action.type):
       return pageAct(action, row: row, rawAction: rawAction, index: index, endMs: endMs)
     default:
@@ -347,17 +372,23 @@ public final class StepRunner {
       if case .value(.rect(let rect)) = located { onHighlight(rect) }
     }
     let navigated = driver.documentCounter > documents
+    let cutByDialog = dialogHeld
     func result(_ status: ActionStatus, _ reason: String? = nil, _ detail: String? = nil) -> ActionResult {
       ActionResult(index: index, type: action.type, status: status, reason: reason, detail: detail)
     }
     switch reply {
     case .value(let outcome):
+      remember(stage: outcome.before?.stage, document: documents)
       if outcome.status == .ok, row.readKind != nil, outcome.read?.kind != row.readKind {
         return Acted(result: result(.outcomeUnknown, "invalid_result"), navigated: navigated)
       }
       var acted = Acted(result: result(outcome.status, outcome.reason, outcome.detail), before: outcome.before, read: outcome.read, navigated: navigated)
       acted.result.refHint = outcome.refHint
       return acted
+    case .notSent where cutByDialog:
+      return Acted(result: result(.notRun, "dialog_open"), navigated: navigated)
+    case .timedOut where cutByDialog, .invalid where cutByDialog:
+      return Acted(result: DialogRule.okNeedsReply(row) ? result(.notRun, "dialog_open") : result(.ok), navigated: navigated)
     case .timedOut where navigated && row.readKind == nil, .invalid where navigated && row.readKind == nil:
       return Acted(result: row.sideEffect ? result(.ok) : result(.timeout, "deadline"), navigated: true)
     case .timedOut:
@@ -384,6 +415,7 @@ public final class StepRunner {
       let navigatedNow = driver.documentCounter > documents
       switch reply {
       case .value(let outcome):
+        remember(stage: outcome.stage, document: documents)
         return (.answered(outcome), afterNavigation || navigatedNow)
       case .invalid where navigatedNow && attempt == 0, .timedOut where navigatedNow && attempt == 0:
         afterNavigation = true
@@ -426,7 +458,7 @@ public final class StepRunner {
   private func call<Value>(deadlineMs: Int, _ body: (Int) -> RuntimeReply<Value>) -> RuntimeReply<Value> {
     let started = clock.nowMs()
     let reply = body(max(deadlineMs, 1))
-    if case .timedOut = reply {
+    if case .timedOut = reply, !dialogHeld {
       if silentSinceMs == nil { silentSinceMs = started }
     } else {
       silentSinceMs = nil
@@ -470,14 +502,34 @@ public final class StepRunner {
     if mode.mode == .user { return ObservationBuilder.withheld(facts) }
     var limits = CompositionLimits.standard
     limits.replyBytes = max(limits.replyBytes - reserveBytes, 0)
-    let parts: ObserveParts
+    if let dialog = dialogPage(facts, reads: reads, limits: limits) { return dialog }
+    let documents = driver.documentCounter
     if activity.isActive, !facts.terminated,
-       case .value(let observed) = call(deadlineMs: deadlineMs, { runtime.observe(ObserveCall(refBase: RefBase.of(document: driver.documentCounter), paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: $0) }) {
-      parts = observed
-    } else {
-      parts = ObserveParts(stage: "unknown", content: .unavailable(facts.terminated ? "process_terminated" : "loading"))
+       case .value(let observed) = call(deadlineMs: deadlineMs, { runtime.observe(ObserveCall(refBase: RefBase.of(document: documents), paymentHosts: SitePolicy.paymentHostSuffixes), deadlineMs: $0) }) {
+      remember(stage: observed.stage, document: documents)
+      return ObservationComposer.compose(facts: facts, parts: observed, reads: reads, limits: limits)
     }
+    if let dialog = dialogPage(facts, reads: reads, limits: limits) { return dialog }
+    let parts = ObserveParts(stage: "unknown", content: .unavailable(facts.terminated ? "process_terminated" : "loading"))
     return ObservationComposer.compose(facts: facts, parts: parts, reads: reads, limits: limits)
+  }
+
+  private func dialogPage(_ facts: PageFacts, reads: [IndexedRead], limits: CompositionLimits) -> PageSnapshot? {
+    guard let held = dialogs?.activeDialog() else { return nil }
+    let stage = lastStage.flatMap { $0.document == driver.documentCounter ? $0.stage : nil } ?? "unknown"
+    return ObservationComposer.compose(facts: facts, dialog: held.facts, stage: stage, reads: reads, limits: limits)
+  }
+
+  private var dialogHeld: Bool { dialogs?.activeDialog() != nil }
+
+  private func dialogOpened(since before: HeldDialog?) -> Bool {
+    guard let now = dialogs?.activeDialog() else { return false }
+    return now.token != before?.token
+  }
+
+  private func remember(stage: String?, document: Int) {
+    guard let stage else { return }
+    lastStage = (document, stage)
   }
 
   private func requireTask(_ taskId: String) throws -> TaskScope {

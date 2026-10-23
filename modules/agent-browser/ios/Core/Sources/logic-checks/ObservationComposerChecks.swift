@@ -83,7 +83,9 @@ func observationComposerChecks(_ c: Checker) {
   c.equal("composer fallback: the meta names the budget fallback", fallback.observationMeta.fallback, "budget")
   c.equal("composer fallback: the meta is truncated", fallback.observationMeta.truncated, true)
   c.equal("composer fallback: omitted_items counts every item of the page", fallback.observationMeta.omittedItems, 247)
-  c.equal("composer fallback: the signals stay", fallback.signals, fallbackParts().signals)
+  var runtimeSignals = fallbackParts().signals
+  runtimeSignals.dialogOpen = nil
+  c.equal("composer fallback: the runtime signals stay, except dialog_open", fallback.signals, runtimeSignals)
 
   let small = ObserveParts(stage: "product", content: .items(textItems(2), truncated: 0))
   let twoReads = ObservationComposer.compose(facts: composerFacts, parts: small, reads: [
@@ -143,10 +145,15 @@ func observationComposerChecks(_ c: Checker) {
           "[signals] cart_count=0 price_inr=194.5 out_of_stock=false app_wall=true")
   var signalled = productParts()
   signalled.signals = try! ContractCoding.decode(Signals.self, from: allSignalsJSON)
-  let renderedKeys = (observationLine(ObservationComposer.compose(facts: productFacts, parts: signalled, reads: []), "[signals]") ?? "")
+  let composed = ObservationComposer.compose(facts: productFacts, parts: signalled, reads: [])
+  let renderedKeys = (observationLine(composed, "[signals]") ?? "")
     .split(separator: " ").dropFirst().map { pair in String(pair.prefix { $0 != "=" }) }
+  let snapshotKeys = (try? JSONSerialization.jsonObject(with: Data(ContractCoding.encode(composed.signals).utf8)) as? [String: Any]).map { Array($0.keys) } ?? []
+  c.equal("composer signals: every signal of the snapshot renders", renderedKeys.sorted(), snapshotKeys.sorted())
   let decodedKeys = (try? JSONSerialization.jsonObject(with: Data(ContractCoding.encode(signalled.signals).utf8)) as? [String: Any]).map { Array($0.keys) } ?? []
-  c.equal("composer signals: every signal that Swift decodes renders", renderedKeys.sorted(), decodedKeys.sorted())
+  c.equal("composer signals: every runtime signal that Swift decodes reaches the snapshot, except dialog_open, which only Swift sets",
+          snapshotKeys.sorted(), decodedKeys.filter { $0 != "dialog_open" }.sorted())
+  c.equal("composer signals: the runtime decode keeps dialog_open, so the check above sees it", decodedKeys.contains("dialog_open"), true)
 }
 
 func pruneOrderChecks(_ c: Checker) {
