@@ -45,9 +45,10 @@ public final class AgentBrowserController {
     }
     let settings = RuntimeSettings.standard
     self.driver = driver
+    let runtime = WebKitRuntime(driver: driver)
     let runner = StepRunner(
       driver: driver,
-      runtime: WebKitRuntime(driver: driver),
+      runtime: runtime,
       mode: mode,
       clock: clock,
       settings: settings,
@@ -55,6 +56,7 @@ public final class AgentBrowserController {
       location: CoreLocationProvider(),
       dialogs: driver.dialogs,
       tabs: driver,
+      scripts: runtime,
       onHighlight: { rect in
         DispatchQueue.main.async {
           HighlightOverlay.show(rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), in: driver.activeWebView, durationMs: settings.highlightMs)

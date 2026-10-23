@@ -5,13 +5,15 @@ import WebKit
 import AgentBrowserLogic
 #endif
 
-public final class WebKitRuntime: PageRuntime {
+public final class WebKitRuntime: PageRuntime, ScriptPort {
   public static let worldName = "kyaloon-agent"
 
   private static let versionProbe = "typeof __ky === 'object' && __ky !== null ? String(__ky.version) : 'missing'"
+  private static let exceptionMessageKey = "WKJavaScriptExceptionMessage"
 
   private let driver: WebKitPageDriver
   private let world = WKContentWorld.world(name: WebKitRuntime.worldName)
+  private let scratch = WKContentWorld.world(name: ScriptWorld.scratchName)
   private let lock = NSLock()
   private var verifiedDocument: Int?
 
@@ -44,10 +46,39 @@ public final class WebKitRuntime: PageRuntime {
     run("chore", deadlineMs: deadlineMs) { call.bridgeObject() }
   }
 
+  public func probe(_ call: ProbeCall, deadlineMs: Int) -> RuntimeReply<ProbeReply> {
+    run("probe", deadlineMs: deadlineMs) { call.bridgeObject() }
+  }
+
+  public func run(_ script: String, world: ScriptWorld, document: Int, deadlineMs: Int) -> RuntimeReply<ScriptRun> {
+    guard !Thread.isMainThread else { return .notSent(detail: "main_thread") }
+    let target = world == .page ? WKContentWorld.page : scratch
+    let body = ScriptSource.body(script: script)
+    let outcome = evaluate(document: document, deadlineMs: deadlineMs) { webView, finish in
+      webView.__callAsyncJavaScript(body, arguments: [:], inFrame: nil, in: target, completionHandler: finish)
+    }
+    switch outcome {
+    case .timedOut:
+      return .timedOut
+    case .value(.dialog(sent: false)):
+      return .notSent(detail: "dialog_open")
+    case .value(.navigated(sent: false)):
+      return .notSent(detail: "document_changed")
+    case .value(.dialog(sent: true)):
+      return .invalid
+    case .value(.navigated(sent: true)):
+      return .value(.navigated)
+    case .value(.failed(let message)):
+      return .value(message?.hasPrefix("SyntaxError") == true ? .syntaxError : .threw)
+    case .value(.replied(let text)):
+      return ScriptSource.run(fromReply: text).map { .value($0) } ?? .invalid
+    }
+  }
+
   private enum Settled {
     case replied(String)
-    case failed
-    case navigated
+    case failed(message: String?)
+    case navigated(sent: Bool)
     case dialog(sent: Bool)
   }
 
@@ -112,15 +143,16 @@ public final class WebKitRuntime: PageRuntime {
     var dialogWatch: UUID?
     let sent = SentFlag()
     let outcome: DeadlineOutcome<Settled> = Deadline.wait(milliseconds: deadlineMs) { finish in
-      commitWatch = driver.watchCommits { finish(.navigated) }
+      commitWatch = driver.watchCommits { finish(.navigated(sent: sent.value)) }
       dialogWatch = driver.dialogs.watch { finish(.dialog(sent: sent.value)) }
       DispatchQueue.main.async {
-        guard self.driver.documentCounter == document else { return finish(.navigated) }
+        guard self.driver.documentCounter == document else { return finish(.navigated(sent: false)) }
         let webView = self.driver.activeWebView
         guard !self.driver.dialogs.holds(webView) else { return finish(.dialog(sent: false)) }
         sent.value = true
         start(webView) { value, error in
-          finish(error == nil ? (value as? String).map(Settled.replied) ?? .failed : .failed)
+          guard let error else { return finish((value as? String).map(Settled.replied) ?? .failed(message: nil)) }
+          finish(.failed(message: (error as NSError).userInfo[Self.exceptionMessageKey] as? String))
         }
       }
     }
