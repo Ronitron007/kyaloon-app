@@ -232,10 +232,10 @@ xcrun simctl bootstatus kyaloon-verify -b
 
 **Files:** new `Logic/Tabs.swift`, new `logic-checks/TabChecks.swift`, `logic-checks/main.swift`
 
-- [ ] **Change.** Add `TabOpen`, `TabClose`, `TabFacts`, `PopupDecision`, `TabPort`, `RebuildOutcome`, `TabRule.maxTabs = 3`, `TabRule.activeAfterClose(closing:active:opener:count:)`, `TabRule.readLines(_:)` and `PopupGate.check(url:scope:)` (spec 5.6).
+- [ ] **Change.** Add `TabOpen`, `TabClose`, `TabFacts`, `PopupDecision`, `TabPort`, `RebuildOutcome`, `TabRule.maxTabs = 3`, `TabRule.activeAfterClose(closing:active:opener:count:)`, `TabRule.readLines(_:)` and `PopupGate.check(url:scope:mode:)` (spec 5.6).
   - `readLines` writes `<index> host=<host> title=<title>`. A `*` goes before the active line. `host` is `none` when the URL has no host. The title goes through `PageString.sanitize` and `PageString.cap(units: 120)`. Each line is cut at 300 units.
-  - `PopupGate` runs the U1 scheme class first. Then it runs `PolicyGate.checkNavigate(targetId: nil, url:, scope:)` for `https`. `about:` and `blob:` URLs open. A nil scope blocks `https`.
-- [ ] **Check.** The pure logic checks of spec 5.7: the close rule cases, the `list_tabs` lines, and "popup: about:blank opens, an out-of-scope https URL is blocked, a upi: URL is a payment app".
+  - `PopupGate` runs the U1 scheme class first, in both modes. In user mode it then opens the popup. In agent mode an `https` host must pass `TaskScope.allows` or `SitePolicy.isPaymentHost`, with no checkout-route refusal. `about:` and `blob:` URLs open. A nil scope blocks `https` in agent mode.
+- [ ] **Check.** The pure logic checks of spec 5.7: the close rule cases, the `list_tabs` lines, and "popup: about:blank opens, an out-of-scope https URL is blocked in agent mode and opens in user mode, a payment host with a checkout path opens in agent mode, a upi: URL is a payment app".
 - [ ] **Run.** `cd $CORE && swift run logic-checks`. Expected: PASS.
 
 ### Task U3.2: Replace rebuildActiveTab with recoverActiveTab
@@ -410,5 +410,5 @@ These come from spec section 8 and section 9. They do not block a task.
 2. O2: Confirm option B over R4:39.
 3. O3: Keep `unknown` in the cart row, or move it?
 4. O4: Accept no order gate on dialogs for the alpha.
-5. RN1: Let payment-provider popups pass the popup gate? The change is one function, `PopupGate.check`, and its checks.
+5. RN1: resolved 2026-10-23. Payment hosts pass the popup gate in agent mode, and user mode uses the scheme rule only.
 6. RN2: Keep the checkout guard of Task U4.3 and Task U4.4, or drop it?

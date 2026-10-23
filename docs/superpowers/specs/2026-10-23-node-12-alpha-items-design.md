@@ -376,12 +376,14 @@ XCTest (new `Tests/AgentBrowserWebKitTests/DialogRouterTests.swift`, on a `loadH
 
 The driver sets `preferences.javaScriptCanOpenWindowsAutomatically = true` in `init` (`WebKit/WebKitPageDriver.swift:25-33`). Agent clicks are synthetic events (`src/agent/runtime/act/pointer.ts:26-29`, `:36-46`), and the popup blocker of WebKit can stop a `window.open` that has no user gesture.
 
-The popup request URL goes through two rules before the tab exists (U3.2):
+The popup request URL goes through two rules before the tab exists (U3.2, amended 2026-10-23 for RN1):
 
-1. The scheme rule of U1. A payment-app scheme runs the U1 hand-off. Any other refused scheme is refused.
-2. The scope rule of `PolicyGate`. An `https` URL must pass `PolicyGate.checkNavigate(targetId: nil, url:, scope:)` (`Logic/PolicyGate.swift:53-70`). `about:blank` passes. `about:` and `blob:` URLs have no host, so they skip the scope rule (D6). The later navigations of the new tab go through the normal navigation policy.
+1. The scheme rule of U1, in both modes. A payment-app scheme runs the U1 hand-off. Any other refused scheme is refused.
+2. The host rule, in agent mode only. An `https` popup opens when its host is in the task scope (`TaskScope.allows`, `Logic/PolicyGate.swift:8-17`) or is a payment host (`SitePolicy.isPaymentHost`, `Logic/PolicyGate.swift:37-40`). The checkout-route refusal of `checkNavigate` does not apply to a popup. It stays for the model's `navigate` and `new_tab`. `about:` and `blob:` URLs have no host, so they skip the host rule (D6).
 
-A refused popup returns nil and sends `onNavBlocked`. The click result does not change. With no configured task, the scope rule refuses every `https` popup (D7). Review note RN1 covers payment-provider popups.
+In user mode a popup gets only the scheme rule. That is the same rule as a page navigation in the main frame today (`WebKit/WebKitPageDriver.swift:170-177`): the user is in control, and the scope exists to hold the agent. The later navigations of the new tab go through the normal navigation policy.
+
+A refused popup returns nil and sends `onNavBlocked`. The click result does not change. In agent mode with no configured task, the host rule refuses every `https` popup (D7).
 
 The tab limit is 3 (U3.3, Contract:2139). At the limit, `createWebViewWith` returns nil and sends `onNavBlocked { reason: 'tab_limit' }`. The popup does not replace the current page, because that loses `window.opener` and the merchant page.
 
@@ -485,7 +487,7 @@ public enum TabRule {
   public static func activeAfterClose(closing: Int, active: Int, opener: Int?, count: Int) -> Int
   public static func readLines(_ tabs: [TabFacts]) -> [String]
 }
-public enum PopupGate { public static func check(url: URL?, scope: TaskScope?) -> PopupDecision }
+public enum PopupGate { public static func check(url: URL?, scope: TaskScope?, mode: BrowserMode) -> PopupDecision }
 public enum RebuildOutcome: Equatable { case rebuilt, closed, refused }
 ```
 
@@ -538,7 +540,7 @@ Logic checks (new `logic-checks/TabChecks.swift`, with a `FakeTabs` port):
 - "tabs: a click that opens a popup is ok and the rest is after_new_tab".
 - "tabs: list_tabs lines have the index, host and title, and a star before the active line".
 - "tabs: a dead popup tab is closed with detail tab_closed".
-- "popup: about:blank opens, an out-of-scope https URL is blocked, a upi: URL is a payment app".
+- "popup: about:blank opens, an out-of-scope https URL is blocked in agent mode and opens in user mode, a payment host with a checkout path opens in agent mode, a upi: URL is a payment app".
 
 XCTest (new `Tests/AgentBrowserWebKitTests/TabTests.swift`):
 
@@ -758,7 +760,7 @@ Runtime (Playwright, `tests/runtime/probe.spec.ts`):
 | U2.8 | No `beforeunload`. | No public iOS delegate call |
 | U2.9 | Background dialogs follow U2.5. Only the active dialog shows. | Decisions 2026-10-23 |
 | U3.1 | Popups use the configuration that WebKit passes. Both delegates are set. Popups are allowed to open automatically. | `window.opener`, and synthetic clicks |
-| U3.2 | The popup URL goes through the scheme rule and the scope rule. A refused popup sends `onNavBlocked`. | Decisions 2026-10-23. RN1. |
+| U3.2 | The popup URL goes through the scheme rule in both modes. In agent mode it also needs a host in scope or a payment host, with no checkout-route refusal. A refused popup sends `onNavBlocked`. | Decisions 2026-10-23, amended the same day for RN1. |
 | U3.3 | Three tabs. A popup at the limit is refused with `tab_limit`. | A replace loses `window.opener`. |
 | U3.4 | `new_tab` forms, `tab_limit`, 30 s. | R4 wins over spec v1's 5 s. |
 | U3.5 | `close_tab` rules and `window.close()`. | Decisions 2026-10-23 |
@@ -781,7 +783,7 @@ Runtime (Playwright, `tests/runtime/probe.spec.ts`):
 | D4 | A prompt accepted with no text and no default gets `""`. | A browser returns the empty field value. |
 | D5 | The dialog page shows the last stage of the active document, else `unknown`. | U2.3 says "the last known stage". The document scope stops a stale stage. |
 | D6 | `about:` and `blob:` popups skip the scope rule. | They have no host. |
-| D7 | With no configured task, every `https` popup is refused. | No scope to check against |
+| D7 | In agent mode with no configured task, every `https` popup is refused. | No scope to check against |
 | D8 | A popup opened during an action gives `after_new_tab` to the rest. | The active tab changed. The contract has the reason. |
 | D9 | A tab with no host shows `host=none`. | R4:289 has no form for a missing host. |
 | D10 | `documentCounter` returns the number of the active document. | A background commit must not cut a call on the active tab (`WebKit/WebKitRuntime.swift:68`). |
@@ -804,7 +806,7 @@ Runtime (Playwright, `tests/runtime/probe.spec.ts`):
 
 These are facts in the code at `c310400` that a decision does not cover or that break the text of a decision. The decision text above stays as it is.
 
-- **RN1. Payment popups and the scope rule (U3.2, U3.9).** `TaskScope.allows` checks only the `scopeHosts` of the task targets (`Logic/PolicyGate.swift:8-17`). The contract scope is the same union (Contract:2037-2040). Spec v1 section 7 put "the payment-provider list" into the scope, and the code does not. `checkNavigate` also refuses a checkout route (`Logic/PolicyGate.swift:66-68`), and a payment popup path often holds `checkout`, as in `/v1/checkout/public`. So U3.2 refuses a Razorpay or PayU popup in both modes, and U3.9 ("payment popups open while the user pays") fails for those hosts. A main-frame page navigation to the same host goes through today, because `decidePolicyFor` checks only the scheme (`WebKit/WebKitPageDriver.swift:170-177`). A possible fix for the owner is to let `PopupGate` accept a host that passes `SitePolicy.isPaymentHost` (`Logic/PolicyGate.swift:37-40`), and to skip the checkout-route refusal for popups. That fix is one function and its checks. The plan builds the decision as written.
+- **RN1. Payment popups and the scope rule (U3.2, U3.9).** `TaskScope.allows` checks only the `scopeHosts` of the task targets (`Logic/PolicyGate.swift:8-17`). The contract scope is the same union (Contract:2037-2040). Spec v1 section 7 put "the payment-provider list" into the scope, and the code does not. `checkNavigate` also refuses a checkout route (`Logic/PolicyGate.swift:66-68`), and a payment popup path often holds `checkout`, as in `/v1/checkout/public`. So U3.2 refuses a Razorpay or PayU popup in both modes, and U3.9 ("payment popups open while the user pays") fails for those hosts. A main-frame page navigation to the same host goes through today, because `decidePolicyFor` checks only the scheme (`WebKit/WebKitPageDriver.swift:170-177`). A possible fix for the owner is to let `PopupGate` accept a host that passes `SitePolicy.isPaymentHost` (`Logic/PolicyGate.swift:37-40`), and to skip the checkout-route refusal for popups. That fix is one function and its checks. **Resolved 2026-10-23:** U3.2 is amended (section 5, popups). User mode uses the scheme rule only. Agent mode accepts a scope host or a payment host, with no checkout-route refusal.
 - **RN2. No checkout ban for page navigations (U4.8).** U4.8 says "the checkout path ban covers checkout routes". The ban exists only in `PolicyGate.checkNavigate`, which runs for model `navigate` and `new_tab` (`Logic/PolicyGate.swift:66-68`, `Logic/StepRunner.swift:281-287`). `decidePolicyFor` has no checkout check (`WebKit/WebKitPageDriver.swift:170-177`). So a script that sets `location = '/checkout'` loads checkout today. The plan adds a guard that runs only while a script and its settle run (section 6.1). The owner can drop that task if a script-made checkout load is acceptable.
 - **RN3. `ok` for an interrupted read (U2.2).** I06 needs exactly one `[read]` block for each `ok` result whose action has a read kind (Contract:3162-3170). A read action that a dialog interrupts has no read. An `ok` result would fail I06, and `buildResultFrame` would turn the whole step into `outcome_unknown/invalid_result` (`src/agent/client/results.ts:131-144`, `:204-206`). The plan returns `not_run/dialog_open` for such an action. A read has no side effect, so "not run" and "cut off" mean the same to the model. U2.2 holds for every action with no read kind.
 - **RN4. The document counter and background tabs (U3.7).** `WebKitRuntime.run` returns `.invalid` when the counter changes during a call (`WebKit/WebKitRuntime.swift:68`). The counter is per driver (`WebKit/WebKitPageDriver.swift:17`, `:148-151`). With popups, a commit in a background tab would cut a call on the active tab. D10 fixes this and keeps the text of U3.7.
