@@ -11,6 +11,7 @@ import {
   buildLabContext,
   buildLabStep,
   describeChoreRead,
+  describeExternalApp,
   describeNativeTiming,
   describeTiming,
   isRuntimeSnapshot,
@@ -62,9 +63,13 @@ export default function BrowserLab() {
     const processSubscription = AgentBrowserModule.addListener('onProcessTerminated', (event) =>
       setOutput(`The web content process died. Reloaded: ${String(event.reloaded)}`),
     )
+    const externalAppSubscription = AgentBrowserModule.addListener('onExternalApp', (event) =>
+      setOutput((text) => (text === '' ? describeExternalApp(event) : `${text}\n${describeExternalApp(event)}`)),
+    )
     return () => {
       modeSubscription.remove()
       processSubscription.remove()
+      externalAppSubscription.remove()
     }
   }, [])
 

@@ -5,8 +5,11 @@ import WebKit
 import AgentBrowserLogic
 #endif
 
-public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate {
+public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate, WKUIDelegate {
   private let configuration: WKWebViewConfiguration
+  private let mode: ModeState
+  private let opener: ExternalAppOpener
+  private let onExternalApp: (ExternalAppEvent) -> Void
   private var tabs: [WKWebView] = []
   private var active = 0
   private var pending: [ObjectIdentifier: (webView: ObjectIdentifier, finish: (LoadOutcome) -> Void)] = [:]
@@ -22,7 +25,15 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
 
   var pendingNavigationCount: Int { pending.count }
 
-  public init(dataStoreId: UUID) {
+  public init(
+    dataStoreId: UUID,
+    mode: ModeState = ModeState(),
+    opener: ExternalAppOpener = SystemAppOpener(),
+    onExternalApp: @escaping (ExternalAppEvent) -> Void = { _ in }
+  ) {
+    self.mode = mode
+    self.opener = opener
+    self.onExternalApp = onExternalApp
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: dataStoreId)
     configuration.applicationNameForUserAgent = UserAgent.applicationName(osVersion: ProcessInfo.processInfo.operatingSystemVersion)
@@ -168,6 +179,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
   }
 
   public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+    if handOffPaymentApp(navigationAction.request.url) { return .cancel }
     guard NavigationRule.allows(scheme: navigationAction.request.url?.scheme,
                                 isFormResubmission: navigationAction.navigationType == .formResubmitted) else { return .cancel }
     if navigationAction.targetFrame?.isMainFrame == true {
@@ -176,9 +188,22 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate 
     return .allow
   }
 
+  public func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    handOffPaymentApp(navigationAction.request.url)
+    return nil
+  }
+
+  @discardableResult
+  private func handOffPaymentApp(_ url: URL?) -> Bool {
+    guard let url, let scheme = url.scheme, NavigationRule.classify(scheme: scheme) == .paymentApp else { return false }
+    ExternalAppHandoff.run(url: url, scheme: scheme, mode: mode.mode, opener: opener, send: onExternalApp)
+    return true
+  }
+
   private func makeWebView() -> WKWebView {
     let webView = WKWebView(frame: .zero, configuration: configuration)
     webView.navigationDelegate = self
+    webView.uiDelegate = self
     #if DEBUG
     webView.isInspectable = true
     #endif

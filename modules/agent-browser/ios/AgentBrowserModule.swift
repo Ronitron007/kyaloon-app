@@ -6,7 +6,7 @@ public final class AgentBrowserModule: Module {
   public func definition() -> ModuleDefinition {
     Name("AgentBrowser")
 
-    Events("onModeChange", "onProcessTerminated")
+    Events("onModeChange", "onProcessTerminated", "onExternalApp")
 
     OnCreate {
       AgentBrowserController.modeListener = { [weak self] stamp in
@@ -14,6 +14,9 @@ public final class AgentBrowserModule: Module {
       }
       AgentBrowserController.processListener = { [weak self] reloaded in
         self?.sendEvent("onProcessTerminated", ["reloaded": reloaded])
+      }
+      AgentBrowserController.externalAppListener = { [weak self] event in
+        self?.sendEvent("onExternalApp", ["scheme": event.scheme, "mode": event.mode.rawValue, "outcome": event.outcome.rawValue])
       }
     }
 

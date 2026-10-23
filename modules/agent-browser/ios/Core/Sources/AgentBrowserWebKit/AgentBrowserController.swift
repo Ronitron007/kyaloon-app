@@ -12,6 +12,7 @@ public final class AgentBrowserController {
   }
   public static var modeListener: ((ModeStamp) -> Void)?
   public static var processListener: ((Bool) -> Void)?
+  public static var externalAppListener: ((ExternalAppEvent) -> Void)?
 
   private static var controllers: [UUID: AgentBrowserController] = [:]
   private static var attached: AgentBrowserController?
@@ -38,7 +39,9 @@ public final class AgentBrowserController {
     self.dataStoreId = dataStoreId
     self.clock = clock
     presence = Presence(nowMs: clock.nowMs())
-    let driver = WebKitPageDriver(dataStoreId: dataStoreId)
+    let driver = WebKitPageDriver(dataStoreId: dataStoreId, mode: mode, opener: SystemAppOpener()) { event in
+      DispatchQueue.main.async { AgentBrowserController.externalAppListener?(event) }
+    }
     let settings = RuntimeSettings.standard
     self.driver = driver
     let runner = StepRunner(

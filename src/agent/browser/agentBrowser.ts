@@ -34,6 +34,15 @@ export interface ModeChangeEvent {
   readonly gen: number
 }
 
+export const EXTERNAL_APP_OUTCOMES = ['blocked', 'opening', 'opened', 'no_app'] as const
+export type ExternalAppOutcome = (typeof EXTERNAL_APP_OUTCOMES)[number]
+
+export interface ExternalAppEvent {
+  readonly scheme: string
+  readonly mode: NativeMode
+  readonly outcome: ExternalAppOutcome
+}
+
 export interface AgentBrowserModeNative {
   takeOver(): Promise<string>
   resume(json?: string): Promise<string>

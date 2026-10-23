@@ -202,3 +202,20 @@ extension Fixture {
     return runner
   }
 }
+
+final class FakeOpener: ExternalAppOpener {
+  private(set) var opened: [URL] = []
+  private var waiting: [(Bool) -> Void] = []
+  var onOpen: ((URL) -> Void)?
+
+  func open(_ url: URL, completion: @escaping (Bool) -> Void) {
+    opened.append(url)
+    onOpen?(url)
+    waiting.append(completion)
+  }
+
+  func answer(_ found: Bool) {
+    guard !waiting.isEmpty else { return }
+    waiting.removeFirst()(found)
+  }
+}
