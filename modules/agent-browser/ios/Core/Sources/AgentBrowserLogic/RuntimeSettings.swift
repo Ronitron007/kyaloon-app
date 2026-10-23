@@ -1,6 +1,8 @@
 import Foundation
 
 public struct RuntimeSettings: Equatable {
+  public static let bridgeMarginMs = 1_000
+
   public var pollMs: Int
   public var quietMs: Int
   public var settleCapMs: Int

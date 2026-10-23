@@ -172,6 +172,11 @@ public final class WebKitPageDriver: NSObject, PageDriver, TabPort, WKNavigation
     configuration.userContentController.addUserScript(script)
   }
 
+  func addMessageHandler(_ handler: WKScriptMessageHandler, name: String, in world: WKContentWorld) {
+    configuration.userContentController.removeScriptMessageHandler(forName: name, contentWorld: world)
+    configuration.userContentController.add(handler, contentWorld: world, name: name)
+  }
+
   func watchCommits(_ onCommit: @escaping () -> Void) -> UUID {
     let token = UUID()
     documentLock.withLock { commitWatchers[token] = onCommit }

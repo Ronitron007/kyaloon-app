@@ -10,7 +10,7 @@ public final class StepRunner {
   private static let blockedByDialog = pageActions.union(["execute_js"])
   private static let highlighted: Set<String> = ["click", "input_text", "select_option", "hover"]
   private static let targetEchoTypes: Set<String> = ["navigate", "new_tab"]
-  private static let settleMarginMs = 1_000
+  private static let settleMarginMs = RuntimeSettings.bridgeMarginMs
   private static let replyFrameBytes = #"{"page":,"results":,"timings":}"#.utf8.count
   private static let observePlaceholderMs = 1_000_000
   private static let scriptCapMs = 45_000
@@ -496,6 +496,8 @@ public final class StepRunner {
       return acted
     case .notSent where cutByDialog:
       return Acted(result: result(.notRun, "dialog_open"), navigated: navigated)
+    case .notSent(ActStart.lateDetail):
+      return Acted(result: result(.notRun, "unstable", ActStart.lateDetail), navigated: navigated)
     case .timedOut where cutByDialog, .invalid where cutByDialog:
       return Acted(result: DialogRule.okNeedsReply(row) ? result(.notRun, "dialog_open") : result(.ok), navigated: navigated)
     case .timedOut where navigated && row.readKind == nil, .invalid where navigated && row.readKind == nil:

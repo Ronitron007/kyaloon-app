@@ -25,10 +25,11 @@ const contentWith = (item: Record<string, unknown>) => observeWith({ content: { 
 const readOf = (lines: string[]) => ({ status: 'ok', read: { kind: 'text', lines, truncated: 0 } })
 
 describe('runtime bridge goldens', () => {
-  it('has the eight runtime replies', () => {
+  it('has the nine runtime replies', () => {
     expect([...goldens.keys()].sort()).toEqual([
       'act.click-ok.json',
       'act.covered.json',
+      'act.late-start.json',
       'act.read-text.json',
       'locate.ok.json',
       'observe.product.json',

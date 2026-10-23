@@ -8,6 +8,7 @@ import { readSignals } from './reader/signals'
 import { settle } from './settle'
 
 declare global {
+  var webkit: { messageHandlers: Partial<Record<string, { postMessage(body: string): void }>> } | undefined
   var __ky: {
     version: number
     observe(call: ObserveCall): ObserveParts

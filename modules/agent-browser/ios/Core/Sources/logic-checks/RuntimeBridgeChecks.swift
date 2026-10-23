@@ -5,8 +5,8 @@ let runtimeGoldenDirectory = goldenDirectory.appendingPathComponent("runtime")
 
 func runtimeBridgeChecks(_ c: Checker) {
   let files = ((try? FileManager.default.contentsOfDirectory(atPath: runtimeGoldenDirectory.path)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
-  c.equal("runtime golden: the eight bridge replies", files, [
-    "act.click-ok.json", "act.covered.json", "act.read-text.json", "locate.ok.json",
+  c.equal("runtime golden: the nine bridge replies", files, [
+    "act.click-ok.json", "act.covered.json", "act.late-start.json", "act.read-text.json", "locate.ok.json",
     "observe.product.json", "probe.cart.json", "settle.challenge.json", "settle.ok.json",
   ])
   let reencoders: [String: (String) -> String?] = [
@@ -55,6 +55,9 @@ func runtimeBridgeChecks(_ c: Checker) {
   c.equal("runtime golden: act.covered is not_run", covered?.status, .notRun)
   c.equal("runtime golden: act.covered has reason covered", covered?.reason, "covered")
   c.equal("runtime golden: act.covered has the ref of the cover", covered?.refHint, 300213)
+  c.equal("runtime golden: act.late-start is the late-start refusal of Swift", runtimeGolden(ActOutcome.self, "act.late-start.json"), ActStart.late)
+  c.equal("runtime golden: Swift maps act.late-start to not sent, detail late_start",
+          runtimeGolden(ActOutcome.self, "act.late-start.json").map(ActStart.reply), .notSent(detail: ActStart.lateDetail))
   let read = runtimeGolden(ActOutcome.self, "act.read-text.json")?.read
   c.equal("runtime golden: act.read-text has a text read", read?.kind, "text")
   c.equal("runtime golden: act.read-text has 12 lines", read?.lines.count, 12)

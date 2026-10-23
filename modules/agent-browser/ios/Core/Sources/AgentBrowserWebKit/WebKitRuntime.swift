@@ -14,12 +14,14 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
   private let driver: WebKitPageDriver
   private let world = WKContentWorld.world(name: WebKitRuntime.worldName)
   private let scratch = WKContentWorld.world(name: ScriptWorld.scratchName)
+  private let starts = ActStarts()
   private let lock = NSLock()
   private var verifiedDocument: Int?
 
   public init(driver: WebKitPageDriver, source: String = RuntimeSource.script) {
     self.driver = driver
     driver.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+    driver.addMessageHandler(starts, name: ActStart.messageName, in: world)
   }
 
   public func observe(_ call: ObserveCall, deadlineMs: Int) -> RuntimeReply<ObserveParts> {
@@ -27,7 +29,9 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
   }
 
   public func act(_ call: ActCall, deadlineMs: Int) -> RuntimeReply<ActOutcome> {
-    run("act", deadlineMs: deadlineMs, call.bridgeObject)
+    let reply: RuntimeReply<ActOutcome> = run("act", deadlineMs: deadlineMs, acknowledged: true, call.bridgeObject)
+    guard case .value(let outcome) = reply else { return reply }
+    return ActStart.reply(outcome)
   }
 
   public func settle(_ call: SettleCall, deadlineMs: Int) -> RuntimeReply<SettleOutcome> {
@@ -60,12 +64,10 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
     switch outcome {
     case .timedOut:
       return .timedOut
-    case .value(.dialog(sent: false)):
-      return .notSent(detail: "dialog_open")
+    case .value(.dialog(let reach)):
+      return reach.cutByDialog()
     case .value(.navigated(sent: false)):
       return .notSent(detail: "document_changed")
-    case .value(.dialog(sent: true)):
-      return .invalid
     case .value(.navigated(sent: true)):
       return .value(.navigated)
     case .value(.failed(let message)):
@@ -79,10 +81,10 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
     case replied(String)
     case failed(message: String?)
     case navigated(sent: Bool)
-    case dialog(sent: Bool)
+    case dialog(CallReach)
   }
 
-  private func run<Reply: Decodable>(_ name: String, deadlineMs: Int, _ object: () throws -> [String: Any]) -> RuntimeReply<Reply> {
+  private func run<Reply: Decodable>(_ name: String, deadlineMs: Int, acknowledged: Bool = false, _ object: () throws -> [String: Any]) -> RuntimeReply<Reply> {
     guard !Thread.isMainThread else { return .notSent(detail: "main_thread") }
     guard let call = try? object() else { return .notSent(detail: "action_json") }
     let started = DispatchTime.now()
@@ -94,16 +96,22 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
     case .notSent(let detail): return .notSent(detail: detail)
     }
     if let base = call["ref_base"] as? Int, base != RefBase.of(document: document) { return .notSent(detail: "document_changed") }
-    let outcome = evaluate(document: document, deadlineMs: deadlineMs - Self.elapsedMs(since: started)) { webView, finish in
-      webView.__callAsyncJavaScript("return JSON.stringify(await globalThis.__ky.\(name)(call))", arguments: ["call": call], inFrame: nil, in: self.world, completionHandler: finish)
+    let startId = acknowledged ? UUID().uuidString : nil
+    let outcome = evaluate(document: document, deadlineMs: deadlineMs - Self.elapsedMs(since: started), startId: startId) { webView, finish in
+      var sent = call
+      if let startId {
+        sent["start_id"] = startId
+        sent["not_after"] = ActStart.notAfter(sentAtMs: Int(Date().timeIntervalSince1970 * 1_000))
+      }
+      webView.__callAsyncJavaScript("return JSON.stringify(await globalThis.__ky.\(name)(call))", arguments: ["call": sent], inFrame: nil, in: self.world, completionHandler: finish)
     }
     guard driver.documentCounter == document else { return .invalid }
     switch outcome {
     case .timedOut:
       return .timedOut
-    case .value(.dialog(sent: false)):
-      return .notSent(detail: "dialog_open")
-    case .value(.failed), .value(.navigated), .value(.dialog(sent: true)):
+    case .value(.dialog(let reach)):
+      return reach.cutByDialog()
+    case .value(.failed), .value(.navigated):
       return .invalid
     case .value(.replied(let text)):
       return (try? ContractCoding.decode(Reply.self, from: text)).map { .value($0) } ?? .invalid
@@ -138,18 +146,19 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
     }
   }
 
-  private func evaluate(document: Int, deadlineMs: Int, _ start: @escaping (WKWebView, @escaping (Any?, Error?) -> Void) -> Void) -> DeadlineOutcome<Settled> {
+  private func evaluate(document: Int, deadlineMs: Int, startId: String? = nil, _ start: @escaping (WKWebView, @escaping (Any?, Error?) -> Void) -> Void) -> DeadlineOutcome<Settled> {
     var commitWatch: UUID?
     var dialogWatch: UUID?
-    let sent = SentFlag()
+    let call = CallBox(track: CallTrack(acknowledges: startId != nil))
     let outcome: DeadlineOutcome<Settled> = Deadline.wait(milliseconds: deadlineMs) { finish in
-      commitWatch = driver.watchCommits { finish(.navigated(sent: sent.value)) }
-      dialogWatch = driver.dialogs.watch { finish(.dialog(sent: sent.value)) }
+      commitWatch = driver.watchCommits { finish(.navigated(sent: call.track.reach != .notSent)) }
+      dialogWatch = driver.dialogs.watch { finish(.dialog(call.track.reach)) }
       DispatchQueue.main.async {
         guard self.driver.documentCounter == document else { return finish(.navigated(sent: false)) }
         let webView = self.driver.activeWebView
-        guard !self.driver.dialogs.holds(webView) else { return finish(.dialog(sent: false)) }
-        sent.value = true
+        guard !self.driver.dialogs.holds(webView) else { return finish(.dialog(.notSent)) }
+        if let startId { self.starts.calls[startId] = call }
+        call.track.sent()
         start(webView) { value, error in
           guard let error else { return finish((value as? String).map(Settled.replied) ?? .failed(message: nil)) }
           finish(.failed(message: (error as NSError).userInfo[Self.exceptionMessageKey] as? String))
@@ -158,6 +167,7 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
     }
     if let commitWatch { driver.unwatchCommits(commitWatch) }
     if let dialogWatch { driver.dialogs.unwatch(dialogWatch) }
+    if let startId { DispatchQueue.main.async { self.starts.calls[startId] = nil } }
     return outcome
   }
 
@@ -166,7 +176,20 @@ public final class WebKitRuntime: PageRuntime, ScriptPort {
   }
 }
 
-private final class SentFlag {
-  var value = false
+private final class CallBox {
+  var track: CallTrack
+
+  init(track: CallTrack) {
+    self.track = track
+  }
+}
+
+private final class ActStarts: NSObject, WKScriptMessageHandler {
+  var calls: [String: CallBox] = [:]
+
+  func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard let id = message.body as? String else { return }
+    calls[id]?.track.acknowledged()
+  }
 }
 #endif

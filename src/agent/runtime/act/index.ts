@@ -33,7 +33,12 @@ type PhaseBAction = Extract<NativeAction, { type: (typeof PHASE_B_TYPES)[number]
 
 export const PHASE_B_ACTIONS: ReadonlySet<ActionType> = new Set(PHASE_B_TYPES)
 
+const ACT_START_MESSAGE = 'kyActStart'
+const LATE_START: ActOutcome = { status: 'not_run', reason: 'not_sent', detail: 'late_start' }
+
 export async function act(call: ActCall): Promise<ActOutcome> {
+  if (Date.now() > call.not_after) return LATE_START
+  globalThis.webkit?.messageHandlers[ACT_START_MESSAGE]?.postMessage(call.start_id)
   refs.setBase(call.ref_base)
   const { action } = call
   if (!isPhaseB(action)) return { status: 'not_run', reason: 'not_sent', detail: 'phase_unavailable' }

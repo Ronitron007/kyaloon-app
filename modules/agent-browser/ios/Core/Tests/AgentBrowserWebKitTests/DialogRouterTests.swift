@@ -14,7 +14,8 @@ final class DialogRouterTests: XCTestCase {
   private static let clickStub = """
   globalThis.__ky = {
     version: 1,
-    act() {
+    act(call) {
+      webkit.messageHandlers.\(ActStart.messageName).postMessage(call.start_id);
       document.querySelector('button').click();
       return { status: 'ok' };
     },
@@ -29,6 +30,12 @@ final class DialogRouterTests: XCTestCase {
       return { status: 'ok' };
     },
   };
+  """
+
+  private static let removeThenAlert = """
+  <title>cart</title>
+  <button id="remove" onclick="if (confirm('Remove?')) { const end = Date.now() + 400; while (Date.now() < end) {} alert('Removed'); document.title = 'removed'; }">Remove</button>
+  <button id="x" onclick="window.xs = (window.xs || 0) + 1">X</button>
   """
 
   private static let context = NativeTaskContext(
@@ -58,6 +65,12 @@ final class DialogRouterTests: XCTestCase {
     var action = ActionPayload(type: "answer_dialog")
     action.accept = accept
     action.text = text
+    return action
+  }
+
+  private func click(_ selector: String) -> ActionPayload {
+    var action = ActionPayload(type: "click")
+    action.selector = selector
     return action
   }
 
@@ -209,6 +222,30 @@ final class DialogRouterTests: XCTestCase {
     offMainThread { driver.dialogs.endAll() }
     waitUntil("the page resumes") { driver.activeWebView.title == "false" }
     XCTAssertEqual(evaluate("String(globalThis.acts)", in: Self.agentWorld, on: driver.activeWebView), "undefined")
+  }
+
+  func testAClickThatAnAlertQueuesAfterAnAnswerIsNotRunAndNeverRunsLater() throws {
+    let (driver, mode) = makeDriver()
+    let runner = makeRunner(driver, mode: mode, source: RuntimeSource.script)
+    driver.activeWebView.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    loadHTMLWithHistory(driver, Self.removeThenAlert, base: Self.base)
+
+    let remove = try XCTUnwrap(step(runner, [click("#remove")]))
+    XCTAssertEqual(remove.results.map(\.status), [.ok])
+    XCTAssertEqual(driver.dialogs.activeDialog()?.facts.kind, .confirm)
+
+    let answered = try XCTUnwrap(step(runner, [answerDialog(true), click("#x"), click("#x")]))
+    XCTAssertEqual(answered.results.map(\.status), [.ok, .notRun, .notRun])
+    XCTAssertEqual(answered.results.map(\.reason), [nil, "dialog_open", "after_dialog"])
+    XCTAssertEqual(driver.dialogs.activeDialog()?.facts.kind, .alert)
+
+    let window = expectation(description: "the start window of the queued click ends")
+    window.isInverted = true
+    wait(for: [window], timeout: Double(ActStart.windowMs) / 1_000 + 0.5)
+    let dismissed = try XCTUnwrap(step(runner, [answerDialog(true)]))
+    XCTAssertEqual(dismissed.results.map(\.status), [.ok])
+    waitUntil("the page runs past its alert") { driver.activeWebView.title == "removed" }
+    XCTAssertEqual(evaluate("String(window.xs)", in: .page, on: driver.activeWebView), "undefined")
   }
 
   func testClearTaskAnswersAHeldConfirmFalse() throws {

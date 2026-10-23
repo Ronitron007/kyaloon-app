@@ -121,7 +121,7 @@ export const ActRead = z
   .refine((read) => read.lines.reduce((units, line) => units + line.length, 0) <= READ_BLOCK_UNITS, `A read must hold at most ${READ_BLOCK_UNITS} units.`)
 export type ActRead = z.infer<typeof ActRead>
 
-export const ActCall = z.strictObject({ index: z.literal([0, 1, 2, 3]), action: NativeAction, ref_base: RefBase })
+export const ActCall = z.strictObject({ index: z.literal([0, 1, 2, 3]), action: NativeAction, ref_base: RefBase, start_id: z.string().min(1), not_after: z.number().int() })
 export type ActCall = z.infer<typeof ActCall>
 
 const notReadFields = { detail: ActionResult.shape.detail, before: ActBefore.optional() }
