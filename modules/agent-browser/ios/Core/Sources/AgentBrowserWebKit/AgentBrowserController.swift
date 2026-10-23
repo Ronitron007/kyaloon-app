@@ -52,6 +52,7 @@ public final class AgentBrowserController {
       settings: settings,
       activity: sceneObserver.activity,
       location: CoreLocationProvider(),
+      dialogs: driver.dialogs,
       onHighlight: { rect in
         DispatchQueue.main.async {
           HighlightOverlay.show(rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), in: driver.activeWebView, durationMs: settings.highlightMs)
@@ -59,6 +60,7 @@ public final class AgentBrowserController {
       }
     )
     bridge = BrowserBridge(runner: runner)
+    driver.dialogs.present = { [weak self] alert in self?.present(alert) ?? false }
     recognizer.onTouch = { [weak self] in
       guard let self else { return }
       self.stampPresence()
@@ -131,6 +133,13 @@ public final class AgentBrowserController {
 
   private func stampPresence() {
     presence.stamp(nowMs: clock.nowMs())
+  }
+
+  private func present(_ alert: UIAlertController) -> Bool {
+    guard var top = container?.window?.rootViewController else { return false }
+    while let next = top.presentedViewController { top = next }
+    top.present(alert, animated: true)
+    return true
   }
 
   private func show(_ webView: WKWebView) {

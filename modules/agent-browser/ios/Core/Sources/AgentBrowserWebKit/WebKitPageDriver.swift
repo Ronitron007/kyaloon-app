@@ -10,6 +10,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
   private let mode: ModeState
   private let opener: ExternalAppOpener
   private let onExternalApp: (ExternalAppEvent) -> Void
+  let dialogs: DialogRouter
   private var tabs: [WKWebView] = []
   private var active = 0
   private var pending: [ObjectIdentifier: (webView: ObjectIdentifier, finish: (LoadOutcome) -> Void)] = [:]
@@ -29,11 +30,13 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
     dataStoreId: UUID,
     mode: ModeState = ModeState(),
     opener: ExternalAppOpener = SystemAppOpener(),
+    dialogLifetimeMs: Int = DialogRule.lifetimeMs,
     onExternalApp: @escaping (ExternalAppEvent) -> Void = { _ in }
   ) {
     self.mode = mode
     self.opener = opener
     self.onExternalApp = onExternalApp
+    dialogs = DialogRouter(mode: mode, lifetimeMs: dialogLifetimeMs)
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: dataStoreId)
     configuration.applicationNameForUserAgent = UserAgent.applicationName(osVersion: ProcessInfo.processInfo.operatingSystemVersion)
@@ -41,6 +44,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
     self.configuration = configuration
     super.init()
     tabs = [makeWebView()]
+    dialogs.activate(tabs[0])
   }
 
   public var activeWebView: WKWebView { tabs[active] }
@@ -92,6 +96,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
     onMain {
       guard self.tabs.indices.contains(index) else { return false }
       self.active = index
+      self.dialogs.activate(self.tabs[index])
       self.onActiveTabChange?(self.tabs[index])
       return true
     }
@@ -105,6 +110,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
     onMain {
       let old = self.tabs[self.active]
       let oldId = ObjectIdentifier(old)
+      self.dialogs.end(old, .tabClosed)
       old.navigationDelegate = nil
       old.stopLoading()
       old.removeFromSuperview()
@@ -117,6 +123,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
       self.terminated.remove(oldId)
       let fresh = self.makeWebView()
       self.tabs[self.active] = fresh
+      self.dialogs.activate(fresh)
       self.onActiveTabChange?(fresh)
       return fresh.load(URLRequest(url: url)) != nil
     }
@@ -165,6 +172,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
 
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     let id = ObjectIdentifier(webView)
+    dialogs.end(webView, .processTerminated)
     terminated.insert(id)
     for (key, entry) in pending where entry.webView == id {
       pending.removeValue(forKey: key)
@@ -184,6 +192,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
                                 isFormResubmission: navigationAction.navigationType == .formResubmitted) else { return .cancel }
     if navigationAction.targetFrame?.isMainFrame == true {
       mainFrameMethod[ObjectIdentifier(webView)] = navigationAction.request.httpMethod ?? "GET"
+      dialogs.end(webView, .navigation)
     }
     return .allow
   }
@@ -191,6 +200,18 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
   public func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
     handOffPaymentApp(navigationAction.request.url)
     return nil
+  }
+
+  public func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+    dialogs.alert(message, in: webView, completion: completionHandler)
+  }
+
+  public func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+    dialogs.confirm(message, in: webView, completion: completionHandler)
+  }
+
+  public func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void) {
+    dialogs.prompt(prompt, defaultText: defaultText, in: webView, completion: completionHandler)
   }
 
   @discardableResult
@@ -216,6 +237,7 @@ public final class WebKitPageDriver: NSObject, PageDriver, WKNavigationDelegate,
     let outcome: DeadlineOutcome<LoadOutcome> = Deadline.wait(milliseconds: deadlineMs) { finish in
       DispatchQueue.main.async {
         let webView = self.tabs[self.active]
+        self.dialogs.end(webView, .navigation)
         let navigation = start(webView)
         if let navigation {
           self.pending[ObjectIdentifier(navigation)] = (ObjectIdentifier(webView), finish)

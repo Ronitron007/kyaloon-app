@@ -48,6 +48,7 @@ public final class WebKitRuntime: PageRuntime {
     case replied(String)
     case failed
     case navigated
+    case dialog(sent: Bool)
   }
 
   private func run<Reply: Decodable>(_ name: String, deadlineMs: Int, _ object: () throws -> [String: Any]) -> RuntimeReply<Reply> {
@@ -69,7 +70,9 @@ public final class WebKitRuntime: PageRuntime {
     switch outcome {
     case .timedOut:
       return .timedOut
-    case .value(.failed), .value(.navigated):
+    case .value(.dialog(sent: false)):
+      return .notSent(detail: "dialog_open")
+    case .value(.failed), .value(.navigated), .value(.dialog(sent: true)):
       return .invalid
     case .value(.replied(let text)):
       return (try? ContractCoding.decode(Reply.self, from: text)).map { .value($0) } ?? .invalid
@@ -96,6 +99,8 @@ public final class WebKitRuntime: PageRuntime {
         return .notSent(detail: "runtime_version")
       case .value(.navigated):
         continue
+      case .value(.dialog):
+        return .notSent(detail: "dialog_open")
       case .timedOut:
         return .timedOut
       }
@@ -103,21 +108,32 @@ public final class WebKitRuntime: PageRuntime {
   }
 
   private func evaluate(deadlineMs: Int, _ start: @escaping (WKWebView, @escaping (Any?, Error?) -> Void) -> Void) -> DeadlineOutcome<Settled> {
-    var watch: UUID?
+    var commitWatch: UUID?
+    var dialogWatch: UUID?
+    let sent = SentFlag()
     let outcome: DeadlineOutcome<Settled> = Deadline.wait(milliseconds: deadlineMs) { finish in
-      watch = driver.watchCommits { finish(.navigated) }
+      commitWatch = driver.watchCommits { finish(.navigated) }
+      dialogWatch = driver.dialogs.watch { finish(.dialog(sent: sent.value)) }
       DispatchQueue.main.async {
-        start(self.driver.activeWebView) { value, error in
+        let webView = self.driver.activeWebView
+        guard !self.driver.dialogs.holds(webView) else { return finish(.dialog(sent: false)) }
+        sent.value = true
+        start(webView) { value, error in
           finish(error == nil ? (value as? String).map(Settled.replied) ?? .failed : .failed)
         }
       }
     }
-    if let watch { driver.unwatchCommits(watch) }
+    if let commitWatch { driver.unwatchCommits(commitWatch) }
+    if let dialogWatch { driver.dialogs.unwatch(dialogWatch) }
     return outcome
   }
 
   private static func elapsedMs(since start: DispatchTime) -> Int {
     Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
   }
+}
+
+private final class SentFlag {
+  var value = false
 }
 #endif
