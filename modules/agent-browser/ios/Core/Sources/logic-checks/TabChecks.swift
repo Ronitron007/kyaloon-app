@@ -19,6 +19,7 @@ func tabChecks(_ c: Checker) {
   listTabsChecks(c)
   popupStopChecks(c)
   deadPopupChecks(c)
+  tabSilenceChecks(c)
 }
 
 func tabRuleChecks(_ c: Checker) {
@@ -265,4 +266,28 @@ func deadPopupChecks(_ c: Checker) {
     c.equal("tabs: the closed popup leaves its opener active", [driver.tabs.count, driver.active], [1, 0])
     c.equal("tabs: the silence count restarts after a close", line(try runner.step(Fixture.request([click])).results[0]), "outcome_unknown/deadline/")
   } catch { c.check("tabs: dead popup", false, "\(error)") }
+}
+
+func tabSilenceChecks(_ c: Checker) {
+  let click = ActionPayload(type: "click", ref: 3)
+  let changes: [(String, (StepRunner, FakeDriver) throws -> Void)] = [
+    ("switch_tab", { runner, _ in _ = try runner.step(Fixture.request([ActionPayload(type: "switch_tab", index: 0)])) }),
+    ("close_tab", { runner, _ in _ = try runner.step(Fixture.request([ActionPayload(type: "close_tab", index: 1)])) }),
+    ("a popup", { _, driver in driver.popup(URL(string: "https://blinkit.com/offers")!) }),
+  ]
+  for (change, apply) in changes {
+    do {
+      let clock = FakeClock()
+      let driver = FakeDriver()
+      driver.popup(URL(string: "https://blinkit.com/prn/whey/prid/2")!)
+      let runner = Fixture.runner(driver: driver, runtime: FakeRuntime.silent(advancing: clock), clock: clock, tabs: driver)
+      var lines: [String] = []
+      for _ in 0..<3 { lines.append(line(try runner.step(Fixture.request([click])).results[0])) }
+      try apply(runner, driver)
+      lines.append(line(try runner.step(Fixture.request([click])).results[0]))
+      c.equal("tabs: 90 s of silence, then \(change), then a silent click is only a deadline, not a dead tab",
+              lines, Array(repeating: "outcome_unknown/deadline/", count: 4))
+      c.equal("tabs: the silence of another tab after \(change) rebuilds and closes no tab", [driver.recoveries.count, driver.rebuilds.count], [0, 0])
+    } catch { c.check("tabs: silence after \(change)", false, "\(error)") }
+  }
 }

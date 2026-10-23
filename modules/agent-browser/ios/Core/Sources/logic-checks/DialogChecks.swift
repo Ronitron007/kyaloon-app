@@ -521,7 +521,7 @@ func dialogLifetimeChecks(_ c: Checker) {
     c.equal("dialog: a click that a dialog cuts off after 90 s of silence is ok, not no_response", lines, ["outcome_unknown/deadline/", "outcome_unknown/deadline/", "outcome_unknown/deadline/", "ok//"])
     _ = try runner.step(Fixture.request([answerDialog(false)]))
     let after = line(try runner.step(Fixture.request([click])).results[0])
-    c.equal("dialog: a pending dialog keeps silentSinceMs nil, so the silence count restarts after it", after, "outcome_unknown/deadline/")
+    c.equal("dialog: a pending dialog starts no silence, so the silence count restarts after it", after, "outcome_unknown/deadline/")
     c.equal("dialog: the watchdog never rebuilds the tab of a dialog", driver.rebuilds, [])
   } catch { c.check("dialog: watchdog", false, "\(error)") }
 

@@ -32,7 +32,7 @@ public final class StepRunner {
   private var occupant: Occupant?
   private var startedActions = 0
   private var cancelRequested = false
-  private var silentSinceMs: Int?
+  private var silence: (sinceMs: Int, document: Int)?
   private var lastStage: (document: Int, stage: String)?
 
   private enum Occupant: Equatable {
@@ -570,25 +570,26 @@ public final class StepRunner {
 
   private func call<Value>(deadlineMs: Int, _ body: (Int) -> RuntimeReply<Value>) -> RuntimeReply<Value> {
     let started = clock.nowMs()
+    let document = driver.documentCounter
     let reply = body(max(deadlineMs, 1))
     if case .timedOut = reply, !dialogHeld {
-      if silentSinceMs == nil { silentSinceMs = started }
+      if silence?.document != document { silence = (started, document) }
     } else {
-      silentSinceMs = nil
+      silence = nil
     }
     return reply
   }
 
   private func tabIsDead() -> Bool {
-    guard let silentSinceMs else { return false }
-    return clock.nowMs() - silentSinceMs >= RecoverySettings.standard.deadTabLimitMs
+    guard let silence, silence.document == driver.documentCounter else { return false }
+    return clock.nowMs() - silence.sinceMs >= RecoverySettings.standard.deadTabLimitMs
   }
 
   private func deadTab(index: Int, type: String) -> ActionResult {
     let current = driver.currentPage().url
     let target = driver.lastCommittedGetURL().flatMap { TabRecovery.mayReload(current: current, target: $0) ? $0 : nil }
     let outcome = driver.recoverActiveTab(at: target)
-    if outcome != .refused { silentSinceMs = nil }
+    if outcome != .refused { silence = nil }
     let detail: String
     switch outcome {
     case .rebuilt: detail = "tab_rebuilt"
