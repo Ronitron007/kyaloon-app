@@ -859,3 +859,23 @@ An independent review read this spec and the plan against the code at `c310400`.
 ### Plan fixes
 
 - **A18.** Lab step 3 of U2 expects `after_dialog`, but the lab form sends one action. Send a two-action step from the lab Worker (`npm run lab:worker`, command `step`), or drop the `after_dialog` expectation from that lab step and keep it in the logic checks.
+
+## 11. Build changes (2026-10-23)
+
+The build on branch `abhay/node-12-alpha-build` follows sections 3 to 6 and 10, with these changes. An independent review of the built branch found one major and seven minor defects. The fix round added the items marked "review".
+
+- **Start acknowledgement (review).** `__ky.act` posts its `start_id` to the `kyActStart` handler of the `kyaloon-agent` world before it dispatches any event. A page script cannot post to that handler. A dialog that cuts an act with no start acknowledgement gives `not_run/dialog_open`. An act with a start acknowledgement keeps U2.2 and A2.
+- **Late start (review).** Each act call carries `not_after`, the send time plus 1,000 ms (`RuntimeSettings.bridgeMarginMs`). An act that starts later runs nothing and returns `not_run/not_sent/late_start`. The runner maps that to `not_run/dialog_open` when a dialog is held, else to `not_run/unstable`. Reason: after an answer, a second dialog can queue a click that would run one step later.
+- **Loads that Swift starts (review).** A dialog that opens during the wait ends the wait at once: `ok/load_incomplete`, then `after_dialog`.
+- **Probe binding (review).** The probe returns `location.href`. The script wrapper runs nothing when the page moved after the probe, and the runner gives `not_run/stage_not_allowed` with detail `document_changed`. The focus probe follows a same-origin iframe, and `fields.ts` finds fields by tag name, because an input from another realm fails `instanceof`.
+- **Card mask (review).** When a digit run fails Luhn, each 13 to 19 digit prefix that ends at a separator is tested, so `4111 1111 1111 1111 12/26` is masked.
+- **User-mode alert (review).** `present` fails when the top controller is being dismissed or has no window. A hidden window probe view and the end of a dismissal start the alert again.
+- **Silence count (review).** The dead-tab silence count starts again for each new active document.
+- **Smaller types.** `DialogEnd` collapsed to what the code reads. `NavBlockReason.targetUnknown` is gone. The TS fake imports `actionEcho`. One `onMain` helper.
+- **Tabs.** One active-document number under `documentLock` replaces a number per tab (same effect as D10). A popup record holds a weak reference to its opener. `window.open('')` opens a blank tab. An action that opens a popup gets no settle.
+- **Scripts.** `ScriptPort.run` takes the document number that the probe saw. A value deeper than 32 levels becomes `"[depth]"`. A syntax error gives `not_run/invalid_action` with detail `script_syntax`. A navigation before the reply gives `outcome_unknown/invalid_result` with detail `navigated`, the same as a page act (`StepRunner.swift:356` at `c310400`). A block with zero lines is valid.
+
+Known gaps:
+
+- A dialog can queue an `execute_js` script, and the script then runs after the answer. The runner reports it as `outcome_unknown/script_error` with detail `dialog_open`, so the model observes before it acts again. Scripts have no `not_after`.
+- Every XCTest compiles, and none has run, because the team simulator `kyaloon-verify` is missing on the build Mac. Three WebKit facts depend on that run: the order of the start message and the dialog panel call, the popup blocker on synthetic clicks, and the `SyntaxError` message form.
