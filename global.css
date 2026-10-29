@@ -49,6 +49,20 @@
       --color-score-red-ink: #B42625;
       --color-mention: #DCE9DF;
       --color-code: #F4F0E5;
+      --glass: rgba(251, 249, 244, 0.82);
+      --glass-strong: rgba(251, 249, 244, 0.9);
+      --glass-accent: rgba(27, 67, 50, 0.9);
+      --glass-tint: rgba(246, 243, 234, 0.35);
+      --glass-solid: #FFFFFF;
+      --glass-foreground: #1C1C1A;
+      --glass-muted: #55534D;
+      --glass-placeholder: #615F59;
+      --glass-accent-foreground: #FFFFFF;
+      --glass-highlight: rgba(255, 255, 255, 0.7);
+      --glass-edge: rgba(28, 28, 26, 0.1);
+      --glass-edge-contrast: #8F8A7C;
+      --glass-dim: rgba(0, 0, 0, 0.35);
+      --glass-shadow: 0 6px 20px 0 rgba(28, 28, 26, 0.12), 0 1px 2px 0 rgba(28, 28, 26, 0.06);
     }
     @variant dark {
       --background: #121411;
@@ -92,6 +106,20 @@
       --color-score-red-ink: #F2867D;
       --color-mention: #22392B;
       --color-code: #242823;
+      --glass: rgba(27, 30, 26, 0.84);
+      --glass-strong: rgba(27, 30, 26, 0.92);
+      --glass-accent: rgba(143, 207, 166, 0.92);
+      --glass-tint: rgba(18, 20, 17, 0.4);
+      --glass-solid: #1B1E1A;
+      --glass-foreground: #EEEBE2;
+      --glass-muted: #B2AEA3;
+      --glass-placeholder: #A19D93;
+      --glass-accent-foreground: #0B2216;
+      --glass-highlight: rgba(255, 255, 255, 0.1);
+      --glass-edge: rgba(0, 0, 0, 0.4);
+      --glass-edge-contrast: #6A6F67;
+      --glass-dim: rgba(0, 0, 0, 0.35);
+      --glass-shadow: 0 8px 24px 0 rgba(0, 0, 0, 0.45);
     }
   }
 }
@@ -99,4 +127,14 @@
 @theme inline {
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
+  --color-glass: var(--glass);
+  --color-glass-strong: var(--glass-strong);
+  --color-glass-accent: var(--glass-accent);
+  --color-glass-solid: var(--glass-solid);
+  --color-glass-foreground: var(--glass-foreground);
+  --color-glass-muted: var(--glass-muted);
+  --color-glass-placeholder: var(--glass-placeholder);
+  --color-glass-accent-foreground: var(--glass-accent-foreground);
+  --color-glass-edge: var(--glass-edge);
+  --color-glass-edge-contrast: var(--glass-edge-contrast);
 }

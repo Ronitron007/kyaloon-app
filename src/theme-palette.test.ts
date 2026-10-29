@@ -84,6 +84,46 @@ const EXTRA_DARK: Array<[string, string]> = [
   ['--color-code', '#242823'],
 ]
 
+const GLASS_LIGHT: Array<[string, string]> = [
+  ['--glass', 'rgba(251, 249, 244, 0.82)'],
+  ['--glass-strong', 'rgba(251, 249, 244, 0.9)'],
+  ['--glass-accent', 'rgba(27, 67, 50, 0.9)'],
+  ['--glass-tint', 'rgba(246, 243, 234, 0.35)'],
+  ['--glass-solid', '#FFFFFF'],
+  ['--glass-foreground', '#1C1C1A'],
+  ['--glass-muted', '#55534D'],
+  ['--glass-placeholder', '#615F59'],
+  ['--glass-accent-foreground', '#FFFFFF'],
+  ['--glass-highlight', 'rgba(255, 255, 255, 0.7)'],
+  ['--glass-edge', 'rgba(28, 28, 26, 0.1)'],
+  ['--glass-edge-contrast', '#8F8A7C'],
+  ['--glass-dim', 'rgba(0, 0, 0, 0.35)'],
+  ['--glass-shadow', '0 6px 20px 0 rgba(28, 28, 26, 0.12), 0 1px 2px 0 rgba(28, 28, 26, 0.06)'],
+]
+
+const GLASS_DARK: Array<[string, string]> = [
+  ['--glass', 'rgba(27, 30, 26, 0.84)'],
+  ['--glass-strong', 'rgba(27, 30, 26, 0.92)'],
+  ['--glass-accent', 'rgba(143, 207, 166, 0.92)'],
+  ['--glass-tint', 'rgba(18, 20, 17, 0.4)'],
+  ['--glass-solid', '#1B1E1A'],
+  ['--glass-foreground', '#EEEBE2'],
+  ['--glass-muted', '#B2AEA3'],
+  ['--glass-placeholder', '#A19D93'],
+  ['--glass-accent-foreground', '#0B2216'],
+  ['--glass-highlight', 'rgba(255, 255, 255, 0.1)'],
+  ['--glass-edge', 'rgba(0, 0, 0, 0.4)'],
+  ['--glass-edge-contrast', '#6A6F67'],
+  ['--glass-dim', 'rgba(0, 0, 0, 0.35)'],
+  ['--glass-shadow', '0 8px 24px 0 rgba(0, 0, 0, 0.45)'],
+]
+
+const GLASS_THEME_ALIASES: string[] = [
+  '--color-glass', '--color-glass-strong', '--color-glass-accent', '--color-glass-solid',
+  '--color-glass-foreground', '--color-glass-muted', '--color-glass-placeholder',
+  '--color-glass-accent-foreground', '--color-glass-edge', '--color-glass-edge-contrast',
+]
+
 describe('global.css', () => {
   it('sets every value of table 5.1 (light)', () => {
     for (const [name, value] of LIGHT) expect(declares(name, value), name).toBe(true)
@@ -102,5 +142,21 @@ describe('global.css', () => {
     const dark = variantBlock('dark')
     for (const [name, value] of DARK) expect(declaresIn(dark, name, value), name).toBe(true)
     for (const [name, value] of EXTRA_DARK) expect(declaresIn(dark, name, value), name).toBe(true)
+  })
+
+  it('declares the glass tokens in the light variant', () => {
+    const light = variantBlock('light')
+    for (const [name, value] of GLASS_LIGHT) expect(declaresIn(light, name, value), name).toBe(true)
+  })
+
+  it('declares the glass tokens in the dark variant', () => {
+    const dark = variantBlock('dark')
+    for (const [name, value] of GLASS_DARK) expect(declaresIn(dark, name, value), name).toBe(true)
+  })
+
+  it('exposes the glass tokens as @theme inline color aliases', () => {
+    for (const name of GLASS_THEME_ALIASES) {
+      expect(new RegExp(`${escape(name)}:\\s*var\\(${escape(name.replace('--color-', '--'))}\\);`).test(css), name).toBe(true)
+    }
   })
 })
