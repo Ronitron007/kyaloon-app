@@ -22,9 +22,9 @@ export interface HistoryDrawerProps {
 export function HistoryDrawer({ isOpen, conversations, activeChatId, drafts, email, onSelect, onNewChat, onSignOut }: HistoryDrawerProps) {
   const insets = useSafeAreaInsets()
   const [showAll, setShowAll] = useState(false)
-  const [foreground, placeholder, accentForeground] = useCSSVariable([
+  const [foreground, muted, accentForeground] = useCSSVariable([
     '--color-foreground',
-    '--color-field-placeholder',
+    '--color-muted',
     '--color-accent-foreground',
   ]).map(cssColor)
   const { rows, hiddenCount } = historyRows(conversations, showAll)
@@ -55,7 +55,7 @@ export function HistoryDrawer({ isOpen, conversations, activeChatId, drafts, ema
               <Text numberOfLines={1} className="flex-1 text-[17px] text-foreground">
                 {conversation.title || 'Untitled chat'}
               </Text>
-              {hasDraft ? <DraftIcon color={placeholder} size={18} /> : null}
+              {hasDraft ? <DraftIcon color={muted} size={18} /> : null}
             </PressableFeedback>
           )
         })}

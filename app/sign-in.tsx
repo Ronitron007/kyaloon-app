@@ -118,7 +118,7 @@ export default function SignInScreen() {
         <Button.Label>Continue with Google</Button.Label>
       </Button>
       {!supabaseConfigured ? (
-        <Text className="text-[13px] text-field-placeholder">
+        <Text className="text-sm text-muted">
           Supabase env is empty, so Apple and Google stay on this screen until the project URL and publishable key are set.
         </Text>
       ) : null}
