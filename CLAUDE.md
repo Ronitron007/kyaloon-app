@@ -81,8 +81,9 @@
 
 ## Env and secrets
 
-- The app reads only 7 env names. `.env.example` lists them.
+- The app reads only 11 env names. `.env.example` lists them.
 - Each `EXPO_PUBLIC_` value goes into the app bundle, so it is public. Never put a secret in the app env, in EAS, or in git.
+- Use `src/lib/logger.ts` for app logging. Do not use `console` for new logs.
 - Server keys never go into this repo: no Supabase service-role key, no database password, no model provider key, no log token.
 - Never copy the `.env` file of the old `midl-journal` checkout. It holds server secrets and points at the old Supabase project.
 - Never log an access token, a refresh token, an Apple identity token, or an OAuth code.

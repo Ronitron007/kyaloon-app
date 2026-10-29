@@ -38,10 +38,31 @@ Expo generates `ios/` (Continuous Native Generation). Do not edit it. After a ch
 | EXPO_PUBLIC_WS_ORIGIN | Dev builds only: Origin header of the chat socket, for an API on localhost or a LAN address. | not set | not set |
 | EXPO_PUBLIC_CHAT_PRECONNECT | 0 turns off the chat preconnect | not set | not set |
 | EXPO_PUBLIC_CLAUDE_TRACE | 1 shows reasoning bubbles | optional | not set |
+| EXPO_PUBLIC_SENTRY_DSN | Sentry DSN for errors and crashes | not set | set in EAS when ready |
+| EXPO_PUBLIC_POSTHOG_KEY | PostHog project API key | not set | set in EAS when ready |
+| EXPO_PUBLIC_POSTHOG_HOST | PostHog ingest host | default `https://us.i.posthog.com` in code | `https://eu.i.posthog.com` for EU Cloud |
+| EXPO_PUBLIC_APP_ENV | Sentry environment tag and analytics context | `development` in dev when unset | `production` or your EAS profile name |
 
 Local builds read `.env`. EAS builds read the EAS environment of the build profile (`development`, `preview`, or `production`).
 
 Each `EXPO_PUBLIC_` value goes into the app bundle, so anyone can read it. Never put a secret in these values.
+
+## Monitoring and analytics
+
+When `EXPO_PUBLIC_SENTRY_DSN` is set, the app sends JavaScript errors and unhandled crashes to Sentry. It sends the Supabase user id only (no email or name). When the DSN is empty, Sentry stays off and error reporting is a no-op.
+
+When `EXPO_PUBLIC_POSTHOG_KEY` is set, the app sends manual screen views, lifecycle events, and events you add later. It identifies users with the Supabase user id only. When the key is empty, analytics is a no-op.
+
+Get a Sentry DSN from a free-tier Sentry project for React Native. Get a PostHog key from a free-tier PostHog Cloud project (Project settings > Project API key). Set the host to `https://us.i.posthog.com` or `https://eu.i.posthog.com`.
+
+Set values in EAS with plaintext visibility, for example:
+
+```bash
+eas env:create --environment production --name EXPO_PUBLIC_SENTRY_DSN --value "https://..." --visibility plaintext
+eas env:create --environment production --name EXPO_PUBLIC_POSTHOG_KEY --value "phc_..." --visibility plaintext
+```
+
+Readable stack traces in Sentry need a follow-up native build config (not in this repo yet): add `["@sentry/react-native/expo", { "organization": "<org>", "project": "<project>" }]` to `app.json` plugins, wrap Metro with `getSentryExpoConfig` from `@sentry/react-native/metro` (keep the existing Uniwind wrapper), set `SENTRY_AUTH_TOKEN` as an EAS secret, run `npx expo prebuild --clean`, and ship a new dev client build.
 
 ## Checks
 

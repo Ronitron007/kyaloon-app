@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Alert, Platform, Text, View } from 'react-native'
-import { router } from 'expo-router'
+import { router, type ErrorBoundaryProps } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { Button } from 'heroui-native'
 import { makeRedirectUri } from 'expo-auth-session'
+import { ErrorFallback } from '../src/components/ErrorFallback'
 import { supabase, supabaseConfigured } from '../src/lib/supabase'
 
 WebBrowser.maybeCompleteAuthSession()
 
 const redirectTo = makeRedirectUri({ scheme: 'kyaloon', path: 'auth/callback' })
+
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <ErrorFallback error={props.error} retry={props.retry} where="sign-in" />
+}
 
 export default function SignInScreen() {
   const [appleAvailable, setAppleAvailable] = useState(false)

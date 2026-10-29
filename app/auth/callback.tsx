@@ -1,8 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { View } from 'react-native'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams, type ErrorBoundaryProps } from 'expo-router'
 import { Spinner } from 'heroui-native'
+import { ErrorFallback } from '../../src/components/ErrorFallback'
 import { supabase, supabaseConfigured } from '../../src/lib/supabase'
+
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <ErrorFallback error={props.error} retry={props.retry} where="auth-callback" />
+}
 
 export default function AuthCallback() {
   const params = useLocalSearchParams<{ code?: string; error_description?: string }>()
