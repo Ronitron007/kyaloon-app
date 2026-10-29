@@ -24,7 +24,13 @@ import { ObservabilityHost } from '../src/lib/use-observability'
 setChatAgentFactory(createProductionAgent)
 
 export function ErrorBoundary(props: ErrorBoundaryProps) {
-  return <ErrorFallback error={props.error} retry={props.retry} where="layout" />
+  return (
+    <SafeAreaProvider>
+      <HeroUINativeProvider>
+        <ErrorFallback error={props.error} retry={props.retry} where="layout" />
+      </HeroUINativeProvider>
+    </SafeAreaProvider>
+  )
 }
 
 function RootLayout() {

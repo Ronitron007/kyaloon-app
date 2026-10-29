@@ -50,7 +50,7 @@ export function GlassSurface({ level = 'regular', tone = 'default', interactive 
 
   if (reduceTransparency || increaseContrast) {
     return (
-      <View style={[shape, { backgroundColor: solid, borderWidth: 1, borderColor: increaseContrast ? edgeContrast : edge }, style]}>
+      <View style={[shape, { overflow: 'hidden', backgroundColor: solid, borderWidth: 1, borderColor: increaseContrast ? edgeContrast : edge }, style]}>
         {children}
       </View>
     )

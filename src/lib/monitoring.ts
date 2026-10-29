@@ -28,16 +28,20 @@ export function initMonitoring(): void {
   if (monitoringStarted) return
   monitoringStarted = true
   if (observabilityConfig.sentryDsn === null) return
-  Sentry.init({
-    dsn: observabilityConfig.sentryDsn,
-    environment: observabilityConfig.environment,
-    enabled: true,
-    sendDefaultPii: false,
-    tracesSampleRate: 0.2,
-    attachStacktrace: true,
-    enableAutoSessionTracking: true,
-  })
-  setLogSink(createSentrySink())
+  try {
+    Sentry.init({
+      dsn: observabilityConfig.sentryDsn,
+      environment: observabilityConfig.environment,
+      enabled: true,
+      sendDefaultPii: false,
+      tracesSampleRate: 0.2,
+      attachStacktrace: true,
+      enableAutoSessionTracking: true,
+    })
+    setLogSink(createSentrySink())
+  } catch {
+    setLogSink(null)
+  }
 }
 
 export function setMonitoringUser(id: string | null): void {

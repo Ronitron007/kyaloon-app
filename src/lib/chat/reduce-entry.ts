@@ -235,7 +235,7 @@ export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: st
       next = closeOpenReasoning(next, turnId, now)
       return {
         ...next,
-        messages: [...next.messages, {
+        messages: [...finishStreamingProducts(next.messages, turnId), {
           id: localId(),
           role: 'assistant' as const,
           content: `⚠ ${event.message}`,

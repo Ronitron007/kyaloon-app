@@ -20,6 +20,8 @@ function oauthParamPresent(value: string | string[] | undefined): boolean {
   return value.some(item => item.length > 0)
 }
 
+const CODE_WAIT_MS = 3000
+
 export default function AuthCallback() {
   const params = useLocalSearchParams<{
     code?: string | string[]
@@ -27,6 +29,15 @@ export default function AuthCallback() {
     error_description?: string | string[]
   }>()
   const started = useRef(false)
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (started.current) return
+      logger.warn('auth.callback_no_code', {})
+      router.replace('/sign-in')
+    }, CODE_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     if (started.current) return

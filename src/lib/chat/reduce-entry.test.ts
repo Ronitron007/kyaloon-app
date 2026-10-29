@@ -102,6 +102,13 @@ describe('product render streaming', () => {
     expect(entry.messages[0]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'other', streaming: true })
     expect(entry.messages[2]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'p1', products: [], streaming: false })
   })
+
+  it('stops the skeleton when the turn ends with an error', () => {
+    let entry = withMessages([localUser])
+    entry = reduceEntry(entry, { type: 'render_start', tool_use_id: 'p1', component: 'render_products', seq: 5 }, T)
+    entry = reduceEntry(entry, { type: 'error', message: 'boom', recoverable: false }, T)
+    expect(entry.messages[1]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'p1', streaming: false })
+  })
 })
 
 describe('reduceRunEvent (N21-D53)', () => {
