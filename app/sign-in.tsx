@@ -105,8 +105,8 @@ export default function SignInScreen() {
       <Text className="text-4xl font-semibold text-accent">Kyaloon</Text>
       <Text className="text-base text-muted">Sign in to chat.</Text>
       {appleAvailable ? (
-        <Button isDisabled={busy} onPress={() => { void handleAppleSignIn() }} className="bg-black">
-          <Button.Label className="text-white">Sign in with Apple</Button.Label>
+        <Button isDisabled={busy} onPress={() => { void handleAppleSignIn() }} className="bg-black dark:bg-white">
+          <Button.Label className="text-white dark:text-black">Sign in with Apple</Button.Label>
         </Button>
       ) : null}
       <Button isDisabled={busy} onPress={() => { void handleGoogleSignIn() }}>

@@ -96,7 +96,7 @@ function ChatTool({ message, pendingId, onSend, tap }: { message: ChatMessage; p
         />
       )
     default:
-      return <Text className="text-field-placeholder">Unsupported content type.</Text>
+      return <Text className="text-muted">Unsupported content type.</Text>
   }
 }
 
@@ -262,7 +262,7 @@ export function ChatScreen() {
                       {shownSteps.length > 0 ? (
                         <View className="gap-0.5">
                           {shownSteps.map(step => (
-                            <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
+                            <Text key={step.tool_use_id} className="text-muted">{step.label} · {step.status}</Text>
                           ))}
                         </View>
                       ) : null}
@@ -280,9 +280,9 @@ export function ChatScreen() {
                   <View className="mb-4 gap-1.5">
                     <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
                     {pendingSteps.map(step => (
-                      <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
+                      <Text key={step.tool_use_id} className="text-muted">{step.label} · {step.status}</Text>
                     ))}
-                    {pendingSteps.length === 0 ? <Text className="text-field-placeholder">Thinking…</Text> : <Spinner />}
+                    {pendingSteps.length === 0 ? <Text className="text-muted">Thinking…</Text> : <Spinner />}
                   </View>
                 ) : null}
                 {lastUserFailed ? (

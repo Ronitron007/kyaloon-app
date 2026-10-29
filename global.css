@@ -4,7 +4,7 @@
 
 @source './node_modules/heroui-native/lib';
 
-/* Kyaloon palette, spec 04c table 5.1. The app palette is the source. RealDose web fills the gaps. */
+/* Kyaloon Forest & Cream palette (spec 04c, owner 2026-10-29). Light and dark via system appearance. */
 @layer theme {
   :root {
     @variant light {
@@ -12,61 +12,91 @@
       --foreground: #1C1C1A;
       --surface: #FFFFFF;
       --surface-foreground: #1C1C1A;
+      --surface-secondary: #EFEBE0;
+      --surface-secondary-foreground: #1C1C1A;
       --overlay: #FFFFFF;
       --overlay-foreground: #1C1C1A;
-      --default: #F3F4F6;
+      --default: #EFEBE0;
       --default-foreground: #1C1C1A;
-      --muted: #4A4A48;
-      --field-placeholder: #8B8B85;
+      --muted: #55534D;
       --accent: #1B4332;
       --accent-foreground: #FFFFFF;
-      --success: #769B37;
+      --secondary: #DCE9DF;
+      --secondary-foreground: #1B4332;
+      --field-background: #FFFFFF;
+      --field-foreground: #1C1C1A;
+      --field-placeholder: #706E67;
+      --field-border: #8F8A7C;
+      --field-border-width: 1px;
+      --success: #3F6E1F;
       --success-foreground: #FFFFFF;
       --warning: #8A5A12;
       --warning-foreground: #FFFFFF;
       --danger: #9B2C2C;
       --danger-foreground: #FFFFFF;
       --border: #E5E1D6;
-      --separator: #E5E1D6;
+      --separator: #DDD8CB;
+      --focus: #1B4332;
+      --link: #1B4332;
       --radius: 0.75rem;
+      --color-score-green: #769B37;
+      --color-score-gold: #D4A843;
+      --color-score-orange: #EA7A0D;
+      --color-score-red: #B42625;
+      --color-score-green-ink: #4E6B1F;
+      --color-score-gold-ink: #80611A;
+      --color-score-orange-ink: #A35407;
+      --color-score-red-ink: #B42625;
+      --color-mention: #DCE9DF;
+      --color-code: #F4F0E5;
     }
-    /* Same values: the app is light only (spec 04c R9), and Uniwind needs the same variables in each theme. */
     @variant dark {
-      --background: #F6F3EA;
-      --foreground: #1C1C1A;
-      --surface: #FFFFFF;
-      --surface-foreground: #1C1C1A;
-      --overlay: #FFFFFF;
-      --overlay-foreground: #1C1C1A;
-      --default: #F3F4F6;
-      --default-foreground: #1C1C1A;
-      --muted: #4A4A48;
-      --field-placeholder: #8B8B85;
-      --accent: #1B4332;
-      --accent-foreground: #FFFFFF;
-      --success: #769B37;
-      --success-foreground: #FFFFFF;
-      --warning: #8A5A12;
-      --warning-foreground: #FFFFFF;
-      --danger: #9B2C2C;
-      --danger-foreground: #FFFFFF;
-      --border: #E5E1D6;
-      --separator: #E5E1D6;
+      --background: #121411;
+      --foreground: #EEEBE2;
+      --surface: #1B1E1A;
+      --surface-foreground: #EEEBE2;
+      --surface-secondary: #242823;
+      --surface-secondary-foreground: #EEEBE2;
+      --overlay: #262A25;
+      --overlay-foreground: #EEEBE2;
+      --default: #242823;
+      --default-foreground: #EEEBE2;
+      --muted: #B2AEA3;
+      --accent: #8FCFA6;
+      --accent-foreground: #0B2216;
+      --secondary: #22392B;
+      --secondary-foreground: #CFE7D7;
+      --field-background: #1B1E1A;
+      --field-foreground: #EEEBE2;
+      --field-placeholder: #8F8B81;
+      --field-border: #6A6F67;
+      --field-border-width: 1px;
+      --success: #A3C966;
+      --success-foreground: #142108;
+      --warning: #E7B266;
+      --warning-foreground: #2A1A03;
+      --danger: #F2A097;
+      --danger-foreground: #3B0F0C;
+      --border: #2F342E;
+      --separator: #3A4039;
+      --focus: #8FCFA6;
+      --link: #8FCFA6;
       --radius: 0.75rem;
+      --color-score-green: #A3C966;
+      --color-score-gold: #E2C064;
+      --color-score-orange: #F4A05A;
+      --color-score-red: #F2867D;
+      --color-score-green-ink: #A3C966;
+      --color-score-gold-ink: #E2C064;
+      --color-score-orange-ink: #F4A05A;
+      --color-score-red-ink: #F2867D;
+      --color-mention: #22392B;
+      --color-code: #242823;
     }
   }
 }
 
-/* Kyaloon colors that HeroUI Native does not define (spec 04c R8, spec 04b R3). */
-@theme {
-  --color-score-green: #769B37;
-  --color-score-gold: #d4a843;
-  --color-score-orange: #EA7A0D;
-  --color-score-red: #B42625;
-  --color-score-green-ink: #5B772A;
-  --color-score-gold-ink: #88681F;
-  --color-score-orange-ink: #A95809;
-  --color-score-red-ink: #B42625;
-  --color-mention: #D8F3DC;
-  --color-code: #F4F0E5;
+@theme inline {
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
 }

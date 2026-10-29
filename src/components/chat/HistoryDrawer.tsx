@@ -37,7 +37,7 @@ export function HistoryDrawer({ isOpen, conversations, activeChatId, drafts, ema
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8 }}>
       <ScrollView className="flex-1" contentContainerClassName="px-3 pb-4">
         {conversations.length === 0 ? (
-          <Text className="px-4 py-3 text-[17px] text-field-placeholder">No saved conversations yet.</Text>
+          <Text className="px-4 py-3 text-[17px] text-muted">No saved conversations yet.</Text>
         ) : null}
         {rows.map(conversation => {
           const isActive = conversation.chat_id === activeChatId
@@ -62,7 +62,7 @@ export function HistoryDrawer({ isOpen, conversations, activeChatId, drafts, ema
         {hiddenCount > 0 ? (
           <PressableFeedback className="rounded-2xl px-4 py-3" accessibilityRole="button" onPress={() => setShowAll(true)}>
             <PressableFeedback.Highlight />
-            <Text className="text-[17px] text-field-placeholder">See all…</Text>
+            <Text className="text-[17px] text-muted">See all…</Text>
           </PressableFeedback>
         ) : null}
       </ScrollView>

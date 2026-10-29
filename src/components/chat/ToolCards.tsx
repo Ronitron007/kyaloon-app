@@ -69,7 +69,7 @@ function ProductBody({ product, verdict, facts, tap }: { product: ChatProductCon
         <View className="w-16 h-16 rounded-lg bg-background" />
       )}
       <View className="flex-1 gap-0.5">
-        <Text className="text-xs text-field-placeholder">{product.brand}</Text>
+        <Text className="text-xs text-muted">{product.brand}</Text>
         <Text className="text-[15px] font-semibold text-foreground">{product.product_name}</Text>
         {facts ?? <Text className="text-xs text-muted">{fetchedFacts}</Text>}
         {verdict ? <Text className="text-[13px] text-muted">{verdict}</Text> : null}
@@ -96,7 +96,7 @@ function RemoteProduct({ id, verdict, facts, tap }: { id: string; verdict?: stri
   if (failed) {
     return (
       <View className="gap-0.5">
-        <Text className="text-field-placeholder">Couldn't load this product.</Text>
+        <Text className="text-muted">Couldn't load this product.</Text>
         {facts}
       </View>
     )
@@ -185,7 +185,7 @@ function SupplementBlock({ slug, explanation }: { slug: string; explanation: str
       <Text className="font-bold text-foreground">{title}</Text>
       <Text className="text-muted">{parsed.body}</Text>
       {parsed.notes.map(note => (
-        <Text key={note.num} className="text-xs text-field-placeholder">[{note.num}] {note.text}</Text>
+        <Text key={note.num} className="text-xs text-muted">[{note.num}] {note.text}</Text>
       ))}
     </View>
   )
@@ -195,7 +195,7 @@ export function SupplementSuggestionsCard({ content }: { content: SupplementSugg
   const entries = Object.entries(content.supplements ?? {})
   return (
     <Shell title="Suggested for you">
-      {content.ailments?.length ? <Text className="text-field-placeholder">{content.ailments.join(', ')}</Text> : null}
+      {content.ailments?.length ? <Text className="text-muted">{content.ailments.join(', ')}</Text> : null}
       {entries.map(([slug, explanation]) => (
         <SupplementBlock key={slug} slug={slug} explanation={explanation} />
       ))}
@@ -214,7 +214,7 @@ export function SafetyVerdictCard({ content }: { content: SafetyVerdictContent }
     <Shell title={`${content.supplement} · ${content.status}`}>
       <Text className={`${STATUS_CLASS[content.status] ?? 'text-foreground'} font-bold`}>{content.drug_or_condition}</Text>
       <Text className="text-muted">{content.summary}</Text>
-      <Text className="text-field-placeholder">Evidence: {content.evidence_level}</Text>
+      <Text className="text-muted">Evidence: {content.evidence_level}</Text>
       {content.recommendation ? <Text className="text-foreground">{content.recommendation}</Text> : null}
     </Shell>
   )
@@ -255,12 +255,12 @@ function AnswerItemView({ item, tap }: { item: AnswerItem; tap: ProductTapContex
 
 export function AnswerCard({ content, tap = OPEN_LINK }: { content: AnswerCardContent; tap?: ProductTapContext }) {
   const card = content.card
-  if (card === null) return <Text className="text-field-placeholder">{ANSWER_NOT_SHOWN}</Text>
+  if (card === null) return <Text className="text-muted">{ANSWER_NOT_SHOWN}</Text>
   return (
     <Shell title={card.headline}>
       {card.items.map(item => <AnswerItemView key={item.product_id} item={item} tap={tap} />)}
       {leftOutLines(card.left_out).map((line, index) => (
-        <Text key={index} className="text-xs text-field-placeholder">{line}</Text>
+        <Text key={index} className="text-xs text-muted">{line}</Text>
       ))}
       {card.notes.map((note, index) => <Text key={index} className="italic text-muted">{note}</Text>)}
     </Shell>
