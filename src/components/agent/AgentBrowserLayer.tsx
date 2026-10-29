@@ -5,6 +5,7 @@ import * as SecureStore from 'expo-secure-store'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AgentBrowserView } from '../../../modules/agent-browser'
 import { loadUserDataStore, mountedDataStoreId, type LoadedDataStore } from '../../agent/browser/dataStore'
+import { logger } from '../../lib/logger'
 import { useChatContext } from '../chat/ChatProvider'
 import { backToChat } from './agent-routes'
 import { layerProps } from './agent-ui-layer'
@@ -23,10 +24,10 @@ function useUserDataStoreId(userId: string | null): string | null {
     loadUserDataStore(SecureStore, userId, () => Crypto.randomUUID()).then(
       (store) => {
         if (cancelled) return
-        if (store === null) console.info('agent_browser_host.data_store_refused', { reason: 'unsafe_user_id' })
+        if (store === null) logger.info('agent_browser_host.data_store_refused', { reason: 'unsafe_user_id' })
         setLoaded(store)
       },
-      (error: unknown) => console.info('agent_browser_host.data_store_failed', { error: error instanceof Error ? error.name : typeof error }),
+      (error: unknown) => logger.info('agent_browser_host.data_store_failed', { error: error instanceof Error ? error.name : typeof error }),
     )
     return () => {
       cancelled = true
