@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@gorhom/bottom-sheet": "^5.2.14",
+    "@sentry/react-native": "~8.28.0",
     "@supabase/supabase-js": "^2.117.2",
     "cdigit": "5.0.1",
     "expo": "~58.0.0",
@@ -38,6 +39,7 @@
     "expo-system-ui": "~58.0.4",
     "expo-web-browser": "~58.0.3",
     "heroui-native": "1.0.10",
+    "posthog-react-native": "^4.84.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.0-rc.3",
