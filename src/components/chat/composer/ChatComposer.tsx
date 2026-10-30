@@ -11,7 +11,7 @@ import { canStartMention, checkDraft, counterLabel } from '../../../lib/mentions
 import { TOO_MANY_MENTIONS } from '../../../lib/mentions/rules'
 import { createMentionSearch, type MentionSearchState } from '../../../lib/mentions/search'
 import { GlassSurface } from '../../glass/GlassSurface'
-import { SendIcon } from '../../icons/ChatIcons'
+import { SendIcon, StopIcon } from '../../icons/ChatIcons'
 import { MentionPickList } from './MentionPickList'
 
 const FIELD_MAX_HEIGHT = 120
@@ -20,6 +20,9 @@ const COMPOSER_SHELL_STYLE = { marginHorizontal: 12, marginTop: 8, flexDirection
 
 export interface ChatComposerProps {
   disabled: boolean
+  editable: boolean
+  action: 'send' | 'stop'
+  onStop: () => void
   placeholder: string
   onSend: (text: string, opts: SendMessageOpts) => void
   draftKey: string
@@ -28,7 +31,7 @@ export interface ChatComposerProps {
   saveDraft: (key: string, draft: ChatDraft | null) => void
 }
 
-export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, loadDraft, saveDraft }: ChatComposerProps) {
+export function ChatComposer({ disabled, editable, action, onStop, placeholder, onSend, draftKey, ended, loadDraft, saveDraft }: ChatComposerProps) {
   const ref = useRef<EnrichedTextInputInstance>(null)
   const mentionAllowed = useRef(true)
   const { toast } = useToast()
@@ -119,7 +122,7 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
       <GlassSurface level="strong" radius={26} style={COMPOSER_SHELL_STYLE}>
         <EnrichedTextInput
           ref={ref}
-          editable={!disabled}
+          editable={editable}
           placeholder={placeholder}
           placeholderTextColor={placeholderColor}
           mentionIndicators={['@']}
@@ -153,17 +156,30 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
             color: foreground,
           }}
         />
-        <Button
-          variant="primary"
-          isIconOnly
-          className="mb-0.5 size-9 rounded-full"
-          hitSlop={4}
-          accessibilityLabel="Send"
-          onPress={() => { void send() }}
-          isDisabled={disabled || text.trim().length === 0}
-        >
-          <SendIcon color={accentForeground} size={20} />
-        </Button>
+        {action === 'stop' ? (
+          <Button
+            variant="primary"
+            isIconOnly
+            className="mb-0.5 size-9 rounded-full"
+            hitSlop={4}
+            accessibilityLabel="Stop"
+            onPress={onStop}
+          >
+            <StopIcon color={accentForeground} size={20} />
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            isIconOnly
+            className="mb-0.5 size-9 rounded-full"
+            hitSlop={4}
+            accessibilityLabel="Send"
+            onPress={() => { void send() }}
+            isDisabled={disabled || text.trim().length === 0}
+          >
+            <SendIcon color={accentForeground} size={20} />
+          </Button>
+        )}
       </GlassSurface>
       {counter ? <Text className="px-4 pt-1 text-xs text-field-placeholder">{counter}</Text> : null}
     </View>

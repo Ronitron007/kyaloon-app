@@ -77,35 +77,48 @@ function misconfigured(): ChatHttpError {
   return new ChatHttpError(0, 'chat_misconfigured', false)
 }
 
+function networkError(): ChatHttpError {
+  return new ChatHttpError(0, 'network', true)
+}
+
+function statusError(status: number): ChatHttpError {
+  return new ChatHttpError(status, `http_${status}`, status >= 500 && status <= 599)
+}
+
+async function fetchChat(path: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<Response> {
+  try {
+    return await fetch(`${apiBase()}${path}`, init)
+  } catch {
+    throw networkError()
+  }
+}
+
 async function chatPost<T>(path: string, body: unknown, token?: string): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
 
-  const res = await fetch(`${apiBase()}${path}`, {
+  const res = await fetchChat(path, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
   })
 
   if (res.status === 409) {
-    const data = await res.json().catch(() => ({}))
-    throw Object.assign(new Error('Version conflict'), { status: 409, data })
+    const data: unknown = await res.json().catch(() => ({}))
+    throw Object.assign(new ChatHttpError(409, 'version_conflict', false), { data })
   }
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw Object.assign(new Error(`Chat API error: ${res.status}`), { status: res.status, detail: text })
-  }
+  if (!res.ok) throw statusError(res.status)
 
   return res.json() as Promise<T>
 }
 
 async function chatGet<T>(path: string, token: string): Promise<T> {
-  const res = await fetch(`${apiBase()}${path}`, {
+  const res = await fetchChat(path, {
     method: 'GET',
     headers: { Authorization: `Bearer ${token}` },
   })
-  if (!res.ok) throw Object.assign(new Error(`Chat API error: ${res.status}`), { status: res.status })
+  if (!res.ok) throw statusError(res.status)
   return res.json() as Promise<T>
 }
 
@@ -189,6 +202,11 @@ export const chatApi = {
     const session = chatApi.getSession(chatId, userId, authToken)
     if (session instanceof ChatSession || session instanceof DirectChatSession) session.preconnect(lastSeq)
     return session
+  },
+
+  peekSession: (chatId: string, userId: string): ChatTransportSession | undefined => {
+    const session = sessions.get(sessionKey(userId, chatId))
+    return session && !session.isClosed ? session : undefined
   },
 
   closeSession: (chatId: string, userId: string): void => {

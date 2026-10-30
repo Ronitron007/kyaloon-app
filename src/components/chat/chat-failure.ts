@@ -19,8 +19,7 @@ export function shouldLoadOnSwitch(entry: ChatEntry | undefined): boolean {
 }
 
 export function shouldForgetLastChat(error: unknown): boolean {
-  if (error instanceof ChatHttpError) return error.status === 403 || error.status === 404
-  return true
+  return error instanceof ChatHttpError && (error.status === 403 || error.status === 404)
 }
 
 function statusOf(error: unknown): number | undefined {

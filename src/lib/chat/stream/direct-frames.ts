@@ -83,6 +83,15 @@ export function parseResumeBegin(raw: Record<string, unknown>): ResumeBeginFrame
   return { type: 'resume_begin', after_seq: raw.after_seq }
 }
 
+function isAbortAckState(value: unknown): value is 'stopping' | 'ended' | 'unknown' {
+  return value === 'stopping' || value === 'ended' || value === 'unknown'
+}
+
+export function parseAbortAck(raw: Record<string, unknown>): { turn_id: string; state: 'stopping' | 'ended' | 'unknown' } | null {
+  if (raw.type !== 'abort_ack' || typeof raw.turn_id !== 'string' || !isAbortAckState(raw.state)) return null
+  return { turn_id: raw.turn_id, state: raw.state }
+}
+
 export function parseResumeComplete(raw: Record<string, unknown>): ResumeCompleteFrame | null {
   if (raw.type !== 'resume_complete' || !isSeq(raw.replayed_through) || !isSeq(raw.resume_seq)) return null
   let turn: ResumeCompleteFrame['turn'] = null

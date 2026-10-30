@@ -7,6 +7,7 @@ import {
   workerFrameToEvent,
   isOutboundTextEcho,
 } from './worker-frames'
+import { ChatTurnError } from './DirectChatSession'
 
 export interface ChatSocketOptions {
   headers?: Record<string, string>
@@ -173,10 +174,10 @@ export class ChatSession implements ChatTransportSession {
   }
 
   async send(turn: ChatTransportSendRequest, onEvent: (e: ChatStreamEvent) => void): Promise<void> {
-    if (this._isClosed) throw new Error('ChatSession is closed')
-    if (this._inFlight) throw new Error('ChatSession: send called while a turn is in flight')
+    if (this._isClosed) throw new ChatTurnError('closed', 'ChatSession is closed')
+    if (this._inFlight) throw new ChatTurnError('invalid', 'ChatSession: send called while a turn is in flight')
 
-    const turnId = this.makeTurnIdFn()
+    const turnId = turn.turnId ?? this.makeTurnIdFn()
     const turnFrame = buildWorkerTurnFrame({ turnId, messages: turn.messages })
 
     this._inFlight = true
@@ -205,20 +206,24 @@ export class ChatSession implements ChatTransportSession {
         if (this.currentTurnTimeoutId) clearTimeout(this.currentTurnTimeoutId)
         this.currentTurnTimeoutId = setTimeout(() => {
           if (this._inFlight) {
-            failTurnPermanently(new Error(`ChatSession turn timed out after ${this.TURN_TIMEOUT_MS}ms`))
+            failTurnPermanently(new ChatTurnError('retryable', `ChatSession turn timed out after ${this.TURN_TIMEOUT_MS}ms`))
           }
         }, this.TURN_TIMEOUT_MS)
       }
 
-      const finishTurn = (resolvedTurnId?: string) => {
+      const releaseTurn = () => {
         this._inFlight = false
         this.currentRejector = null
-        this.retryAttempt = 0
         this.clearSentinelWatchdog()
         if (this.currentTurnTimeoutId) {
           clearTimeout(this.currentTurnTimeoutId)
           this.currentTurnTimeoutId = null
         }
+      }
+
+      const finishTurn = (resolvedTurnId?: string) => {
+        releaseTurn()
+        this.retryAttempt = 0
         logger.info('chat_ws.turn_complete', {
           chat_id: this.chatId,
           turn_id: resolvedTurnId,
@@ -231,14 +236,13 @@ export class ChatSession implements ChatTransportSession {
         resolve()
       }
 
-      const failTurnPermanently = (err: Error) => {
-        this._inFlight = false
-        this.currentRejector = null
-        this.clearSentinelWatchdog()
-        if (this.currentTurnTimeoutId) {
-          clearTimeout(this.currentTurnTimeoutId)
-          this.currentTurnTimeoutId = null
-        }
+      const rejectTurn = (err: ChatTurnError) => {
+        releaseTurn()
+        reject(err)
+      }
+
+      const failTurnPermanently = (err: ChatTurnError) => {
+        releaseTurn()
         if (this.retryAttempt > 0) {
           logger.info('chat_ws.reconnect_exhausted', { chat_id: this.chatId, attempts: this.retryAttempt })
         }
@@ -327,7 +331,7 @@ export class ChatSession implements ChatTransportSession {
               return
             }
             this.onAuthFailed?.()
-            failTurnPermanently(new Error('authentication required'))
+            failTurnPermanently(new ChatTurnError('auth', 'authentication required'))
             return
           }
 
@@ -355,7 +359,10 @@ export class ChatSession implements ChatTransportSession {
             if (raw.type === 'error') {
               const converted = workerFrameToEvent(frame)
               if (converted) onEvent(converted)
-              if (converted?.type === 'error') finishTurn()
+              if (converted?.type === 'error') {
+                const message = typeof raw.message === 'string' ? raw.message : 'Chat websocket error'
+                rejectTurn(new ChatTurnError('retryable', message))
+              }
               return
             }
             if (raw.type === 'turn_end' && this.isResumeSentinel(raw)) {
@@ -420,7 +427,8 @@ export class ChatSession implements ChatTransportSession {
             return
           }
           if (this.retryAttempt >= this.retryDelaysMs.length) {
-            failTurnPermanently(new Error(
+            failTurnPermanently(new ChatTurnError(
+              'retryable',
               `ChatSession reconnect exhausted after ${this.retryDelaysMs.length} attempts`,
             ))
             return
@@ -451,7 +459,8 @@ export class ChatSession implements ChatTransportSession {
         void this.ensureFreshToken().then(() => {
           attach()
         }).catch(err => {
-          failTurnPermanently(err instanceof Error ? err : new Error('ChatSession token refresh failed'))
+          const message = err instanceof Error ? err.message : 'ChatSession token refresh failed'
+          failTurnPermanently(new ChatTurnError('retryable', message))
         })
       }
 
@@ -557,7 +566,7 @@ export class ChatSession implements ChatTransportSession {
       this.currentTurnTimeoutId = null
     }
     if (this.currentRejector) {
-      this.currentRejector(new Error('ChatSession turn aborted'))
+      this.currentRejector(new ChatTurnError('closed', 'ChatSession turn aborted'))
       this.currentRejector = null
     }
   }
@@ -577,7 +586,7 @@ export class ChatSession implements ChatTransportSession {
       this.currentTurnTimeoutId = null
     }
     if (this.currentRejector) {
-      this.currentRejector(new Error('ChatSession closed during turn'))
+      this.currentRejector(new ChatTurnError('closed', 'ChatSession closed during turn'))
       this.currentRejector = null
     }
     if (this.socket && this.socket.readyState !== 3) {

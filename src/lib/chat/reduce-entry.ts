@@ -154,6 +154,13 @@ function finishStreamingProducts(messages: ChatMessage[], turnId: string): ChatM
   return changed ? next : messages
 }
 
+function markStopped(messages: ChatMessage[], turnId: string, stopped: boolean): ChatMessage[] {
+  if (!stopped) return messages
+  const index = latestAssistantIndex(messages, turnId, 'text')
+  if (index === -1) return [...messages, { ...bubble('', turnId, 'text', undefined, true), stopped: true }]
+  return messages.map((message, i) => i === index ? { ...message, stopped: true } : message)
+}
+
 function rebuildTurn(entry: ChatEntry, turnId: string, afterSeq: number): ChatEntry {
   return {
     ...entry,
@@ -230,7 +237,11 @@ export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: st
       return rebuildTurn(next, turnId, event.after_seq)
     case 'done':
       next = closeOpenReasoning(next, turnId, now)
-      return { ...next, version: event.version, messages: finishStreamingProducts(next.messages, turnId) }
+      return {
+        ...next,
+        version: event.version,
+        messages: markStopped(finishStreamingProducts(next.messages, turnId), turnId, event.stopped === true),
+      }
     case 'error':
       next = closeOpenReasoning(next, turnId, now)
       return {
