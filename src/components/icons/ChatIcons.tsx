@@ -29,16 +29,6 @@ export function NewChatIcon(props: IconProps) {
   )
 }
 
-export function MoreIcon({ color, size = 24 }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
-      <Circle cx={5} cy={12} r={1.75} />
-      <Circle cx={12} cy={12} r={1.75} />
-      <Circle cx={19} cy={12} r={1.75} />
-    </Svg>
-  )
-}
-
 export function SendIcon(props: IconProps) {
   return <LineIcon {...props} paths={['M12 19V5.5', 'M6 11.5l6-6 6 6']} />
 }

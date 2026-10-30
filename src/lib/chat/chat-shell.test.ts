@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage, ChatMetadata } from '../chat-types'
 import {
-  canEndChat,
   chatTitle,
   draftKeyFor,
   HISTORY_PREVIEW_COUNT,
@@ -72,26 +71,6 @@ describe('isChatDirty', () => {
 
   it('is dirty for a chat with a message', () => {
     expect(isChatDirty(null, { ...makeEmptyEntry(), messages: [message] })).toBe(true)
-  })
-})
-
-describe('canEndChat', () => {
-  const withMessage = { ...makeEmptyEntry(), messages: [message] }
-
-  it('is false with no messages', () => {
-    expect(canEndChat(makeEmptyEntry())).toBe(false)
-  })
-
-  it('is true for a chat with messages', () => {
-    expect(canEndChat(withMessage)).toBe(true)
-  })
-
-  it('is false while a turn streams', () => {
-    expect(canEndChat({ ...withMessage, isStreaming: true })).toBe(false)
-  })
-
-  it('is false when the chat has ended', () => {
-    expect(canEndChat({ ...withMessage, chatEnded: true })).toBe(false)
   })
 })
 

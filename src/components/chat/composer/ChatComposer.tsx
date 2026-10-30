@@ -26,19 +26,17 @@ export interface ChatComposerProps {
   placeholder: string
   onSend: (text: string, opts: SendMessageOpts) => void
   draftKey: string
-  ended: boolean
   loadDraft: (key: string) => ChatDraft | undefined
   saveDraft: (key: string, draft: ChatDraft | null) => void
 }
 
-export function ChatComposer({ disabled, editable, action, onStop, placeholder, onSend, draftKey, ended, loadDraft, saveDraft }: ChatComposerProps) {
+export function ChatComposer({ disabled, editable, action, onStop, placeholder, onSend, draftKey, loadDraft, saveDraft }: ChatComposerProps) {
   const ref = useRef<EnrichedTextInputInstance>(null)
   const mentionAllowed = useRef(true)
   const { toast } = useToast()
   const [text, setText] = useState('')
   const textRef = useRef('')
   const shownKey = useRef<string | null>(null)
-  const shownEnded = useRef(false)
   const switches = useRef<Promise<void>>(Promise.resolve())
   const [search, setSearch] = useState<MentionSearchState>({ status: 'idle' })
   const searcher = useMemo(() => createMentionSearch({ fetch: fetchAutocomplete, onState: setSearch }), [])
@@ -72,19 +70,14 @@ export function ChatComposer({ disabled, editable, action, onStop, placeholder, 
       const from = shownKey.current
       if (from !== draftKey) {
         shownKey.current = draftKey
-        if (from !== null) saveDraft(from, shownEnded.current ? null : await readField())
+        if (from !== null) saveDraft(from, await readField())
         const incoming = loadDraft(draftKey)
         searcher.cancel()
         ref.current?.setValue(incoming?.html ?? '')
         showText(incoming?.text ?? '')
       }
-      shownEnded.current = ended
-      if (ended && textRef.current) {
-        ref.current?.setValue('')
-        showText('')
-      }
     }).catch(() => {})
-  }, [draftKey, ended, loadDraft, saveDraft, searcher])
+  }, [draftKey, loadDraft, saveDraft, searcher])
 
   const pick = (item: MentionData) => {
     ref.current?.setMention('@', `@${item.label}`, { 'data-id': item.id, 'data-type': item.type })

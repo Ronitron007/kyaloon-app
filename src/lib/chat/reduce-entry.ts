@@ -121,7 +121,6 @@ export function makeEmptyEntry(): ChatEntry {
     pendingToolUseId: null,
     retryTurn: null,
     needsReload: false,
-    chatEnded: false,
     loadError: null,
   }
 }

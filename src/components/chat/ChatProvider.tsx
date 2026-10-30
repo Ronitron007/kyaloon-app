@@ -87,7 +87,6 @@ interface ChatContextType {
   canStopActive: boolean
   switchConversation: (chatId: string) => Promise<void>
   createConversation: () => void
-  endActiveChat: () => void
   agent: ChatAgent | null
 }
 
@@ -187,7 +186,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               const current = next.get(lastId)
               if (!current) return prev
               const finished = { ...current, isLoading: false }
-              if (finished.messages.length === 0 && finished.version === 0 && !finished.loadError && !finished.chatEnded) next.delete(lastId)
+              if (finished.messages.length === 0 && finished.version === 0 && !finished.loadError) next.delete(lastId)
               else next.set(lastId, finished)
               return next
             })
@@ -586,14 +585,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     preconnectActive()
   }, [preconnectActive])
 
-  const endActiveChat = useCallback(() => {
-    if (!activeChatId) return
-    const userId = currentUserId()
-    if (!userId) return
-    chatApi.closeSession(activeChatId, userId)
-    updateEntry(activeChatId, entry => ({ ...entry, isStreaming: false, pendingToolUseId: null, chatEnded: true }))
-  }, [activeChatId, currentUserId, updateEntry])
-
   const loadDraft = useCallback((key: string) => draftsRef.current.get(key), [])
 
   const stopTurn = useCallback(() => {
@@ -633,7 +624,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     canStopActive,
     switchConversation,
     createConversation,
-    endActiveChat,
     agent,
   }), [
     chats,
@@ -653,7 +643,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     canStopActive,
     switchConversation,
     createConversation,
-    endActiveChat,
     agent,
   ])
 

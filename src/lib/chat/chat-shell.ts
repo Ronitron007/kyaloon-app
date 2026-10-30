@@ -34,10 +34,6 @@ export function isChatDirty(activeChatId: string | null, entry: ChatEntry): bool
   return activeChatId !== null || entry.messages.length > 0
 }
 
-export function canEndChat(entry: ChatEntry): boolean {
-  return entry.messages.length > 0 && !entry.isStreaming && !entry.chatEnded
-}
-
 export function chatTitle(conversations: ChatMetadata[], activeChatId: string | null): string | null {
   if (!activeChatId) return null
   const title = conversations.find(conversation => conversation.chat_id === activeChatId)?.title?.trim()

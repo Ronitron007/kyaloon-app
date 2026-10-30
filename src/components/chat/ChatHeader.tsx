@@ -1,23 +1,20 @@
 import { Text, View } from 'react-native'
-import { Button, Menu } from 'heroui-native'
+import { Button } from 'heroui-native'
 import { useCSSVariable } from 'uniwind'
 import { cssColor } from '../../lib/css-color'
 import { GlassSurface } from '../glass/GlassSurface'
-import { HistoryIcon, MoreIcon, NewChatIcon } from '../icons/ChatIcons'
+import { HistoryIcon, NewChatIcon } from '../icons/ChatIcons'
 
 export interface ChatHeaderProps {
   title: string | null
   showNewChat: boolean
-  canEndChat: boolean
   onNewChat: () => void
   onOpenHistory: () => void
-  onEndChat: () => void
 }
 
-const MENU_SURFACE_STYLE = { width: 44, height: 44 } as const
 const PILL_SURFACE_STYLE = { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 } as const
 
-export function ChatHeader({ title, showNewChat, canEndChat, onNewChat, onOpenHistory, onEndChat }: ChatHeaderProps) {
+export function ChatHeader({ title, showNewChat, onNewChat, onOpenHistory }: ChatHeaderProps) {
   const [foreground] = useCSSVariable(['--color-foreground']).map(cssColor)
 
   return (
@@ -28,29 +25,7 @@ export function ChatHeader({ title, showNewChat, canEndChat, onNewChat, onOpenHi
         </Text>
       </View>
 
-      <View className="flex-row items-center justify-between">
-        <View className="size-11">
-          {canEndChat ? (
-            <GlassSurface radius={22} interactive style={MENU_SURFACE_STYLE}>
-              <Menu>
-                <Menu.Trigger asChild>
-                  <Button variant="ghost" isIconOnly className="size-11 rounded-full" accessibilityLabel="Chat actions">
-                    <MoreIcon color={foreground} size={22} />
-                  </Button>
-                </Menu.Trigger>
-                <Menu.Portal>
-                  <Menu.Overlay />
-                  <Menu.Content presentation="popover" placement="bottom" align="start" width={200}>
-                    <Menu.Item onPress={onEndChat}>
-                      <Menu.ItemTitle>End chat</Menu.ItemTitle>
-                    </Menu.Item>
-                  </Menu.Content>
-                </Menu.Portal>
-              </Menu>
-            </GlassSurface>
-          ) : null}
-        </View>
-
+      <View className="flex-row items-center justify-end">
         <GlassSurface radius={22} interactive style={PILL_SURFACE_STYLE}>
           {showNewChat ? (
             <Button variant="ghost" isIconOnly className="size-10 rounded-full" hitSlop={2} accessibilityLabel="New chat" onPress={onNewChat}>

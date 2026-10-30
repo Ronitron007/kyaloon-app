@@ -248,7 +248,6 @@ export interface ChatEntry {
   pendingToolUseId: string | null
   retryTurn: RetryTurn | null
   needsReload: boolean
-  chatEnded: boolean
   loadError: 'not_found' | 'forbidden' | 'unavailable' | null
   isLoading?: boolean
 }
