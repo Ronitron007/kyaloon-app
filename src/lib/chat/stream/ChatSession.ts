@@ -177,7 +177,7 @@ export class ChatSession implements ChatTransportSession {
     if (this._isClosed) throw new ChatTurnError('closed', 'ChatSession is closed')
     if (this._inFlight) throw new ChatTurnError('invalid', 'ChatSession: send called while a turn is in flight')
 
-    const turnId = this.makeTurnIdFn()
+    const turnId = turn.turnId ?? this.makeTurnIdFn()
     const turnFrame = buildWorkerTurnFrame({ turnId, messages: turn.messages })
 
     this._inFlight = true
@@ -211,15 +211,19 @@ export class ChatSession implements ChatTransportSession {
         }, this.TURN_TIMEOUT_MS)
       }
 
-      const finishTurn = (resolvedTurnId?: string) => {
+      const releaseTurn = () => {
         this._inFlight = false
         this.currentRejector = null
-        this.retryAttempt = 0
         this.clearSentinelWatchdog()
         if (this.currentTurnTimeoutId) {
           clearTimeout(this.currentTurnTimeoutId)
           this.currentTurnTimeoutId = null
         }
+      }
+
+      const finishTurn = (resolvedTurnId?: string) => {
+        releaseTurn()
+        this.retryAttempt = 0
         logger.info('chat_ws.turn_complete', {
           chat_id: this.chatId,
           turn_id: resolvedTurnId,
@@ -232,14 +236,13 @@ export class ChatSession implements ChatTransportSession {
         resolve()
       }
 
+      const rejectTurn = (err: ChatTurnError) => {
+        releaseTurn()
+        reject(err)
+      }
+
       const failTurnPermanently = (err: ChatTurnError) => {
-        this._inFlight = false
-        this.currentRejector = null
-        this.clearSentinelWatchdog()
-        if (this.currentTurnTimeoutId) {
-          clearTimeout(this.currentTurnTimeoutId)
-          this.currentTurnTimeoutId = null
-        }
+        releaseTurn()
         if (this.retryAttempt > 0) {
           logger.info('chat_ws.reconnect_exhausted', { chat_id: this.chatId, attempts: this.retryAttempt })
         }
@@ -356,7 +359,10 @@ export class ChatSession implements ChatTransportSession {
             if (raw.type === 'error') {
               const converted = workerFrameToEvent(frame)
               if (converted) onEvent(converted)
-              if (converted?.type === 'error') finishTurn()
+              if (converted?.type === 'error') {
+                const message = typeof raw.message === 'string' ? raw.message : 'Chat websocket error'
+                rejectTurn(new ChatTurnError('retryable', message))
+              }
               return
             }
             if (raw.type === 'turn_end' && this.isResumeSentinel(raw)) {
