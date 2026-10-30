@@ -311,7 +311,7 @@ export default function AgentLab() {
           {node22 || viewStore === null ? null : <AgentBrowserView dataStoreId={viewStore} style={{ flex: 1 }} />}
         </View>
         <View style={{ flex: 1, padding: 12, gap: 8 }}>
-          {blocked ? <Text style={{ color: 'red' }}>{LAB_BLOCKED_TEXT}</Text> : null}
+          {blocked ? <Text className="text-danger">{LAB_BLOCKED_TEXT}</Text> : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             <Button onPress={start} isDisabled={blocked || node22}>
               <Button.Label>Start</Button.Label>

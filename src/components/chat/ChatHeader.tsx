@@ -2,6 +2,7 @@ import { Text, View } from 'react-native'
 import { Button, Menu } from 'heroui-native'
 import { useCSSVariable } from 'uniwind'
 import { cssColor } from '../../lib/css-color'
+import { GlassSurface } from '../glass/GlassSurface'
 import { HistoryIcon, MoreIcon, NewChatIcon } from '../icons/ChatIcons'
 
 export interface ChatHeaderProps {
@@ -12,6 +13,9 @@ export interface ChatHeaderProps {
   onOpenHistory: () => void
   onEndChat: () => void
 }
+
+const MENU_SURFACE_STYLE = { width: 44, height: 44 } as const
+const PILL_SURFACE_STYLE = { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 } as const
 
 export function ChatHeader({ title, showNewChat, canEndChat, onNewChat, onOpenHistory, onEndChat }: ChatHeaderProps) {
   const [foreground] = useCSSVariable(['--color-foreground']).map(cssColor)
@@ -27,34 +31,36 @@ export function ChatHeader({ title, showNewChat, canEndChat, onNewChat, onOpenHi
       <View className="flex-row items-center justify-between">
         <View className="size-11">
           {canEndChat ? (
-            <Menu>
-              <Menu.Trigger asChild>
-                <Button variant="outline" isIconOnly className="size-11 rounded-full bg-surface" accessibilityLabel="Chat actions">
-                  <MoreIcon color={foreground} size={22} />
-                </Button>
-              </Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Overlay />
-                <Menu.Content presentation="popover" placement="bottom" align="start" width={200}>
-                  <Menu.Item onPress={onEndChat}>
-                    <Menu.ItemTitle>End chat</Menu.ItemTitle>
-                  </Menu.Item>
-                </Menu.Content>
-              </Menu.Portal>
-            </Menu>
+            <GlassSurface radius={22} interactive style={MENU_SURFACE_STYLE}>
+              <Menu>
+                <Menu.Trigger asChild>
+                  <Button variant="ghost" isIconOnly className="size-11 rounded-full" accessibilityLabel="Chat actions">
+                    <MoreIcon color={foreground} size={22} />
+                  </Button>
+                </Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Overlay />
+                  <Menu.Content presentation="popover" placement="bottom" align="start" width={200}>
+                    <Menu.Item onPress={onEndChat}>
+                      <Menu.ItemTitle>End chat</Menu.ItemTitle>
+                    </Menu.Item>
+                  </Menu.Content>
+                </Menu.Portal>
+              </Menu>
+            </GlassSurface>
           ) : null}
         </View>
 
-        <View className="h-11 flex-row items-center rounded-full border border-border bg-surface px-0.5">
+        <GlassSurface radius={22} interactive style={PILL_SURFACE_STYLE}>
           {showNewChat ? (
-            <Button variant="ghost" isIconOnly className="size-10 rounded-full" accessibilityLabel="New chat" onPress={onNewChat}>
+            <Button variant="ghost" isIconOnly className="size-10 rounded-full" hitSlop={2} accessibilityLabel="New chat" onPress={onNewChat}>
               <NewChatIcon color={foreground} size={22} />
             </Button>
           ) : null}
-          <Button variant="ghost" isIconOnly className="size-10 rounded-full" accessibilityLabel="Chat history" onPress={onOpenHistory}>
+          <Button variant="ghost" isIconOnly className="size-10 rounded-full" hitSlop={2} accessibilityLabel="Chat history" onPress={onOpenHistory}>
             <HistoryIcon color={foreground} size={22} />
           </Button>
-        </View>
+        </GlassSurface>
       </View>
     </View>
   )

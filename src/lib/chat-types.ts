@@ -206,6 +206,7 @@ export interface ChatMessage {
   kind?: 'text' | 'reasoning'
   sourceSeqs?: number[]
   finalized?: boolean
+  stopped?: true
 }
 
 export interface RetryTurn {
@@ -249,6 +250,7 @@ export interface ChatEntry {
   needsReload: boolean
   chatEnded: boolean
   loadError: 'not_found' | 'forbidden' | 'unavailable' | null
+  isLoading?: boolean
 }
 
 export interface ChatProductContext {

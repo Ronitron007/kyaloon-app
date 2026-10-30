@@ -79,6 +79,7 @@ export interface RebuildEvent {
 export interface DoneEvent {
   type: 'done'
   version: number
+  stopped?: true
 }
 
 export interface ErrorEvent {

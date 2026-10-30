@@ -90,11 +90,59 @@ describe('the answer card (render_answer_card)', () => {
   })
 })
 
+describe('product render streaming', () => {
+  it('stops the skeleton on product_render cards of the finished turn only', () => {
+    const other = reduceEntry(makeEmptyEntry(), { type: 'render_start', tool_use_id: 'other', component: 'render_products', seq: 2 }, 'turn-other')
+    const otherCard = other.messages[0]
+    let entry = withMessages([otherCard, localUser])
+    entry = reduceEntry(entry, { type: 'render_start', tool_use_id: 'p1', component: 'render_products', seq: 5 }, T)
+    entry = reduceEntry(entry, { type: 'done', version: 9 }, T)
+    expect(entry.version).toBe(9)
+    expect(entry.messages[0]).toBe(otherCard)
+    expect(entry.messages[0]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'other', streaming: true })
+    expect(entry.messages[2]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'p1', products: [], streaming: false })
+  })
+
+  it('stops the skeleton when the turn ends with an error', () => {
+    let entry = withMessages([localUser])
+    entry = reduceEntry(entry, { type: 'render_start', tool_use_id: 'p1', component: 'render_products', seq: 5 }, T)
+    entry = reduceEntry(entry, { type: 'error', message: 'boom', recoverable: false }, T)
+    expect(entry.messages[1]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'p1', streaming: false })
+  })
+})
+
 describe('reduceRunEvent (N21-D53)', () => {
   it('adds the text of a run to a loaded chat under the run turn_id, and leaves a chat that is not loaded alone', () => {
     const chats = new Map([['chat-1', withMessages([history])]])
     const next = reduceRunEvent(chats, 'chat-1', { type: 'text', text: 'Opening the product.', seq: 21 }, 'run-7')
     expect(next.get('chat-1')?.messages.map(message => [message.content, message.turn_id])).toEqual([['old answer', undefined], ['Opening the product.', 'run-7']])
     expect(reduceRunEvent(chats, 'chat-2', { type: 'text', text: 'Opening the product.', seq: 21 }, 'run-7')).toBe(chats)
+  })
+})
+
+describe('stopped turns', () => {
+  const user: ChatMessage = { id: 'u1', role: 'user', content: 'hi', status: 'sent', turn_id: T }
+
+  it('keeps the streamed text and marks the last assistant text row stopped', () => {
+    let entry = reduceEntry(withMessages([user]), { type: 'text', text: 'Hello wor', append: true }, T)
+    entry = reduceEntry(entry, { type: 'done', version: 2, stopped: true }, T)
+    const assistant = entry.messages.filter(message => message.role === 'assistant')
+    expect(assistant).toHaveLength(1)
+    expect(assistant[0].content).toBe('Hello wor')
+    expect(assistant[0].stopped).toBe(true)
+    expect(entry.messages.find(message => message.role === 'user')?.status).toBe('sent')
+  })
+
+  it('appends an empty stopped assistant row when the turn has no text', () => {
+    const entry = reduceEntry(withMessages([user]), { type: 'done', version: 2, stopped: true }, T)
+    const last = entry.messages[entry.messages.length - 1]
+    expect(last).toMatchObject({ role: 'assistant', content: '', stopped: true, turn_id: T })
+    expect(entry.messages[0].status).toBe('sent')
+  })
+
+  it('does not mark any row on a plain done event', () => {
+    let entry = reduceEntry(withMessages([user]), { type: 'text', text: 'Hello', append: true }, T)
+    entry = reduceEntry(entry, { type: 'done', version: 2 }, T)
+    expect(entry.messages.some(message => message.stopped)).toBe(false)
   })
 })

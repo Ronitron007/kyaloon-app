@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Image, Linking, Pressable, Text, View } from 'react-native'
-import { Button, Card, Input, Skeleton, TextField } from 'heroui-native'
+import { Button, Card, Input, Label, Skeleton, TextField } from 'heroui-native'
 import type {
   ActivityLevel,
   AnswerCardContent,
@@ -19,6 +19,7 @@ import type {
   UserProfileFormContent,
 } from '../../lib/chat-types'
 import { apiBase } from '../../lib/api-base'
+import { logger } from '../../lib/logger'
 import { fetchProductSheet } from '../../lib/catalog-api'
 import { SCORE_INK } from '../../lib/score-scale'
 import { ANSWER_NOT_SHOWN, claimText, laneLabel, leftOutLines, priceText, scoreOf, verdictOf, type AnswerItem } from './answer-card'
@@ -52,15 +53,19 @@ function ProductBody({ product, verdict, facts, tap }: { product: ChatProductCon
     product.safety_status,
     price != null ? `₹${price}` : null,
   ].filter(Boolean).join(' · ')
+  const action = productTapOf(product, tap.store, tap.canAsk)
   return (
     <Pressable
       onPress={() => {
-        const action = productTapOf(product, tap.store, tap.canAsk)
         if (action.kind === 'buy') tap.onSend(action.message)
-        else if (action.kind === 'open') void Linking.openURL(action.url)
+        else if (action.kind === 'open') {
+          void Linking.openURL(action.url).catch(() => {
+            logger.warn('product.open_url_failed', {})
+          })
+        }
       }}
-      accessibilityRole="button"
-      accessibilityHint={tap.store === null ? undefined : QUICK_STORE_HINT[tap.store]}
+      accessibilityRole={action.kind === 'none' ? undefined : 'button'}
+      accessibilityHint={action.kind === 'buy' && tap.store !== null ? QUICK_STORE_HINT[tap.store] : undefined}
       className="flex-row gap-3"
     >
       {product.image_url ? (
@@ -69,11 +74,11 @@ function ProductBody({ product, verdict, facts, tap }: { product: ChatProductCon
         <View className="w-16 h-16 rounded-lg bg-background" />
       )}
       <View className="flex-1 gap-0.5">
-        <Text className="text-xs text-field-placeholder">{product.brand}</Text>
-        <Text className="text-[15px] font-semibold text-foreground">{product.product_name}</Text>
+        <Text className="text-xs text-muted">{product.brand}</Text>
+        <Text className="text-base font-semibold text-foreground">{product.product_name}</Text>
         {facts ?? <Text className="text-xs text-muted">{fetchedFacts}</Text>}
-        {verdict ? <Text className="text-[13px] text-muted">{verdict}</Text> : null}
-        {tap.store === null ? null : <Text className="text-[13px] font-semibold text-accent">{QUICK_STORE_HINT[tap.store]}</Text>}
+        {verdict ? <Text className="text-sm text-muted">{verdict}</Text> : null}
+        {tap.store === null ? null : <Text className="text-sm font-semibold text-accent">{QUICK_STORE_HINT[tap.store]}</Text>}
       </View>
     </Pressable>
   )
@@ -96,7 +101,7 @@ function RemoteProduct({ id, verdict, facts, tap }: { id: string; verdict?: stri
   if (failed) {
     return (
       <View className="gap-0.5">
-        <Text className="text-field-placeholder">Couldn't load this product.</Text>
+        <Text className="text-muted">Couldn't load this product.</Text>
         {facts}
       </View>
     )
@@ -106,14 +111,20 @@ function RemoteProduct({ id, verdict, facts, tap }: { id: string; verdict?: stri
 }
 
 export function ProductRenderCard({ content, tap = OPEN_LINK }: { content: ProductRenderContent; tap?: ProductTapContext }) {
-  const products = content.products ?? []
-  const skeleton = content.streaming || products.length === 0
+  const products = Array.isArray(content.products) ? content.products : []
+  if (content.streaming === true) {
+    return (
+      <Shell title={content.heading}>
+        {[0, 1, 2].map(i => <Skeleton key={i} className="h-[72px] rounded-lg" />)}
+      </Shell>
+    )
+  }
   return (
     <Shell title={content.heading}>
-      {skeleton ? [0, 1, 2].map(i => <Skeleton key={i} className="h-[72px] rounded-lg" />) : products.map(product => (
+      {products.length === 0 ? <Text className="text-muted">No products found.</Text> : products.map(product => (
         <RemoteProduct key={product.id} id={product.id} verdict={product.verdict} tap={tap} />
       ))}
-      {!skeleton && content.note ? <Text className="italic text-muted">{content.note}</Text> : null}
+      {products.length > 0 && content.note ? <Text className="italic text-muted">{content.note}</Text> : null}
     </Shell>
   )
 }
@@ -143,6 +154,7 @@ export function ProductDetailCard({ content, tap = OPEN_LINK }: { content: Produ
 }
 
 export function ProductComparisonCard({ products, verdict }: { products: ComparisonProduct[]; verdict?: string }) {
+  if (!Array.isArray(products)) return <Text className="text-muted">Unsupported content type.</Text>
   return (
     <Shell title="Comparison">
       {products.map(product => (
@@ -185,7 +197,7 @@ function SupplementBlock({ slug, explanation }: { slug: string; explanation: str
       <Text className="font-bold text-foreground">{title}</Text>
       <Text className="text-muted">{parsed.body}</Text>
       {parsed.notes.map(note => (
-        <Text key={note.num} className="text-xs text-field-placeholder">[{note.num}] {note.text}</Text>
+        <Text key={note.num} className="text-xs text-muted">[{note.num}] {note.text}</Text>
       ))}
     </View>
   )
@@ -195,7 +207,7 @@ export function SupplementSuggestionsCard({ content }: { content: SupplementSugg
   const entries = Object.entries(content.supplements ?? {})
   return (
     <Shell title="Suggested for you">
-      {content.ailments?.length ? <Text className="text-field-placeholder">{content.ailments.join(', ')}</Text> : null}
+      {content.ailments?.length ? <Text className="text-muted">{content.ailments.join(', ')}</Text> : null}
       {entries.map(([slug, explanation]) => (
         <SupplementBlock key={slug} slug={slug} explanation={explanation} />
       ))}
@@ -214,7 +226,7 @@ export function SafetyVerdictCard({ content }: { content: SafetyVerdictContent }
     <Shell title={`${content.supplement} · ${content.status}`}>
       <Text className={`${STATUS_CLASS[content.status] ?? 'text-foreground'} font-bold`}>{content.drug_or_condition}</Text>
       <Text className="text-muted">{content.summary}</Text>
-      <Text className="text-field-placeholder">Evidence: {content.evidence_level}</Text>
+      <Text className="text-muted">Evidence: {content.evidence_level}</Text>
       {content.recommendation ? <Text className="text-foreground">{content.recommendation}</Text> : null}
     </Shell>
   )
@@ -233,13 +245,13 @@ function AnswerItemView({ item, tap }: { item: AnswerItem; tap: ProductTapContex
     <View className="gap-1">
       <RemoteProduct id={item.product_id} facts={facts} tap={tap} />
       {item.claims.map(claim => (
-        <Text key={claim.attribute} className="text-[13px] text-foreground">{claimText(claim)}</Text>
+        <Text key={claim.attribute} className="text-sm text-foreground">{claimText(claim)}</Text>
       ))}
       {item.conditions.map(condition => {
         const verdict = verdictOf(condition.verdict)
         return (
           <View key={condition.id} className="gap-0.5">
-            <Text className="text-[13px] text-foreground">
+            <Text className="text-sm text-foreground">
               {`${condition.label}: `}
               <Text className={`font-semibold ${STATUS_CLASS[verdict.status]}`}>{verdict.label}</Text>
             </Text>
@@ -255,24 +267,24 @@ function AnswerItemView({ item, tap }: { item: AnswerItem; tap: ProductTapContex
 
 export function AnswerCard({ content, tap = OPEN_LINK }: { content: AnswerCardContent; tap?: ProductTapContext }) {
   const card = content.card
-  if (card === null) return <Text className="text-field-placeholder">{ANSWER_NOT_SHOWN}</Text>
+  if (card === null) return <Text className="text-muted">{ANSWER_NOT_SHOWN}</Text>
   return (
     <Shell title={card.headline}>
       {card.items.map(item => <AnswerItemView key={item.product_id} item={item} tap={tap} />)}
       {leftOutLines(card.left_out).map((line, index) => (
-        <Text key={index} className="text-xs text-field-placeholder">{line}</Text>
+        <Text key={index} className="text-xs text-muted">{line}</Text>
       ))}
       {card.notes.map((note, index) => <Text key={index} className="italic text-muted">{note}</Text>)}
     </Shell>
   )
 }
 
-export function ConversationStartersCard({ content, onPick }: { content: ConversationStartersContent; onPick: (chip: string) => void }) {
+export function ConversationStartersCard({ content, onPick }: { content: ConversationStartersContent; onPick?: (chip: string) => void }) {
   if (!content.chips?.length) return null
   return (
     <View className="flex-row flex-wrap gap-2 mt-2">
       {content.chips.map(chip => (
-        <Button key={chip} variant="outline" size="sm" onPress={() => onPick(chip)}>
+        <Button key={chip} variant="outline" size="sm" isDisabled={onPick === undefined} onPress={() => onPick?.(chip)}>
           <Button.Label>{chip}</Button.Label>
         </Button>
       ))}
@@ -282,10 +294,15 @@ export function ConversationStartersCard({ content, onPick }: { content: Convers
 
 function Choice({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   return (
-    <Button variant={selected ? 'primary' : 'secondary'} size="sm" onPress={onPress}>
+    <Button variant={selected ? 'primary' : 'secondary'} size="sm" onPress={onPress} accessibilityLabel={label}>
       <Button.Label>{label}</Button.Label>
     </Button>
   )
+}
+
+function questionsHaveOptions(questions: unknown): questions is MultipleChoiceQuestionsContent['questions'] {
+  if (!Array.isArray(questions)) return false
+  return questions.every(question => typeof question === 'object' && question !== null && 'options' in question && Array.isArray(question.options))
 }
 
 export function MultipleChoiceCard({
@@ -296,6 +313,7 @@ export function MultipleChoiceCard({
   onSubmit?: (answers: MCQAnswer[]) => void
 }) {
   const [picked, setPicked] = useState<Record<number, string[]>>({})
+  if (!questionsHaveOptions(content.questions)) return <Text className="text-muted">Unsupported content type.</Text>
   if (content.submitted) {
     return (
       <Shell title={content.title}>
@@ -435,9 +453,11 @@ export function ProfileFormCard({
   return (
     <Shell title="Your profile">
       <TextField>
+        <Label>Name</Label>
         <Input value={name} onChangeText={setName} placeholder="Name" />
       </TextField>
       <TextField>
+        <Label>Age</Label>
         <Input value={age} onChangeText={setAge} placeholder="Age" keyboardType="number-pad" />
       </TextField>
       <Text className="text-muted">Gender</Text>
@@ -459,9 +479,11 @@ export function ProfileFormCard({
         })}
       </View>
       <TextField>
+        <Label>Medications</Label>
         <Input value={medications} onChangeText={setMedications} placeholder="Medications (optional)" />
       </TextField>
       <TextField>
+        <Label>Conditions</Label>
         <Input value={conditions} onChangeText={setConditions} placeholder="Conditions (optional)" />
       </TextField>
       {error ? <Text className="text-danger">{error}</Text> : null}

@@ -9,6 +9,7 @@ import { createAgentBinding, type AgentFactory } from './chat/agent-binding'
 import { createChatAuth, type AuthSource, type AuthSourceResult } from './chat/auth-coordinator'
 import { ChatHttpError } from './chat/direct-http'
 import { createChatSocket } from './chat/socket'
+import { logger } from './logger'
 import { resolveChatTransport } from './chat/transport-config'
 import { ChatSession } from './chat/stream/ChatSession'
 import type { ChatTransportSession } from './chat/stream/ChatTransportSession'
@@ -34,7 +35,7 @@ const chatTransport = resolveChatTransport({
   apiBase: apiBase(),
   isDev: typeof __DEV__ !== 'undefined' && __DEV__,
 })
-if (chatTransport.kind === 'invalid') console.error('chat_transport.invalid', { reason: chatTransport.reason })
+if (chatTransport.kind === 'invalid') logger.error('chat_transport.invalid', { reason: chatTransport.reason })
 
 function fromSupabase(session: Session | null, error: AuthError | null): AuthSourceResult {
   if (session) {
@@ -76,35 +77,48 @@ function misconfigured(): ChatHttpError {
   return new ChatHttpError(0, 'chat_misconfigured', false)
 }
 
+function networkError(): ChatHttpError {
+  return new ChatHttpError(0, 'network', true)
+}
+
+function statusError(status: number): ChatHttpError {
+  return new ChatHttpError(status, `http_${status}`, status >= 500 && status <= 599)
+}
+
+async function fetchChat(path: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<Response> {
+  try {
+    return await fetch(`${apiBase()}${path}`, init)
+  } catch {
+    throw networkError()
+  }
+}
+
 async function chatPost<T>(path: string, body: unknown, token?: string): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
 
-  const res = await fetch(`${apiBase()}${path}`, {
+  const res = await fetchChat(path, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
   })
 
   if (res.status === 409) {
-    const data = await res.json().catch(() => ({}))
-    throw Object.assign(new Error('Version conflict'), { status: 409, data })
+    const data: unknown = await res.json().catch(() => ({}))
+    throw Object.assign(new ChatHttpError(409, 'version_conflict', false), { data })
   }
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw Object.assign(new Error(`Chat API error: ${res.status}`), { status: res.status, detail: text })
-  }
+  if (!res.ok) throw statusError(res.status)
 
   return res.json() as Promise<T>
 }
 
 async function chatGet<T>(path: string, token: string): Promise<T> {
-  const res = await fetch(`${apiBase()}${path}`, {
+  const res = await fetchChat(path, {
     method: 'GET',
     headers: { Authorization: `Bearer ${token}` },
   })
-  if (!res.ok) throw Object.assign(new Error(`Chat API error: ${res.status}`), { status: res.status })
+  if (!res.ok) throw statusError(res.status)
   return res.json() as Promise<T>
 }
 
@@ -143,7 +157,7 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       lifecycle: appLifecycle,
       onAuthFailed: () => { onChatAuthFailed?.() },
       onChatIdChange,
-      log: (event, fields) => { console.info(event, fields) },
+      log: (event, fields) => { logger.info(event, fields) },
       agent: () => agents.current(userId),
       onRunEvent: (id, event, runId) => { onChatRunEvent?.(id, event, runId) },
     })
@@ -188,6 +202,11 @@ export const chatApi = {
     const session = chatApi.getSession(chatId, userId, authToken)
     if (session instanceof ChatSession || session instanceof DirectChatSession) session.preconnect(lastSeq)
     return session
+  },
+
+  peekSession: (chatId: string, userId: string): ChatTransportSession | undefined => {
+    const session = sessions.get(sessionKey(userId, chatId))
+    return session && !session.isClosed ? session : undefined
   },
 
   closeSession: (chatId: string, userId: string): void => {

@@ -10,13 +10,19 @@ import { cssColor } from '../../../lib/css-color'
 import { canStartMention, checkDraft, counterLabel } from '../../../lib/mentions/draft'
 import { TOO_MANY_MENTIONS } from '../../../lib/mentions/rules'
 import { createMentionSearch, type MentionSearchState } from '../../../lib/mentions/search'
-import { SendIcon } from '../../icons/ChatIcons'
+import { GlassSurface } from '../../glass/GlassSurface'
+import { SendIcon, StopIcon } from '../../icons/ChatIcons'
 import { MentionPickList } from './MentionPickList'
 
 const FIELD_MAX_HEIGHT = 120
 
+const COMPOSER_SHELL_STYLE = { marginHorizontal: 12, marginTop: 8, flexDirection: 'row', alignItems: 'flex-end', padding: 6 } as const
+
 export interface ChatComposerProps {
   disabled: boolean
+  editable: boolean
+  action: 'send' | 'stop'
+  onStop: () => void
   placeholder: string
   onSend: (text: string, opts: SendMessageOpts) => void
   draftKey: string
@@ -25,7 +31,7 @@ export interface ChatComposerProps {
   saveDraft: (key: string, draft: ChatDraft | null) => void
 }
 
-export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, loadDraft, saveDraft }: ChatComposerProps) {
+export function ChatComposer({ disabled, editable, action, onStop, placeholder, onSend, draftKey, ended, loadDraft, saveDraft }: ChatComposerProps) {
   const ref = useRef<EnrichedTextInputInstance>(null)
   const mentionAllowed = useRef(true)
   const { toast } = useToast()
@@ -38,7 +44,7 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
   const searcher = useMemo(() => createMentionSearch({ fetch: fetchAutocomplete, onState: setSearch }), [])
   useEffect(() => () => searcher.cancel(), [searcher])
   const [placeholderColor, foreground, accent, accentForeground, mention] = useCSSVariable([
-    '--color-field-placeholder',
+    '--glass-placeholder',
     '--color-foreground',
     '--color-accent',
     '--color-accent-foreground',
@@ -113,10 +119,10 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
   return (
     <View>
       <MentionPickList state={search} onPick={pick} />
-      <View className="mx-3 mt-2 flex-row items-end rounded-[26px] border border-border bg-surface p-1.5">
+      <GlassSurface level="strong" radius={26} style={COMPOSER_SHELL_STYLE}>
         <EnrichedTextInput
           ref={ref}
-          editable={!disabled}
+          editable={editable}
           placeholder={placeholder}
           placeholderTextColor={placeholderColor}
           mentionIndicators={['@']}
@@ -134,7 +140,7 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
               mentionAllowed.current = false
               searcher.cancel()
               toast.show({ label: TOO_MANY_MENTIONS })
-            })
+            }).catch(() => {})
           }}
           onChangeMention={(event: OnChangeMentionEvent) => {
             if (mentionAllowed.current) searcher.query(event.text)
@@ -150,17 +156,31 @@ export function ChatComposer({ disabled, placeholder, onSend, draftKey, ended, l
             color: foreground,
           }}
         />
-        <Button
-          variant="primary"
-          isIconOnly
-          className="mb-0.5 size-9 rounded-full"
-          accessibilityLabel="Send"
-          onPress={() => { void send() }}
-          isDisabled={disabled || text.trim().length === 0}
-        >
-          <SendIcon color={accentForeground} size={20} />
-        </Button>
-      </View>
+        {action === 'stop' ? (
+          <Button
+            variant="primary"
+            isIconOnly
+            className="mb-0.5 size-9 rounded-full"
+            hitSlop={4}
+            accessibilityLabel="Stop"
+            onPress={onStop}
+          >
+            <StopIcon color={accentForeground} size={20} />
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            isIconOnly
+            className="mb-0.5 size-9 rounded-full"
+            hitSlop={4}
+            accessibilityLabel="Send"
+            onPress={() => { void send() }}
+            isDisabled={disabled || text.trim().length === 0}
+          >
+            <SendIcon color={accentForeground} size={20} />
+          </Button>
+        )}
+      </GlassSurface>
       {counter ? <Text className="px-4 pt-1 text-xs text-field-placeholder">{counter}</Text> : null}
     </View>
   )

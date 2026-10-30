@@ -24,6 +24,7 @@ import { PageReturnBar } from '../agent/PageReturnBar'
 import { StartCard } from '../agent/StartCard'
 import { ChatHeader } from './ChatHeader'
 import { ChatMarkdown } from './ChatMarkdown'
+import { composerStateOf } from './composer-state'
 import { useChatContext } from './ChatProvider'
 import { ChatComposer } from './composer/ChatComposer'
 import { HistoryDrawer } from './HistoryDrawer'
@@ -59,7 +60,7 @@ const LOAD_ERROR_TEXT = {
   unavailable: 'This conversation could not load. Check your connection and try again.',
 } as const
 
-function ChatTool({ message, pendingId, onSend, tap }: { message: ChatMessage; pendingId: string | null; onSend: (text: string) => void; tap: ProductTapContext }) {
+function ChatTool({ message, pendingId, onSend, tap }: { message: ChatMessage; pendingId: string | null; onSend?: (text: string) => void; tap: ProductTapContext }) {
   const { submitToolUse, activeChatId } = useChatContext()
   const content = toolContent(message)
   if (!content) return null
@@ -83,7 +84,7 @@ function ChatTool({ message, pendingId, onSend, tap }: { message: ChatMessage; p
     case 'safety_verdict':
       return <SafetyVerdictCard content={content} />
     case 'conversation_starters':
-      return <ConversationStartersCard content={content} onPick={onSend} />
+      return onSend ? <ConversationStartersCard content={content} onPick={onSend} /> : <ConversationStartersCard content={content} />
     case 'start_purchase_task':
       return activeChatId === null ? null : <StartCard chatId={activeChatId} toolUseId={content.tool_use_id} decoded={content.result ?? null} />
     case 'user_profile_form':
@@ -96,7 +97,7 @@ function ChatTool({ message, pendingId, onSend, tap }: { message: ChatMessage; p
         />
       )
     default:
-      return <Text className="text-field-placeholder">Unsupported content type.</Text>
+      return <Text className="text-muted">Unsupported content type.</Text>
   }
 }
 
@@ -123,6 +124,8 @@ export function ChatScreen() {
     sendMessage,
     submitMcqAnswers,
     retryLastTurn,
+    stopTurn,
+    canStopActive,
     switchConversation,
     createConversation,
     endActiveChat,
@@ -145,7 +148,10 @@ export function ChatScreen() {
   useEffect(() => {
     if (agentCovers) setSheetProductId(null)
   }, [agentCovers])
-  const composerDisabled = !isInitialized || loading || activeEntry.isStreaming || activeEntry.chatEnded || Boolean(activeEntry.pendingToolUseId) || lock !== null
+  const state = composerStateOf(activeEntry, lock, { initialized: isInitialized, authLoading: loading })
+  const showStop = state.action === 'stop' && canStopActive
+  const composerDisabled = state.send === 'disabled'
+  const composerEditable = state.action === 'stop' && !canStopActive ? false : state.editable
   const placeholder = activeEntry.chatEnded ? 'This chat has ended' : lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
   const lastUserFailed = [...messages].reverse().find(message => message.role === 'user')?.status === 'error'
   const lastMessage = messages[messages.length - 1]
@@ -208,7 +214,7 @@ export function ChatScreen() {
 
           {!isInitialized || loading ? (
             <View className="flex-1 items-center justify-center">
-              <Spinner />
+              <Spinner accessibilityLabel="Loading" />
             </View>
           ) : (
             <KeyboardChatScrollView
@@ -232,13 +238,13 @@ export function ChatScreen() {
                 ) : null}
                 {showWelcome ? (
                   <View className="flex-1 justify-center py-12">
-                    <Text className="text-[28px] text-foreground">What can we help with?</Text>
+                    <Text accessibilityRole="header" className="text-[28px] text-foreground">What can we help with?</Text>
                   </View>
                 ) : null}
                 {messages.map((message, index) => {
                   if (message.role === 'user' && typeof message.content === 'string') {
                     return (
-                      <View key={message.id ?? index} className="self-end max-w-[82%] mb-3 bg-surface rounded-2xl p-3 border border-border">
+                      <View key={message.id ?? index} className="self-end max-w-4/5 mb-3 bg-surface rounded-2xl p-3 border border-border">
                         <UserMessageText text={message.content} mentions={message.mentions} onOpenProduct={setSheetProductId} />
                         {message.status === 'error' ? <Text className="text-danger mt-1">Failed to send</Text> : null}
                       </View>
@@ -258,31 +264,36 @@ export function ChatScreen() {
                   const tap: ProductTapContext = { store: quickStoreOf(shownSteps), canAsk: lock === null && !activeEntry.isStreaming, onSend: text => { void sendMessage(text) } }
                   return (
                     <View key={message.id ?? index} className="mb-4 gap-1.5">
-                      <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
+                      <Text className="text-xs tracking-widest text-accent">KYALOON</Text>
                       {shownSteps.length > 0 ? (
                         <View className="gap-0.5">
                           {shownSteps.map(step => (
-                            <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
+                            <Text key={step.tool_use_id} className="text-muted">{step.label} · {step.status}</Text>
                           ))}
                         </View>
                       ) : null}
                       {group.map((part, partIndex) => {
                         if (typeof part.content === 'string' && part.role === 'assistant') {
                           if (part.kind === 'reasoning') return null
-                          return <ChatMarkdown key={part.id ?? partIndex} content={part.content} />
+                          return (
+                            <View key={part.id ?? partIndex}>
+                              <ChatMarkdown content={part.content} />
+                              {part.stopped ? <Text className="text-xs text-muted">Stopped</Text> : null}
+                            </View>
+                          )
                         }
-                        return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={text => { void sendMessage(text) }} tap={tap} />
+                        return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={composerDisabled ? undefined : text => { void sendMessage(text) }} tap={tap} />
                       })}
                     </View>
                   )
                 })}
                 {awaitingResponse ? (
                   <View className="mb-4 gap-1.5">
-                    <Text className="text-[11px] tracking-[1px] text-accent">KYALOON</Text>
+                    <Text className="text-xs tracking-widest text-accent">KYALOON</Text>
                     {pendingSteps.map(step => (
-                      <Text key={step.tool_use_id} className="text-field-placeholder">{step.label} · {step.status}</Text>
+                      <Text key={step.tool_use_id} className="text-muted">{step.label} · {step.status}</Text>
                     ))}
-                    {pendingSteps.length === 0 ? <Text className="text-field-placeholder">Thinking…</Text> : <Spinner />}
+                    {pendingSteps.length === 0 ? <Text className="text-muted">Thinking…</Text> : <Spinner />}
                   </View>
                 ) : null}
                 {lastUserFailed ? (
@@ -304,6 +315,7 @@ export function ChatScreen() {
               {pendingContent && pendingContent.tool_type === 'multiple_choice_questions' ? (
                 <View className="px-4">
                   <MultipleChoiceCard
+                    key={pendingContent.tool_use_id}
                     content={pendingContent}
                     onSubmit={answers => { void submitMcqAnswers(pendingContent.tool_use_id, answers) }}
                   />
@@ -324,6 +336,9 @@ export function ChatScreen() {
               <PageReturnBar activeChatId={activeChatId} />
               <ChatComposer
                 disabled={composerDisabled}
+                editable={composerEditable}
+                action={showStop ? 'stop' : 'send'}
+                onStop={stopTurn}
                 placeholder={placeholder}
                 onSend={(text, opts) => { void sendMessage(text, opts) }}
                 draftKey={draftKeyFor(activeChatId)}

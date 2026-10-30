@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Alert, Platform, Text, View } from 'react-native'
-import { router } from 'expo-router'
+import { router, type ErrorBoundaryProps } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { Button } from 'heroui-native'
 import { makeRedirectUri } from 'expo-auth-session'
+import { ErrorFallback } from '../src/components/ErrorFallback'
 import { supabase, supabaseConfigured } from '../src/lib/supabase'
 
 WebBrowser.maybeCompleteAuthSession()
 
 const redirectTo = makeRedirectUri({ scheme: 'kyaloon', path: 'auth/callback' })
+
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <ErrorFallback error={props.error} retry={props.retry} where="sign-in" />
+}
 
 export default function SignInScreen() {
   const [appleAvailable, setAppleAvailable] = useState(false)
@@ -105,15 +110,15 @@ export default function SignInScreen() {
       <Text className="text-4xl font-semibold text-accent">Kyaloon</Text>
       <Text className="text-base text-muted">Sign in to chat.</Text>
       {appleAvailable ? (
-        <Button isDisabled={busy} onPress={() => { void handleAppleSignIn() }} className="bg-black">
-          <Button.Label className="text-white">Sign in with Apple</Button.Label>
+        <Button isDisabled={busy} onPress={() => { void handleAppleSignIn() }} className="bg-black dark:bg-white">
+          <Button.Label className="text-white dark:text-black">Sign in with Apple</Button.Label>
         </Button>
       ) : null}
       <Button isDisabled={busy} onPress={() => { void handleGoogleSignIn() }}>
         <Button.Label>Continue with Google</Button.Label>
       </Button>
       {!supabaseConfigured ? (
-        <Text className="text-[13px] text-field-placeholder">
+        <Text className="text-sm text-muted">
           Supabase env is empty, so Apple and Google stay on this screen until the project URL and publishable key are set.
         </Text>
       ) : null}

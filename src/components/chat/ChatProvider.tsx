@@ -25,8 +25,14 @@ import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
 import { entryFromHistory } from '../../lib/chat/history-entry'
 import { makeEmptyEntry, reduceEntry, reduceRunEvent } from '../../lib/chat/reduce-entry'
-import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
+import { applyIfCurrent, createLoadGenerations } from '../../lib/chat/switch-load'
+import { draftKeyFor, putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
+import { ChatTurnError } from '../../lib/chat/stream/DirectChatSession'
+import { canStop, runningTurnIdOf } from '../../lib/chat/stop-turn'
+import { logTurnSettled, takeBusyDraft } from '../../lib/chat/turn-settle'
+import { logger } from '../../lib/logger'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
+import { conflictVersion, isVersionConflict, resolveConflict } from '../../lib/chat/resync-409'
 import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
 
 let localIdCounter = 0
@@ -40,14 +46,21 @@ async function resyncOn409(
   userId: string,
   token: string | null,
   updateEntry: (chatId: string, mut: (entry: ChatEntry) => ChatEntry) => void,
+  turnId: string,
+  outboundMessages: ChatMessage[],
 ): Promise<boolean> {
-  const error = err as { status?: number; data?: { version?: number | null } }
-  if (error?.status !== 409) return false
+  if (!isVersionConflict(err)) return false
   try {
-    const envelope = await chatApi.get(chatId, userId, error.data?.version ?? 0, token) as unknown as ChatHistoryEnvelope
+    const envelope = await chatApi.get(chatId, userId, conflictVersion(err), token) as unknown as ChatHistoryEnvelope
     const decoded = decodeChatHistory(envelope)
-    updateEntry(chatId, entry => ({ ...entry, version: decoded.resumeSeq, messages: decoded.messages }))
-    return true
+    const decision = resolveConflict([], decoded.messages, turnId, outboundMessages)
+    updateEntry(chatId, entry => ({
+      ...entry,
+      version: decoded.resumeSeq,
+      messages: resolveConflict(entry.messages, decoded.messages, turnId, outboundMessages).messages,
+      retryTurn: decision.retryTurn,
+    }))
+    return decision.ok
   } catch {
     return false
   }
@@ -70,6 +83,8 @@ interface ChatContextType {
   submitToolUse: (content: ToolUseContent) => Promise<{ ok: boolean }>
   submitMcqAnswers: (toolUseId: string, answers: MCQAnswer[]) => Promise<void>
   retryLastTurn: () => Promise<void>
+  stopTurn: () => void
+  canStopActive: boolean
   switchConversation: (chatId: string) => Promise<void>
   createConversation: () => void
   endActiveChat: () => void
@@ -102,6 +117,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   getTokenRef.current = getToken
   const chatsRef = useRef(chats)
   chatsRef.current = chats
+  const loadGenerations = useRef(createLoadGenerations())
   const sendGuard = useRef(false)
   const userId = user?.id ?? null
 
@@ -151,21 +167,49 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       if (token) {
         try {
-          const { conversations: next } = await chatApi.history(user.id, token)
-          if (!cancelled) setConversations(next)
+          const loaded: { conversations: unknown } = await chatApi.history(user.id, token)
+          if (!cancelled) {
+            if (Array.isArray(loaded.conversations)) setConversations(loaded.conversations)
+            else {
+              setConversations([])
+              logger.warn('chat.history_invalid', {})
+            }
+          }
         } catch {}
 
         const lastId = await readLastActiveChat(user.id)
-        if (lastId) {
+        if (lastId && !cancelled) {
+          const gen = loadGenerations.current.begin(lastId)
+          updateEntry(lastId, entry => ({ ...entry, isLoading: true }))
+          const releaseStartupLoad = () => {
+            setChats(prev => {
+              const next = new Map(prev)
+              const current = next.get(lastId)
+              if (!current) return prev
+              const finished = { ...current, isLoading: false }
+              if (finished.messages.length === 0 && finished.version === 0 && !finished.loadError && !finished.chatEnded) next.delete(lastId)
+              else next.set(lastId, finished)
+              return next
+            })
+          }
           try {
             const envelope = await chatApi.get(lastId, user.id, 0, token) as unknown as ChatHistoryEnvelope
             const decoded = decodeChatHistory(envelope)
-            if (!cancelled) {
-              setEntry(lastId, entryFromHistory(decoded))
+            applyIfCurrent(loadGenerations.current, lastId, gen, () => {
+              if (cancelled) {
+                releaseStartupLoad()
+                return
+              }
+              setEntry(lastId, { ...entryFromHistory(decoded), isLoading: false })
               setActiveChatId(lastId)
-            }
+            })
           } catch (error: unknown) {
-            if (shouldForgetLastChat(error)) await forgetLastActiveChat()
+            applyIfCurrent(loadGenerations.current, lastId, gen, () => {
+              releaseStartupLoad()
+            })
+            if (!cancelled && shouldForgetLastChat(error)) await forgetLastActiveChat()
+          } finally {
+            loadGenerations.current.end(lastId, gen)
           }
         }
       }
@@ -175,7 +219,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     void init()
     return () => { cancelled = true }
-  }, [userId, authLoading, setEntry])
+  }, [userId, authLoading, setEntry, updateEntry])
 
   useEffect(() => {
     if (authLoading) return
@@ -216,6 +260,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user || !activeChatId) return
+    if (activeChatIdRef.current !== activeChatId) return
     void writeLastActiveChat(user.id, activeChatId)
   }, [user, activeChatId])
 
@@ -235,19 +280,35 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [isInitialized, preconnectActive])
 
   const reloadEntry = useCallback(async (chatId: string, userId: string): Promise<ChatEntry | null> => {
+    const gen = loadGenerations.current.begin(chatId)
+    updateEntry(chatId, entry => ({ ...entry, isLoading: true }))
     try {
       const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
-      const next = entryFromHistory(decodeChatHistory(envelope))
-      setEntry(chatId, next)
-      return next
+      const next = { ...entryFromHistory(decodeChatHistory(envelope)), isLoading: false }
+      let applied: ChatEntry | null = null
+      applyIfCurrent(loadGenerations.current, chatId, gen, () => {
+        applied = next
+        setEntry(chatId, next)
+      })
+      return applied
     } catch {
+      applyIfCurrent(loadGenerations.current, chatId, gen, () => {
+        updateEntry(chatId, entry => ({ ...entry, isLoading: false }))
+      })
       return null
+    } finally {
+      loadGenerations.current.end(chatId, gen)
     }
-  }, [getToken, setEntry])
+  }, [getToken, setEntry, updateEntry])
 
   const stampCursor = useCallback((chatId: string, session: { confirmedSeq: number }) => {
     updateEntry(chatId, entry => ({ ...entry, version: Math.max(entry.version, session.confirmedSeq) }))
   }, [updateEntry])
+
+  const saveDraft = useCallback((key: string, draft: ChatDraft | null) => {
+    draftsRef.current = putDraft(draftsRef.current, key, draft)
+    setDrafts(draftsRef.current)
+  }, [])
 
   const runTurn = useCallback(async (
     chatId: string,
@@ -258,6 +319,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     opts: { emitChatMeta: boolean; category?: string },
   ): Promise<{ chatId: string; ok: boolean }> => {
     let expectedChatId = chatId
+    let stopped = false
     const session = chatApi.getSession(chatId, userId, getToken())
     try {
       await session.send({
@@ -294,17 +356,28 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           }
           return
         }
+        if (event.type === 'done' && event.stopped === true) stopped = true
         updateEntry(expectedChatId, entry => reduceEntry(entry, event, uiTurnId))
       })
       stampCursor(expectedChatId, session)
+      if (stopped) logTurnSettled(logger, { turnId: uiTurnId, stopped: true, busy: false })
       return { chatId: expectedChatId, ok: true }
     } catch (err) {
       stampCursor(expectedChatId, session)
+      if (err instanceof ChatTurnError && err.kind === 'busy') {
+        const taken = takeBusyDraft(chatsRef.current.get(expectedChatId) ?? makeEmptyEntry(), uiTurnId)
+        if (taken) {
+          setEntry(expectedChatId, taken.entry)
+          saveDraft(draftKeyFor(expectedChatId), { html: taken.draft, text: taken.draft })
+        }
+        logTurnSettled(logger, { turnId: uiTurnId, stopped: false, busy: true })
+        return { chatId: expectedChatId, ok: false }
+      }
       updateEntry(expectedChatId, entry => applyTurnFailure(entry, err, { turnId: uiTurnId, messages: outboundMessages }))
-      const resynced = await resyncOn409(err, expectedChatId, userId, getToken(), updateEntry)
+      const resynced = await resyncOn409(err, expectedChatId, userId, getToken(), updateEntry, uiTurnId, outboundMessages)
       return { chatId: expectedChatId, ok: resynced }
     }
-  }, [getToken, stampCursor, updateEntry, user])
+  }, [getToken, saveDraft, setEntry, stampCursor, updateEntry, user])
 
   const sendMessageToChat = useCallback(async (
     chatId: string,
@@ -364,39 +437,44 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [activeChatId, sendMessageToChat, user])
 
   const submitToolUse = useCallback(async (content: ToolUseContent): Promise<{ ok: boolean }> => {
+    if (sendGuard.current) return { ok: false }
     const chatId = activeChatId
     if (!chatId) return { ok: false }
     const entry = chats.get(chatId)
     if (!entry || entry.isStreaming) return { ok: false }
-
-    if (content.tool_type === 'user_profile_form_submission') {
-      if (user) {
-        const token = getToken()
-        if (token) putProfile(token, content.data).catch(() => {})
-      }
-    }
-
-    const uiTurnId = Crypto.randomUUID()
-    const localMsg: ChatMessage = {
-      id: localId(),
-      role: 'tool_use',
-      content,
-      status: 'sending',
-      created_at: new Date().toISOString(),
-      turn_id: uiTurnId,
-    }
-    updateEntry(chatId, current => ({ ...current, isStreaming: true, retryTurn: null, messages: [...current.messages, localMsg] }))
     const userId = currentUserId()
     if (!userId) return { ok: false }
-    const { ok } = await runTurn(chatId, userId, [{ role: 'tool_use', content }], entry.version, uiTurnId, {
-      emitChatMeta: false,
-    })
-    updateEntry(chatId, current => ({
-      ...current,
-      isStreaming: false,
-      messages: current.messages.map(message => message.id === localMsg.id ? { ...message, status: ok ? 'sent' : 'error' } : message),
-    }))
-    return { ok }
+    sendGuard.current = true
+    try {
+      if (content.tool_type === 'user_profile_form_submission') {
+        if (user) {
+          const token = getToken()
+          if (token) putProfile(token, content.data).catch(() => {})
+        }
+      }
+
+      const uiTurnId = Crypto.randomUUID()
+      const localMsg: ChatMessage = {
+        id: localId(),
+        role: 'tool_use',
+        content,
+        status: 'sending',
+        created_at: new Date().toISOString(),
+        turn_id: uiTurnId,
+      }
+      updateEntry(chatId, current => ({ ...current, isStreaming: true, retryTurn: null, messages: [...current.messages, localMsg] }))
+      const { ok } = await runTurn(chatId, userId, [{ role: 'tool_use', content }], entry.version, uiTurnId, {
+        emitChatMeta: false,
+      })
+      updateEntry(chatId, current => ({
+        ...current,
+        isStreaming: false,
+        messages: current.messages.map(message => message.id === localMsg.id ? { ...message, status: ok ? 'sent' : 'error' } : message),
+      }))
+      return { ok }
+    } finally {
+      sendGuard.current = false
+    }
   }, [activeChatId, chats, currentUserId, getToken, runTurn, updateEntry, user])
 
   const submitMcqAnswers = useCallback(async (toolUseId: string, answers: MCQAnswer[]) => {
@@ -437,28 +515,34 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [activeChatId, chats, submitToolUse, updateEntry])
 
   const retryLastTurn = useCallback(async () => {
+    if (sendGuard.current) return
     const chatId = activeChatId
     const userId = currentUserId()
     if (!chatId || !userId) return
     const entry = chats.get(chatId)
     const retry = entry?.retryTurn
     if (!entry || !retry || entry.isStreaming) return
-    const isRetried = (message: ChatMessage) => message.turn_id === retry.turnId
-      && (message.role === 'user' || message.role === 'tool_use')
-    updateEntry(chatId, current => ({
-      ...current,
-      isStreaming: true,
-      retryTurn: null,
-      messages: current.messages.map(message => isRetried(message) ? { ...message, status: 'sending' } : message),
-    }))
-    const { chatId: finalChatId, ok } = await runTurn(chatId, userId, retry.messages, entry.version, retry.turnId, {
-      emitChatMeta: false,
-    })
-    updateEntry(finalChatId, current => ({
-      ...current,
-      isStreaming: false,
-      messages: current.messages.map(message => isRetried(message) ? { ...message, status: ok ? 'sent' : 'error' } : message),
-    }))
+    sendGuard.current = true
+    try {
+      const isRetried = (message: ChatMessage) => message.turn_id === retry.turnId
+        && (message.role === 'user' || message.role === 'tool_use')
+      updateEntry(chatId, current => ({
+        ...current,
+        isStreaming: true,
+        retryTurn: null,
+        messages: current.messages.map(message => isRetried(message) ? { ...message, status: 'sending' } : message),
+      }))
+      const { chatId: finalChatId, ok } = await runTurn(chatId, userId, retry.messages, entry.version, retry.turnId, {
+        emitChatMeta: false,
+      })
+      updateEntry(finalChatId, current => ({
+        ...current,
+        isStreaming: false,
+        messages: current.messages.map(message => isRetried(message) ? { ...message, status: ok ? 'sent' : 'error' } : message),
+      }))
+    } finally {
+      sendGuard.current = false
+    }
   }, [activeChatId, chats, currentUserId, runTurn, updateEntry])
 
   const switchConversation = useCallback(async (chatId: string) => {
@@ -474,13 +558,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     const userId = currentUserId()
     if (!userId) return
+    const gen = loadGenerations.current.begin(chatId)
+    updateEntry(chatId, entry => ({ ...entry, isLoading: true }))
     try {
       const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
-      setEntry(chatId, entryFromHistory(decodeChatHistory(envelope)))
+      const next = { ...entryFromHistory(decodeChatHistory(envelope)), isLoading: false }
+      applyIfCurrent(loadGenerations.current, chatId, gen, () => {
+        setEntry(chatId, next)
+      })
     } catch (error: unknown) {
-      setEntry(chatId, { ...makeEmptyEntry(), loadError: loadErrorFor(error) })
+      applyIfCurrent(loadGenerations.current, chatId, gen, () => {
+        setEntry(chatId, { ...makeEmptyEntry(), loadError: loadErrorFor(error), isLoading: false })
+      })
+    } finally {
+      loadGenerations.current.end(chatId, gen)
     }
-  }, [chats, currentUserId, getToken, setEntry, user])
+  }, [chats, currentUserId, getToken, setEntry, updateEntry, user])
 
   const createConversation = useCallback(() => {
     const previousDraft = draftChatIdRef.current
@@ -501,17 +594,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     updateEntry(activeChatId, entry => ({ ...entry, isStreaming: false, pendingToolUseId: null, chatEnded: true }))
   }, [activeChatId, currentUserId, updateEntry])
 
-  const saveDraft = useCallback((key: string, draft: ChatDraft | null) => {
-    draftsRef.current = putDraft(draftsRef.current, key, draft)
-    setDrafts(draftsRef.current)
-  }, [])
-
   const loadDraft = useCallback((key: string) => draftsRef.current.get(key), [])
+
+  const stopTurn = useCallback(() => {
+    const userId = currentUserId()
+    if (!activeChatId || !userId) return
+    const turnId = runningTurnIdOf(chatsRef.current.get(activeChatId) ?? makeEmptyEntry())
+    if (!turnId) return
+    chatApi.peekSession(activeChatId, userId)?.stop?.(turnId)
+  }, [activeChatId, currentUserId])
 
   const activeEntry = useMemo(
     () => (activeChatId ? chats.get(activeChatId) ?? makeEmptyEntry() : makeEmptyEntry()),
     [activeChatId, chats],
   )
+
+  const canStopActive = useMemo(() => {
+    if (!activeChatId || !userId || runningTurnIdOf(activeEntry) === null) return false
+    return canStop(activeEntry, chatApi.peekSession(activeChatId, userId))
+  }, [activeChatId, activeEntry, userId])
 
   const value = useMemo<ChatContextType>(() => ({
     chats,
@@ -528,6 +629,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     submitToolUse,
     submitMcqAnswers,
     retryLastTurn,
+    stopTurn,
+    canStopActive,
     switchConversation,
     createConversation,
     endActiveChat,
@@ -546,6 +649,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     submitToolUse,
     submitMcqAnswers,
     retryLastTurn,
+    stopTurn,
+    canStopActive,
     switchConversation,
     createConversation,
     endActiveChat,
