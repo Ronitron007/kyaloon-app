@@ -20,7 +20,14 @@ final class FakeClock: MonotonicClock {
   }
 }
 
-final class FakeDriver: PageDriver {
+struct FakeTab {
+  var url: URL?
+  var title: String
+  var opener: Int?
+  var popup: Bool
+}
+
+final class FakeDriver: PageDriver, TabPort {
   var facts = PageFacts(url: URL(string: "https://blinkit.com/prn/whey/prid/1"), title: "Whey | Blinkit")
   var documentCounter = 3
   var loadOutcome: LoadOutcome = .finished
@@ -28,14 +35,25 @@ final class FakeDriver: PageDriver {
   var back: URL? = URL(string: "https://blinkit.com/")
   var forward: URL?
   var lastCommittedGet: URL? = URL(string: "https://blinkit.com/prn/whey/prid/1")
-  var tabCount = 1
+  var openOutcome: LoadOutcome = .finished
+  private(set) var tabs = [FakeTab(url: nil, title: "", opener: nil, popup: false)]
+  private(set) var active = 0
   private(set) var loads: [(url: URL, deadlineMs: Int)] = []
+  private(set) var opens: [(url: URL, deadlineMs: Int)] = []
   private(set) var backs = 0
   private(set) var forwards: [Int] = []
   private(set) var reloads: [Int] = []
   private(set) var rebuilds: [URL] = []
+  private(set) var recoveries: [URL?] = []
+  private(set) var checkoutGuard = CheckoutGuard()
+  private(set) var guardBegins = 0
 
-  func currentPage() -> PageFacts { facts }
+  func currentPage() -> PageFacts {
+    var page = facts
+    page.tabIndex = active
+    page.tabCount = tabs.count
+    return page
+  }
 
   var onLoad: (() -> Void)?
 
@@ -77,17 +95,97 @@ final class FakeDriver: PageDriver {
   }
 
   func switchTab(to index: Int) -> Bool {
-    guard index < tabCount else { return false }
-    facts.tabIndex = index
+    guard tabs.indices.contains(index) else { return false }
+    show(index)
     return true
   }
 
   func lastCommittedGetURL() -> URL? { lastCommittedGet }
 
-  func rebuildActiveTab(at url: URL) -> Bool {
+  func recoverActiveTab(at url: URL?) -> RebuildOutcome {
+    recoveries.append(url)
+    if tabs[active].popup, tabs.count > 1 {
+      close(at: active)
+      return .closed
+    }
+    guard let url else { return .refused }
     rebuilds.append(url)
     documentCounter += 1
+    return .rebuilt
+  }
+
+  func beginCheckoutGuard() {
+    guardBegins += 1
+    checkoutGuard.begin()
+  }
+
+  func endCheckoutGuard() -> Bool {
+    checkoutGuard.end()
+  }
+
+  @discardableResult
+  func pageNavigates(to url: URL, mode: BrowserMode = .agent) -> Bool {
+    guard checkoutGuard.admits(url, mode: mode) else { return false }
+    facts.url = url
+    documentCounter += 1
     return true
+  }
+
+  func popup(_ url: URL, title: String = "") {
+    add(FakeTab(url: url, title: title, opener: active, popup: true))
+  }
+
+  func openTab(_ url: URL, deadlineMs: Int) -> TabOpen {
+    opens.append((url, deadlineMs))
+    guard tabs.count < TabRule.maxTabs else { return .atLimit }
+    add(FakeTab(url: url, title: "", opener: nil, popup: false))
+    return .opened(openOutcome)
+  }
+
+  func closeTab(at index: Int) -> TabClose {
+    guard tabs.indices.contains(index) else { return .missing }
+    guard tabs.count > 1 else { return .lastTab }
+    close(at: index)
+    return .closed
+  }
+
+  func listTabs() -> [TabFacts] {
+    save()
+    return tabs.enumerated().map { TabFacts(index: $0.offset, url: $0.element.url, title: $0.element.title, active: $0.offset == active) }
+  }
+
+  private func add(_ tab: FakeTab) {
+    tabs.append(tab)
+    show(tabs.count - 1)
+  }
+
+  private func close(at index: Int) {
+    save()
+    let next = TabRule.activeAfterClose(closing: index, active: active, opener: tabs[index].opener)
+    tabs.remove(at: index)
+    for i in tabs.indices {
+      guard let opener = tabs[i].opener else { continue }
+      tabs[i].opener = opener == index ? nil : opener > index ? opener - 1 : opener
+    }
+    active = next
+    load(tabs[next])
+  }
+
+  private func show(_ index: Int) {
+    save()
+    active = index
+    load(tabs[index])
+  }
+
+  private func save() {
+    tabs[active].url = facts.url
+    tabs[active].title = facts.title
+  }
+
+  private func load(_ tab: FakeTab) {
+    facts.url = tab.url
+    facts.title = tab.title
+    documentCounter += 1
   }
 }
 
@@ -195,10 +293,81 @@ extension Fixture {
     clock: FakeClock = FakeClock(),
     activity: AppActivity = AppActivity(),
     location: LocationProvider? = nil,
+    dialogs: DialogPort? = nil,
+    tabs: TabPort? = nil,
+    scripts: ScriptPort? = nil,
     onHighlight: ((PageRect) -> Void)? = nil
   ) -> StepRunner {
-    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, activity: activity, location: location, onHighlight: onHighlight)
+    let runner = StepRunner(driver: driver, runtime: runtime, mode: ModeState(), clock: clock, activity: activity, location: location, dialogs: dialogs, tabs: tabs, scripts: scripts, onHighlight: onHighlight)
     _ = runner.configure(context())
     return runner
+  }
+}
+
+final class FakeOpener: ExternalAppOpener {
+  private(set) var opened: [URL] = []
+  private var waiting: [(Bool) -> Void] = []
+  var onOpen: ((URL) -> Void)?
+
+  func open(_ url: URL, completion: @escaping (Bool) -> Void) {
+    opened.append(url)
+    onOpen?(url)
+    waiting.append(completion)
+  }
+
+  func answer(_ found: Bool) {
+    guard !waiting.isEmpty else { return }
+    waiting.removeFirst()(found)
+  }
+}
+
+final class FakeDialogs: DialogPort {
+  private(set) var held: HeldDialog?
+  private(set) var answers: [DialogReply] = []
+  private(set) var endAllCalls = 0
+  var endsBeforeAnswer = false
+  var onAnswer: (() -> Void)?
+  private var tokens = 0
+
+  func open(_ facts: DialogFacts) {
+    tokens += 1
+    held = HeldDialog(token: tokens, facts: facts)
+  }
+
+  func activeDialog() -> HeldDialog? { held }
+
+  func answer(_ token: Int, with reply: DialogReply) -> Bool {
+    if endsBeforeAnswer { held = nil }
+    guard held?.token == token else { return false }
+    held = nil
+    answers.append(reply)
+    onAnswer?()
+    return true
+  }
+
+  func endAll() {
+    endAllCalls += 1
+    held = nil
+  }
+}
+
+final class FakeScripts: ScriptPort {
+  var probeReply: RuntimeReply<ProbeReply> = .value(ProbeReply(stage: "product", secretFocused: false, href: Fixture.targetURL))
+  var runReply: RuntimeReply<ScriptRun> = .value(.returned(#"{"price_inr":194,"in_stock":true,"sku":"W2LB"}"#))
+  var onProbe: (() -> Void)?
+  var onRun: (() -> Void)?
+  private(set) var probes: [(call: ProbeCall, deadlineMs: Int)] = []
+  private(set) var runs: [(script: String, world: ScriptWorld, document: Int, href: String, deadlineMs: Int)] = []
+
+  func probe(_ call: ProbeCall, deadlineMs: Int) -> RuntimeReply<ProbeReply> {
+    probes.append((call, deadlineMs))
+    onProbe?()
+    return probeReply
+  }
+
+  func run(_ script: String, world: ScriptWorld, document: Int, href: String, deadlineMs: Int) -> RuntimeReply<ScriptRun> {
+    runs.append((script, world, document, href, deadlineMs))
+    onRun?()
+    return runReply
   }
 }

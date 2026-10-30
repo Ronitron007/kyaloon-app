@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { KeyName, parseContract, type ActionType, type NativeAction } from '../agent-contracts'
-import { createAgentBrowser, type AgentBrowserNative } from './agentBrowser'
+import { createAgentBrowser, EXTERNAL_APP_OUTCOMES, NAV_BLOCK_REASONS, type AgentBrowserNative } from './agentBrowser'
 import {
   buildLabContext,
   buildLabStep,
   describeChoreRead,
+  describeExternalApp,
+  describeNavBlocked,
   describeNativeTiming,
   describeTiming,
   isRuntimeSnapshot,
@@ -311,5 +313,31 @@ describe('describeChoreRead', () => {
       'chore read: login_wall true, otp_prompt false, challenge false, location_prompt false, login_stage true, payment_stage false, modal_open true\nidle 3200 ms, active true, keyboard false, loading false',
     )
     expect([describeChoreRead({ kind: 'no_view' }), describeChoreRead({ kind: 'failed' })]).toEqual(['chore read: no_view', 'chore read: failed'])
+  })
+})
+
+describe('describeExternalApp', () => {
+  it('names the scheme, the mode and the outcome, and no URL', () => {
+    expect(EXTERNAL_APP_OUTCOMES.map((outcome) => describeExternalApp({ scheme: 'upi', mode: 'user', outcome }))).toEqual([
+      'external app: scheme upi, mode user, outcome blocked',
+      'external app: scheme upi, mode user, outcome opening',
+      'external app: scheme upi, mode user, outcome opened',
+      'external app: scheme upi, mode user, outcome no_app',
+    ])
+    const withUrl = { scheme: 'phonepe', mode: 'agent' as const, outcome: 'blocked' as const, url: 'phonepe://pay?pa=x@y&am=194' }
+    const line = describeExternalApp(withUrl)
+    expect(line).toBe('external app: scheme phonepe, mode agent, outcome blocked')
+    expect([line.includes('://'), line.includes('x@y'), line.includes('194')]).toEqual([false, false, false])
+  })
+})
+
+describe('describeNavBlocked', () => {
+  it('names the reason and nothing else', () => {
+    expect(NAV_BLOCK_REASONS.map((reason) => describeNavBlocked({ reason }))).toEqual([
+      'navigation blocked: reason external_scheme',
+      'navigation blocked: reason host_outside_scope',
+      'navigation blocked: reason checkout_route',
+      'navigation blocked: reason tab_limit',
+    ])
   })
 })

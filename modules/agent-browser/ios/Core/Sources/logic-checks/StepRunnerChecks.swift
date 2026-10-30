@@ -694,10 +694,12 @@ func runtimeStepChecks(_ c: Checker) {
 
   do {
     let runtime = FakeRuntime()
-    let runner = Fixture.runner(runtime: runtime)
-    for type in ["execute_js", "screenshot", "new_tab", "get_cookies", "answer_dialog"] {
-      c.equal("phase: \(type) is not_run not_sent phase_unavailable", line(try runner.step(Fixture.request([ActionPayload(type: type)])).results[0]), "not_run/not_sent/phase_unavailable")
-    }
+    let driver = FakeDriver()
+    let runner = Fixture.runner(driver: driver, runtime: runtime, location: FakeLocation(.unavailable), dialogs: FakeDialogs(), tabs: driver, scripts: FakeScripts())
+    let gated = ["screenshot", "get_cookies", "set_cookies", "set_user_agent", "set_viewport", "fetch"]
+    c.equal("phase: the six gated actions are not_run not_sent phase_unavailable, with every port present",
+            try gated.map { line(try runner.step(Fixture.request([ActionPayload(type: $0)])).results[0]) },
+            Array(repeating: "not_run/not_sent/phase_unavailable", count: 6))
     c.equal("phase: no runtime call for an action of a later phase", runtime.calls.count, 0)
     c.equal("phase: an unknown action type is invalid_action", line(try runner.step(Fixture.request([ActionPayload(type: "teleport")])).results[0]), "not_run/invalid_action/action_type")
   } catch { c.check("phase", false, "\(error)") }
@@ -715,7 +717,7 @@ func runtimeStepChecks(_ c: Checker) {
 
 func echoesCall(_ reply: StepReply, _ actions: [ActionPayload]) -> Bool {
   reply.results.count == actions.count && zip(reply.results, actions).allSatisfy { result, action in
-    result.ref == action.ref && result.targetId == (action.type == "navigate" ? action.targetId : nil)
+    result.ref == action.ref && result.targetId == (["navigate", "new_tab"].contains(action.type) ? action.targetId : nil)
   }
 }
 

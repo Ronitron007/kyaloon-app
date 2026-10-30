@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { z } from 'zod/v4'
 import { SECRET_MARKER } from '../agent-contracts'
-import { ActOutcome, LocateOutcome, ObserveParts, SettleCall, SettleOutcome } from './bridge'
+import { ActOutcome, LocateOutcome, ObserveParts, ProbeReply, SettleCall, SettleOutcome } from './bridge'
 
 const raw = import.meta.glob<string>('../../../modules/agent-browser/golden/runtime/*.json', { eager: true, import: 'default', query: '?raw' })
 const goldens = new Map(Object.entries(raw).map(([path, text]) => [path.split('/').pop() ?? path, text]))
@@ -10,6 +10,7 @@ const schemaOfCall = new Map<string, z.ZodType>([
   ['act', ActOutcome],
   ['settle', SettleOutcome],
   ['locate', LocateOutcome],
+  ['probe', ProbeReply],
 ])
 
 function golden(file: string): Record<string, unknown> {
@@ -24,13 +25,15 @@ const contentWith = (item: Record<string, unknown>) => observeWith({ content: { 
 const readOf = (lines: string[]) => ({ status: 'ok', read: { kind: 'text', lines, truncated: 0 } })
 
 describe('runtime bridge goldens', () => {
-  it('has the seven runtime replies', () => {
+  it('has the nine runtime replies', () => {
     expect([...goldens.keys()].sort()).toEqual([
       'act.click-ok.json',
       'act.covered.json',
+      'act.late-start.json',
       'act.read-text.json',
       'locate.ok.json',
       'observe.product.json',
+      'probe.cart.json',
       'settle.challenge.json',
       'settle.ok.json',
     ])
@@ -40,6 +43,19 @@ describe('runtime bridge goldens', () => {
     const schema = schemaOfCall.get(file.split('.')[0] ?? '')
     expect(schema, `${file} names no bridge call`).toBeDefined()
     expect(schema?.safeParse(golden(file)).error?.issues ?? []).toEqual([])
+  })
+
+  it('probe.cart is a cart with no focused secret field, at the href of the cart', () => {
+    expect(ProbeReply.parse(golden('probe.cart.json'))).toEqual({ stage: 'cart', secret_focused: false, href: 'https://shop.test/cart' })
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a stage outside the contract', { stage: 'checkout', secret_focused: false, href: 'https://shop.test/cart' }],
+    ['no secret_focused', { stage: 'cart', href: 'https://shop.test/cart' }],
+    ['no href', { stage: 'cart', secret_focused: false }],
+    ['an extra field', { stage: 'cart', secret_focused: false, href: 'https://shop.test/cart', value: '4111' }],
+  ])('a probe reply with %s does not parse', (_name, reply) => {
+    expect(ProbeReply.safeParse(reply).success).toBe(false)
   })
 
   it('act.covered is not_run, covered, with the ref of the cover', () => {

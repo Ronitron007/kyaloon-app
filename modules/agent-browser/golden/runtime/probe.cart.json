@@ -1,0 +1,5 @@
+{
+  "stage": "cart",
+  "secret_focused": false,
+  "href": "https://shop.test/cart"
+}

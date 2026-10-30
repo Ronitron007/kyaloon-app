@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { CONTRACT_MAJOR, CONTRACT_NAME, NativeAction, OBSERVATION_MAX_UNITS, parseContract } from '../agent-contracts'
 import type { ActionType, NativeTaskContext, ObserveRequest, PageSnapshot, StepRequest } from '../agent-contracts'
 import { CHORE_FACTS } from '../runtime/chore-facts'
-import { AgentBrowserError, readEnvelope, type AgentBrowserNative, type ChoreRead } from './agentBrowser'
+import { AgentBrowserError, readEnvelope, type AgentBrowserNative, type ChoreRead, type ExternalAppEvent, type NavBlockedEvent } from './agentBrowser'
 
 export const LAB_CONTRACT_HASH = `sha256:${'0'.repeat(64)}`
 
@@ -253,6 +253,14 @@ export function describeChoreRead(read: ChoreRead): string {
   if (read.kind !== 'read') return `chore read: ${read.kind}`
   const facts = CHORE_FACTS.map((fact) => `${fact} ${String(read.facts[fact])}`).join(', ')
   return `chore read: ${facts}\nidle ${read.idleMs} ms, active ${String(read.active)}, keyboard ${String(read.keyboard)}, loading ${String(read.loading)}`
+}
+
+export function describeExternalApp(event: ExternalAppEvent): string {
+  return `external app: scheme ${event.scheme}, mode ${event.mode}, outcome ${event.outcome}`
+}
+
+export function describeNavBlocked(event: NavBlockedEvent): string {
+  return `navigation blocked: reason ${event.reason}`
 }
 
 export function describeNativeTiming(label: string, timing: SignalsTiming): string {

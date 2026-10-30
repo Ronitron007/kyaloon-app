@@ -141,7 +141,7 @@ final class RuntimeInjectionTests: XCTestCase {
     var shown: WKWebView?
     driver.onActiveTabChange = { shown = $0 }
     let target = URL(string: "about:blank")!
-    XCTAssertTrue(offMainThread { driver.rebuildActiveTab(at: target) })
+    XCTAssertEqual(offMainThread { driver.recoverActiveTab(at: target) }, .rebuilt)
     let fresh = driver.activeWebView
     XCTAssertFalse(fresh === old)
     XCTAssertTrue(shown === fresh)

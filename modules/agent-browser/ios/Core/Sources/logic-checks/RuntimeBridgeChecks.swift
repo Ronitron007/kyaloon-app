@@ -5,15 +5,16 @@ let runtimeGoldenDirectory = goldenDirectory.appendingPathComponent("runtime")
 
 func runtimeBridgeChecks(_ c: Checker) {
   let files = ((try? FileManager.default.contentsOfDirectory(atPath: runtimeGoldenDirectory.path)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
-  c.equal("runtime golden: the seven bridge replies", files, [
-    "act.click-ok.json", "act.covered.json", "act.read-text.json", "locate.ok.json",
-    "observe.product.json", "settle.challenge.json", "settle.ok.json",
+  c.equal("runtime golden: the nine bridge replies", files, [
+    "act.click-ok.json", "act.covered.json", "act.late-start.json", "act.read-text.json", "locate.ok.json",
+    "observe.product.json", "probe.cart.json", "settle.challenge.json", "settle.ok.json",
   ])
   let reencoders: [String: (String) -> String?] = [
     "observe": { reencode(ObserveParts.self, $0) },
     "act": { reencode(ActOutcome.self, $0) },
     "settle": { reencode(SettleOutcome.self, $0) },
     "locate": { reencode(LocateOutcome.self, $0) },
+    "probe": { reencode(ProbeReply.self, $0) },
   ]
   for file in files {
     let json = runtimeGoldenText(file)
@@ -54,12 +55,17 @@ func runtimeBridgeChecks(_ c: Checker) {
   c.equal("runtime golden: act.covered is not_run", covered?.status, .notRun)
   c.equal("runtime golden: act.covered has reason covered", covered?.reason, "covered")
   c.equal("runtime golden: act.covered has the ref of the cover", covered?.refHint, 300213)
+  c.equal("runtime golden: act.late-start is the late-start refusal of Swift", runtimeGolden(ActOutcome.self, "act.late-start.json"), ActStart.late)
+  c.equal("runtime golden: Swift maps act.late-start to not sent, detail late_start",
+          runtimeGolden(ActOutcome.self, "act.late-start.json").map(ActStart.reply), .notSent(detail: ActStart.lateDetail))
   let read = runtimeGolden(ActOutcome.self, "act.read-text.json")?.read
   c.equal("runtime golden: act.read-text has a text read", read?.kind, "text")
   c.equal("runtime golden: act.read-text has 12 lines", read?.lines.count, 12)
   c.equal("runtime golden: act.read-text cut nothing", read?.truncated, 0)
   c.equal("runtime golden: settle.ok", runtimeGolden(SettleOutcome.self, "settle.ok.json"), SettleOutcome(result: .ok, ms: 412, stage: "product"))
   c.equal("runtime golden: settle.challenge", runtimeGolden(SettleOutcome.self, "settle.challenge.json"), SettleOutcome(result: .challenge, ms: 1830, stage: "challenge"))
+  c.equal("runtime golden: probe.cart is a cart with no focused secret", runtimeGolden(ProbeReply.self, "probe.cart.json"), ProbeReply(stage: "cart", secretFocused: false, href: "https://shop.test/cart"))
+  c.equal("runtime bridge: a probe call carries the payment hosts", ProbeCall(paymentHosts: ["razorpay.com"]).bridgeObject()["payment_hosts"] as? [String], ["razorpay.com"])
   c.equal("runtime golden: locate.ok", runtimeGolden(LocateOutcome.self, "locate.ok.json"), .rect(PageRect(x: 270, y: 471.5, width: 96, height: 36)))
   c.equal("runtime bridge: a locate reason decodes", try? ContractCoding.decode(LocateOutcome.self, from: #"{"reason":"hidden"}"#), .reason("hidden"))
   c.equal("runtime bridge: loading content decodes",

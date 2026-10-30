@@ -121,7 +121,7 @@ export const ActRead = z
   .refine((read) => read.lines.reduce((units, line) => units + line.length, 0) <= READ_BLOCK_UNITS, `A read must hold at most ${READ_BLOCK_UNITS} units.`)
 export type ActRead = z.infer<typeof ActRead>
 
-export const ActCall = z.strictObject({ index: z.literal([0, 1, 2, 3]), action: NativeAction, ref_base: RefBase })
+export const ActCall = z.strictObject({ index: z.literal([0, 1, 2, 3]), action: NativeAction, ref_base: RefBase, start_id: z.string().min(1), not_after: z.number().int() })
 export type ActCall = z.infer<typeof ActCall>
 
 const notReadFields = { detail: ActionResult.shape.detail, before: ActBefore.optional() }
@@ -166,3 +166,9 @@ export type ChoreCall = z.infer<typeof ChoreCall>
 
 export const ChoreFactsReply = z.record(z.enum(CHORE_FACTS), z.boolean())
 export type ChoreFactsReply = z.infer<typeof ChoreFactsReply>
+
+export const ProbeCall = z.strictObject({ payment_hosts: z.array(Hostname) })
+export type ProbeCall = z.infer<typeof ProbeCall>
+
+export const ProbeReply = z.strictObject({ stage: Stage, secret_focused: z.boolean(), href: z.string() })
+export type ProbeReply = z.infer<typeof ProbeReply>

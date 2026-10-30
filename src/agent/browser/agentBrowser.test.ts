@@ -1,10 +1,14 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { AgentBrowserNativeModule } from '../../../modules/agent-browser'
 import contractTypesSwift from '../../../modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ContractTypes.swift?raw'
+import externalAppSwift from '../../../modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/ExternalApp.swift?raw'
+import tabsSwift from '../../../modules/agent-browser/ios/Core/Sources/AgentBrowserLogic/Tabs.swift?raw'
 import type { StepRequest } from '../agent-contracts'
 import {
   AgentBrowserError,
   BACKSTOP_EXTRA_MS,
+  EXTERNAL_APP_OUTCOMES,
+  NAV_BLOCK_REASONS,
   NATIVE_ERROR_CODES,
   QUICK_CALL_BACKSTOP_MS,
   choreReadOf,
@@ -377,5 +381,25 @@ describe('the chore read reply (HB-D3, HB-D5)', () => {
       vi.useRealTimers()
     }
     await expect(choreReadOf(Promise.reject(new Error('bridge gone')))).resolves.toEqual({ kind: 'failed' })
+  })
+})
+
+describe('the onExternalApp event (U1.7)', () => {
+  it('EXTERNAL_APP_OUTCOMES holds every raw value of the Swift ExternalAppOutcome enum, so the typed onExternalApp event matches Swift', () => {
+    const start = externalAppSwift.indexOf('public enum ExternalAppOutcome')
+    expect(start).toBeGreaterThanOrEqual(0)
+    const body = externalAppSwift.slice(start, externalAppSwift.indexOf('}', start))
+    const swift = Array.from(body.matchAll(/^\s*case (\w+)(?: = "(\w+)")?$/gm), ([, name, raw]) => raw ?? name)
+    expect(swift).toEqual([...EXTERNAL_APP_OUTCOMES])
+  })
+})
+
+describe('the onNavBlocked event (U3.2, U3.3)', () => {
+  it('NAV_BLOCK_REASONS holds every raw value of the Swift NavBlockReason enum, so the typed onNavBlocked event matches Swift', () => {
+    const start = tabsSwift.indexOf('public enum NavBlockReason')
+    expect(start).toBeGreaterThanOrEqual(0)
+    const body = tabsSwift.slice(start, tabsSwift.indexOf('}', start))
+    const swift = Array.from(body.matchAll(/^\s*case (\w+)(?: = "(\w+)")?$/gm), ([, name, raw]) => raw ?? name)
+    expect(swift).toEqual([...NAV_BLOCK_REASONS])
   })
 })

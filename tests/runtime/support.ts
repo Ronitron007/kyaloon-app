@@ -45,7 +45,7 @@ export async function observe(page: Page, call: Partial<ObserveCall> = {}): Prom
 }
 
 export async function act(page: Page, action: Record<string, unknown>): Promise<ActOutcome> {
-  const call = ActCall.parse({ index: 0, action, ref_base: REF_BASE })
+  const call = ActCall.parse({ index: 0, action, ref_base: REF_BASE, start_id: 'start-1', not_after: Date.now() + 60_000 })
   return ActOutcome.parse(await page.evaluate((input) => globalThis.__ky.act(input), call))
 }
 

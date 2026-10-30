@@ -1,4 +1,5 @@
 import {
+  actionEcho,
   BROWSER_ACTION_CONTRACTS,
   canonicalJson,
   parseContract,
@@ -125,25 +126,18 @@ function sameTypes(a: StepRequest, b: StepRequest): boolean {
   return a.actions.length === b.actions.length && a.actions.every((action, i) => action.type === b.actions[i]?.type)
 }
 
-function echoOf(action: NativeAction): { ref?: number; target_id?: string } {
-  return {
-    ...('ref' in action && action.ref !== undefined ? { ref: action.ref } : {}),
-    ...(action.type === 'navigate' && 'target_id' in action && action.target_id !== undefined ? { target_id: action.target_id } : {}),
-  }
-}
-
 function echoed(results: readonly ActionResult[], actions: readonly NativeAction[]): ActionResult[] {
   return results.map((result, i) => {
     const { ref: _ref, target_id: _target, ...rest } = result
     const action = actions[i]
-    return action === undefined ? rest : { ...rest, ...echoOf(action) }
+    return action === undefined ? rest : { ...rest, ...actionEcho(action) }
   })
 }
 
 function builtReply(actions: readonly NativeAction[]): StepReply {
   const stop = actions.findIndex((action) => READ_KINDS.has(action.type))
   const results = actions.map((action, index): ActionResult => {
-    const echo = echoOf(action)
+    const echo = actionEcho(action)
     if (stop === -1 || index < stop) return { index, type: action.type, status: 'ok', ms: 0, ...echo }
     if (index === stop) return { index, type: action.type, status: 'not_run', reason: 'not_sent', detail: 'phase_unavailable', ms: 0, ...echo }
     return { index, type: action.type, status: 'not_run', reason: 'after_failure', ...echo }
@@ -153,7 +147,7 @@ function builtReply(actions: readonly NativeAction[]): StepReply {
 
 function takeoverReply(actions: readonly NativeAction[], afterAction: number): StepReply {
   const results = actions.map((action, index): ActionResult => {
-    const echo = echoOf(action)
+    const echo = actionEcho(action)
     return index < afterAction
       ? { index, type: action.type, status: 'ok', ms: 0, ...echo }
       : { index, type: action.type, status: 'refused_user_control', reason: 'user_control', ...echo }

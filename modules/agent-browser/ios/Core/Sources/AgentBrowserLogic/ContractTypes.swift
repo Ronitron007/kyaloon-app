@@ -29,6 +29,8 @@ public struct ActionPayload: Codable, Equatable {
   public var timeoutMs: Int?
   public var query: String?
   public var accept: Bool?
+  public var script: String?
+  public var world: String?
   public var expect: ExpectPayload?
   public var settle: String?
 
@@ -83,6 +85,7 @@ public struct Signals: Codable, Equatable {
   public var otpPrompt: Bool?
   public var locationPrompt: Bool?
   public var appWall: Bool?
+  public var dialogOpen: Bool?
 
   public init() {}
 }

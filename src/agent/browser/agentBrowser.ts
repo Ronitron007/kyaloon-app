@@ -34,6 +34,22 @@ export interface ModeChangeEvent {
   readonly gen: number
 }
 
+export const EXTERNAL_APP_OUTCOMES = ['blocked', 'opening', 'opened', 'no_app'] as const
+export type ExternalAppOutcome = (typeof EXTERNAL_APP_OUTCOMES)[number]
+
+export interface ExternalAppEvent {
+  readonly scheme: string
+  readonly mode: NativeMode
+  readonly outcome: ExternalAppOutcome
+}
+
+export const NAV_BLOCK_REASONS = ['external_scheme', 'host_outside_scope', 'checkout_route', 'tab_limit'] as const
+export type NavBlockReason = (typeof NAV_BLOCK_REASONS)[number]
+
+export interface NavBlockedEvent {
+  readonly reason: NavBlockReason
+}
+
 export interface AgentBrowserModeNative {
   takeOver(): Promise<string>
   resume(json?: string): Promise<string>

@@ -88,4 +88,56 @@ func policyChecks(_ c: Checker) {
   c.check("navigation: http is refused", !NavigationRule.allows(scheme: "http", isFormResubmission: false))
   c.check("navigation: no scheme is refused", !NavigationRule.allows(scheme: nil, isFormResubmission: false))
   c.check("navigation: a form resubmission is refused", !NavigationRule.allows(scheme: "https", isFormResubmission: true))
+
+  for scheme in ["upi", "tez", "phonepe", "paytmmp", "credpay", "bhim"] {
+    c.equal("navigation: \(scheme) is the payment-app class", NavigationRule.classify(scheme: scheme), .paymentApp)
+    c.equal("navigation: \(scheme.uppercased()) is the payment-app class", NavigationRule.classify(scheme: scheme.uppercased()), .paymentApp)
+    c.check("navigation: \(scheme) never loads in the web view", !NavigationRule.allows(scheme: scheme, isFormResubmission: false))
+  }
+  for scheme in ["https", "about", "blob", "HTTPS"] {
+    c.equal("navigation: \(scheme) is the web class", NavigationRule.classify(scheme: scheme), .web)
+  }
+  for scheme in ["tel", "mailto", "itms-apps", "http", "paytm", "upi-pay", ""] {
+    c.equal("navigation: \(scheme.isEmpty ? "an empty scheme" : scheme) is the refused class", NavigationRule.classify(scheme: scheme), .refused)
+  }
+  c.equal("navigation: a nil scheme is the refused class", NavigationRule.classify(scheme: nil), .refused)
+}
+
+func externalAppChecks(_ c: Checker) {
+  let link = URL(string: "upi://pay?pa=x@y&am=194")!
+
+  func handOff(_ mode: BrowserMode, scheme: String = "upi", answer: Bool? = nil) -> (trace: [String], events: [ExternalAppEvent], opener: FakeOpener) {
+    let opener = FakeOpener()
+    var trace: [String] = []
+    var events: [ExternalAppEvent] = []
+    opener.onOpen = { trace.append("open \($0.absoluteString)") }
+    ExternalAppHandoff.run(url: link, scheme: scheme, mode: mode, opener: opener) { event in
+      events.append(event)
+      trace.append("\(event.scheme) \(event.mode.rawValue) \(event.outcome.rawValue)")
+    }
+    if let answer { opener.answer(answer) }
+    return (trace, events, opener)
+  }
+
+  let agent = handOff(.agent, answer: true)
+  c.equal("hand-off: agent mode blocks and never opens", agent.trace, ["upi agent blocked"])
+  c.equal("hand-off: agent mode makes no opener call", agent.opener.opened, [])
+
+  c.equal("hand-off: user mode sends opening, then calls the opener once, then sends opened when the opener returns true",
+          handOff(.user, answer: true).trace, ["upi user opening", "open \(link.absoluteString)", "upi user opened"])
+  c.equal("hand-off: user mode sends no_app when the opener returns false",
+          handOff(.user, answer: false).trace, ["upi user opening", "open \(link.absoluteString)", "upi user no_app"])
+  c.equal("hand-off: user mode sends only opening while the opener has not answered",
+          handOff(.user).trace, ["upi user opening", "open \(link.absoluteString)"])
+
+  let upper = handOff(.user, scheme: "UPI", answer: true)
+  c.equal("hand-off: the event carries the lowercased scheme", upper.events.map(\.scheme), ["upi", "upi"])
+  let fields = upper.events.flatMap { Mirror(reflecting: $0).children }
+  c.equal("hand-off: the event has only the scheme, the mode and the outcome",
+          Set(fields.compactMap(\.label)), ["scheme", "mode", "outcome"])
+  c.check("hand-off: no event field holds the URL, the payee or the amount",
+          fields.allSatisfy { field in
+            let text = String(describing: field.value)
+            return !text.contains("x@y") && !text.contains("194") && !text.contains("://")
+          })
 }
