@@ -9,7 +9,7 @@ function entry(patch: Partial<ChatEntry> & { isLoading?: boolean } = {}): ChatEn
   return { ...makeEmptyEntry(), ...patch }
 }
 
-const closed = { send: 'disabled', editable: false } as const
+const closed = { send: 'disabled', editable: false, action: 'send' } as const
 
 describe('composerStateOf', () => {
   it('disables send while the selected chat is loading', () => {
@@ -17,8 +17,8 @@ describe('composerStateOf', () => {
   })
 
   it('enables send and editing for an idle loaded chat', () => {
-    expect(composerStateOf(entry(), null, idleEnv)).toEqual({ send: 'enabled', editable: true })
-    expect(composerStateOf(entry({ isLoading: false }), null, idleEnv)).toEqual({ send: 'enabled', editable: true })
+    expect(composerStateOf(entry(), null, idleEnv)).toEqual({ send: 'enabled', editable: true, action: 'send' })
+    expect(composerStateOf(entry({ isLoading: false }), null, idleEnv)).toEqual({ send: 'enabled', editable: true, action: 'send' })
   })
 
   it('disables send and editing before the app is initialized', () => {
@@ -29,8 +29,17 @@ describe('composerStateOf', () => {
     expect(composerStateOf(entry(), null, { initialized: true, authLoading: true })).toEqual(closed)
   })
 
-  it('disables send and editing while a reply is streaming', () => {
-    expect(composerStateOf(entry({ isStreaming: true }), null, idleEnv)).toEqual(closed)
+  it('offers stop and keeps the field editable while a reply streams', () => {
+    expect(composerStateOf(entry({ isStreaming: true }), null, idleEnv)).toEqual({ send: 'disabled', editable: true, action: 'stop' })
+  })
+
+  it('offers send, not stop, while streaming under a lock', () => {
+    expect(composerStateOf(entry({ isStreaming: true }), 'shopping', idleEnv)).toEqual(closed)
+  })
+
+  it('offers send, not stop, while streaming with a pending question or an ended chat', () => {
+    expect(composerStateOf(entry({ isStreaming: true, pendingToolUseId: 't' }), null, idleEnv)).toEqual(closed)
+    expect(composerStateOf(entry({ isStreaming: true, chatEnded: true }), null, idleEnv)).toEqual(closed)
   })
 
   it('disables send and editing after the chat has ended', () => {

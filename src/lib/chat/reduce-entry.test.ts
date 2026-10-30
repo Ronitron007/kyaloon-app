@@ -119,3 +119,30 @@ describe('reduceRunEvent (N21-D53)', () => {
     expect(reduceRunEvent(chats, 'chat-2', { type: 'text', text: 'Opening the product.', seq: 21 }, 'run-7')).toBe(chats)
   })
 })
+
+describe('stopped turns', () => {
+  const user: ChatMessage = { id: 'u1', role: 'user', content: 'hi', status: 'sent', turn_id: T }
+
+  it('keeps the streamed text and marks the last assistant text row stopped', () => {
+    let entry = reduceEntry(withMessages([user]), { type: 'text', text: 'Hello wor', append: true }, T)
+    entry = reduceEntry(entry, { type: 'done', version: 2, stopped: true }, T)
+    const assistant = entry.messages.filter(message => message.role === 'assistant')
+    expect(assistant).toHaveLength(1)
+    expect(assistant[0].content).toBe('Hello wor')
+    expect(assistant[0].stopped).toBe(true)
+    expect(entry.messages.find(message => message.role === 'user')?.status).toBe('sent')
+  })
+
+  it('appends an empty stopped assistant row when the turn has no text', () => {
+    const entry = reduceEntry(withMessages([user]), { type: 'done', version: 2, stopped: true }, T)
+    const last = entry.messages[entry.messages.length - 1]
+    expect(last).toMatchObject({ role: 'assistant', content: '', stopped: true, turn_id: T })
+    expect(entry.messages[0].status).toBe('sent')
+  })
+
+  it('does not mark any row on a plain done event', () => {
+    let entry = reduceEntry(withMessages([user]), { type: 'text', text: 'Hello', append: true }, T)
+    entry = reduceEntry(entry, { type: 'done', version: 2 }, T)
+    expect(entry.messages.some(message => message.stopped)).toBe(false)
+  })
+})

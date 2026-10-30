@@ -206,6 +206,7 @@ export interface ChatMessage {
   kind?: 'text' | 'reasoning'
   sourceSeqs?: number[]
   finalized?: boolean
+  stopped?: true
 }
 
 export interface RetryTurn {
