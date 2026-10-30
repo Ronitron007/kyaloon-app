@@ -13,6 +13,7 @@ export interface ChatTransportSendRequest {
 export interface ChatTransportSession {
   send(turn: ChatTransportSendRequest, onEvent: (e: ChatStreamEvent) => void): Promise<void>
   abort(): void
+  stop?(turnId: string): void
   close(): void
   readonly isOpen: boolean
   readonly isClosed: boolean

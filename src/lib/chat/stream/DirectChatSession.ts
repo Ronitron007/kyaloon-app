@@ -8,6 +8,7 @@ import {
   buildDirectResumeFrame,
   checkDirectClientFrame,
   classifyDirectClose,
+  parseAbortAck,
   parseResumeBegin,
   parseResumeComplete,
   parseSessionReady,
@@ -15,10 +16,10 @@ import {
   type DirectCloseAction,
   type ResumeCompleteFrame,
 } from './direct-frames'
-import type { ChatStreamEvent, RunEvent } from './events'
+import type { ChatStreamEvent, DoneEvent, RunEvent } from './events'
 import { buildWorkerTurnFrame, isOutboundTextEcho, workerFrameToEvent, type WorkerTurnFrame } from './worker-frames'
 
-export type ChatTurnErrorKind = 'retryable' | 'auth' | 'unavailable' | 'invalid' | 'closed' | 'config'
+export type ChatTurnErrorKind = 'retryable' | 'auth' | 'unavailable' | 'invalid' | 'closed' | 'config' | 'busy'
 
 export class ChatTurnError extends Error {
   readonly kind: ChatTurnErrorKind
@@ -57,6 +58,7 @@ export interface DirectChatSessionDeps {
 export const SETUP_DEADLINE_MS = 15_000
 export const RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 5000]
 export const TURN_TIMEOUT_MS = 180_000
+const STOP_ACK_MS = 10_000
 export const RENEW_BEFORE_EXPIRY_MS = 60_000
 export const RENEW_JITTER_MS = 10_000
 export const MIN_RENEW_DELAY_MS = 10_000
@@ -100,6 +102,10 @@ interface OpenTurn {
   echoTexts: Map<string, number>
   triggerSeq: number | null
   timer: ReturnType<typeof setTimeout> | null
+  stopping: boolean
+  stopQueued: boolean
+  stopState: 'stopping' | 'ended' | null
+  stopTimer: ReturnType<typeof setTimeout> | null
 }
 
 interface RecoveryCycle {
@@ -184,7 +190,20 @@ export class DirectChatSession implements ChatTransportSession {
     if (request.lastSeq > this.stableSeq) this.stableSeq = request.lastSeq
 
     return new Promise<void>((resolve, reject) => {
-      const turn: OpenTurn = { id, frame, onEvent, resolve, reject, echoTexts: textCounts(frame), triggerSeq: null, timer: null }
+      const turn: OpenTurn = {
+        id,
+        frame,
+        onEvent,
+        resolve,
+        reject,
+        echoTexts: textCounts(frame),
+        triggerSeq: null,
+        timer: null,
+        stopping: false,
+        stopQueued: false,
+        stopState: null,
+        stopTimer: null,
+      }
       this.turn = turn
       this.cycle = freshCycle()
       this.armTurnTimer(turn)
@@ -206,6 +225,16 @@ export class DirectChatSession implements ChatTransportSession {
     if (!turn) return
     this.endTurn(turn)
     turn.reject(new Error('ChatSession turn aborted'))
+  }
+
+  stop(turnId: string): void {
+    const turn = this.turn
+    if (!turn || turn.id !== turnId || turn.stopping) return
+    turn.stopping = true
+    turn.stopQueued = true
+    this.armStopTimer(turn)
+    const conn = this.conn
+    if (conn?.phase === 'ready') this.flushStop(conn, turn)
   }
 
   close(): void {
@@ -407,14 +436,17 @@ export class DirectChatSession implements ChatTransportSession {
     }
     switch (status) {
       case 'not_found':
+        this.flushStop(conn, turn)
         this.sendTurn(conn, turn)
         return
       case 'pending':
       case 'running':
+        this.flushStop(conn, turn)
         return
       case 'completed':
       case 'waiting_input':
-        turn.onEvent({ type: 'done', version: this.stableSeq })
+        turn.stopQueued = false
+        turn.onEvent(this.doneEvent(turn))
         this.finishTurn(turn)
         return
       case 'failed':
@@ -435,11 +467,16 @@ export class DirectChatSession implements ChatTransportSession {
       this.armTurnTimer(turn)
       return
     }
+    if (frame.type === 'abort_ack') {
+      const ack = parseAbortAck(frame)
+      if (ack && ack.turn_id === turn.id) this.onAbortAck(turn, ack.state)
+      return
+    }
     if (frame.type === 'turn_end') {
       if (frame.turn_id !== turn.id) return
       const resumeSeq = terminalResumeSeq(frame)
       if (resumeSeq !== null) this.stableSeq = resumeSeq
-      turn.onEvent({ type: 'done', version: this.stableSeq })
+      turn.onEvent(this.doneEvent(turn, frame.reason))
       this.finishTurn(turn)
       return
     }
@@ -498,6 +535,13 @@ export class DirectChatSession implements ChatTransportSession {
     const code = typeof frame.code === 'string' ? frame.code : ''
     const turn = this.turn
     if (turn && typeof frame.turn_id === 'string' && frame.turn_id !== turn.id) return
+    if (code === 'turn_busy') {
+      if (turn && frame.turn_id === turn.id) {
+        const message = typeof frame.message === 'string' ? frame.message : 'A turn is already running.'
+        this.failTurn(new ChatTurnError('busy', message))
+      }
+      return
+    }
     if (code === 'invalid_cursor') {
       void this.reloadCursor(conn)
       return
@@ -737,6 +781,40 @@ export class DirectChatSession implements ChatTransportSession {
     this.sentTurnIds.add(turn.id)
   }
 
+  private flushStop(conn: Connection, turn: OpenTurn): void {
+    if (!turn.stopQueued) return
+    if (!this.sendJson(conn, { type: 'abort', turn_id: turn.id })) return
+    turn.stopQueued = false
+  }
+
+  private armStopTimer(turn: OpenTurn): void {
+    this.clearTimer(turn.stopTimer)
+    turn.stopTimer = setTimeout(() => {
+      turn.stopTimer = null
+      if (this.closed || this.turn !== turn) return
+      turn.stopQueued = true
+      const conn = this.conn
+      if (conn) this.replaceConnection(conn, 'abort_timeout')
+    }, STOP_ACK_MS)
+  }
+
+  private onAbortAck(turn: OpenTurn, state: 'stopping' | 'ended' | 'unknown'): void {
+    this.clearTimer(turn.stopTimer)
+    turn.stopTimer = null
+    turn.stopQueued = false
+    if (state === 'unknown') {
+      turn.onEvent({ type: 'done', version: this.stableSeq })
+      this.finishTurn(turn)
+      return
+    }
+    turn.stopState = state
+  }
+
+  private doneEvent(turn: OpenTurn, reason?: unknown): DoneEvent {
+    const stopped = turn.stopState !== 'ended' && (turn.stopState === 'stopping' || reason === 'aborted')
+    return stopped ? { type: 'done', version: this.stableSeq, stopped: true } : { type: 'done', version: this.stableSeq }
+  }
+
   private sendJson(conn: Connection, value: unknown): boolean {
     const socket = conn.socket
     if (!socket || socket.readyState !== SOCKET_OPEN) return false
@@ -761,6 +839,9 @@ export class DirectChatSession implements ChatTransportSession {
     if (this.turn === turn) this.turn = null
     this.clearTimer(turn.timer)
     turn.timer = null
+    this.clearTimer(turn.stopTimer)
+    turn.stopTimer = null
+    turn.stopQueued = false
     this.applyRefresh()
     if (this.wanted()) return
     this.clearReconnectTimer()
