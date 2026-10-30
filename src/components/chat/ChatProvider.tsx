@@ -29,6 +29,7 @@ import { applyIfCurrent, createLoadGenerations } from '../../lib/chat/switch-loa
 import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
 import { logger } from '../../lib/logger'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
+import { conflictVersion, isVersionConflict, resolveConflict } from '../../lib/chat/resync-409'
 import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
 
 let localIdCounter = 0
@@ -42,14 +43,21 @@ async function resyncOn409(
   userId: string,
   token: string | null,
   updateEntry: (chatId: string, mut: (entry: ChatEntry) => ChatEntry) => void,
+  turnId: string,
+  outboundMessages: ChatMessage[],
 ): Promise<boolean> {
-  const error = err as { status?: number; data?: { version?: number | null } }
-  if (error?.status !== 409) return false
+  if (!isVersionConflict(err)) return false
   try {
-    const envelope = await chatApi.get(chatId, userId, error.data?.version ?? 0, token) as unknown as ChatHistoryEnvelope
+    const envelope = await chatApi.get(chatId, userId, conflictVersion(err), token) as unknown as ChatHistoryEnvelope
     const decoded = decodeChatHistory(envelope)
-    updateEntry(chatId, entry => ({ ...entry, version: decoded.resumeSeq, messages: decoded.messages }))
-    return true
+    const decision = resolveConflict([], decoded.messages, turnId, outboundMessages)
+    updateEntry(chatId, entry => ({
+      ...entry,
+      version: decoded.resumeSeq,
+      messages: resolveConflict(entry.messages, decoded.messages, turnId, outboundMessages).messages,
+      retryTurn: decision.retryTurn,
+    }))
+    return decision.ok
   } catch {
     return false
   }
@@ -344,7 +352,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       stampCursor(expectedChatId, session)
       updateEntry(expectedChatId, entry => applyTurnFailure(entry, err, { turnId: uiTurnId, messages: outboundMessages }))
-      const resynced = await resyncOn409(err, expectedChatId, userId, getToken(), updateEntry)
+      const resynced = await resyncOn409(err, expectedChatId, userId, getToken(), updateEntry, uiTurnId, outboundMessages)
       return { chatId: expectedChatId, ok: resynced }
     }
   }, [getToken, stampCursor, updateEntry, user])
