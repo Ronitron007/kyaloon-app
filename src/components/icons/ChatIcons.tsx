@@ -1,4 +1,4 @@
-import Svg, { Circle, Path } from 'react-native-svg'
+import Svg, { Circle, Path, Rect } from 'react-native-svg'
 
 export interface IconProps {
   color: string | undefined
@@ -41,6 +41,14 @@ export function MoreIcon({ color, size = 24 }: IconProps) {
 
 export function SendIcon(props: IconProps) {
   return <LineIcon {...props} paths={['M12 19V5.5', 'M6 11.5l6-6 6 6']} />
+}
+
+export function StopIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
+      <Rect x={7} y={7} width={10} height={10} rx={2} />
+    </Svg>
+  )
 }
 
 export function DraftIcon(props: IconProps) {

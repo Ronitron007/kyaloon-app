@@ -124,6 +124,8 @@ export function ChatScreen() {
     sendMessage,
     submitMcqAnswers,
     retryLastTurn,
+    stopTurn,
+    canStopActive,
     switchConversation,
     createConversation,
     endActiveChat,
@@ -147,7 +149,9 @@ export function ChatScreen() {
     if (agentCovers) setSheetProductId(null)
   }, [agentCovers])
   const state = composerStateOf(activeEntry, lock, { initialized: isInitialized, authLoading: loading })
+  const showStop = state.action === 'stop' && canStopActive
   const composerDisabled = state.send === 'disabled'
+  const composerEditable = state.action === 'stop' && !canStopActive ? false : state.editable
   const placeholder = activeEntry.chatEnded ? 'This chat has ended' : lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
   const lastUserFailed = [...messages].reverse().find(message => message.role === 'user')?.status === 'error'
   const lastMessage = messages[messages.length - 1]
@@ -271,7 +275,12 @@ export function ChatScreen() {
                       {group.map((part, partIndex) => {
                         if (typeof part.content === 'string' && part.role === 'assistant') {
                           if (part.kind === 'reasoning') return null
-                          return <ChatMarkdown key={part.id ?? partIndex} content={part.content} />
+                          return (
+                            <View key={part.id ?? partIndex}>
+                              <ChatMarkdown content={part.content} />
+                              {part.stopped ? <Text className="text-xs text-muted">Stopped</Text> : null}
+                            </View>
+                          )
                         }
                         return <ChatTool key={part.id ?? partIndex} message={part} pendingId={activeEntry.pendingToolUseId} onSend={composerDisabled ? undefined : text => { void sendMessage(text) }} tap={tap} />
                       })}
@@ -327,6 +336,9 @@ export function ChatScreen() {
               <PageReturnBar activeChatId={activeChatId} />
               <ChatComposer
                 disabled={composerDisabled}
+                editable={composerEditable}
+                action={showStop ? 'stop' : 'send'}
+                onStop={stopTurn}
                 placeholder={placeholder}
                 onSend={(text, opts) => { void sendMessage(text, opts) }}
                 draftKey={draftKeyFor(activeChatId)}

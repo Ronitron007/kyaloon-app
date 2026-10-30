@@ -26,7 +26,10 @@ import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/hist
 import { entryFromHistory } from '../../lib/chat/history-entry'
 import { makeEmptyEntry, reduceEntry, reduceRunEvent } from '../../lib/chat/reduce-entry'
 import { applyIfCurrent, createLoadGenerations } from '../../lib/chat/switch-load'
-import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
+import { draftKeyFor, putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
+import { ChatTurnError } from '../../lib/chat/stream/DirectChatSession'
+import { canStop, runningTurnIdOf } from '../../lib/chat/stop-turn'
+import { logTurnSettled, takeBusyDraft } from '../../lib/chat/turn-settle'
 import { logger } from '../../lib/logger'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
 import { conflictVersion, isVersionConflict, resolveConflict } from '../../lib/chat/resync-409'
@@ -80,6 +83,8 @@ interface ChatContextType {
   submitToolUse: (content: ToolUseContent) => Promise<{ ok: boolean }>
   submitMcqAnswers: (toolUseId: string, answers: MCQAnswer[]) => Promise<void>
   retryLastTurn: () => Promise<void>
+  stopTurn: () => void
+  canStopActive: boolean
   switchConversation: (chatId: string) => Promise<void>
   createConversation: () => void
   endActiveChat: () => void
@@ -300,6 +305,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     updateEntry(chatId, entry => ({ ...entry, version: Math.max(entry.version, session.confirmedSeq) }))
   }, [updateEntry])
 
+  const saveDraft = useCallback((key: string, draft: ChatDraft | null) => {
+    draftsRef.current = putDraft(draftsRef.current, key, draft)
+    setDrafts(draftsRef.current)
+  }, [])
+
   const runTurn = useCallback(async (
     chatId: string,
     userId: string,
@@ -309,6 +319,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     opts: { emitChatMeta: boolean; category?: string },
   ): Promise<{ chatId: string; ok: boolean }> => {
     let expectedChatId = chatId
+    let stopped = false
     const session = chatApi.getSession(chatId, userId, getToken())
     try {
       await session.send({
@@ -345,17 +356,28 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           }
           return
         }
+        if (event.type === 'done' && event.stopped === true) stopped = true
         updateEntry(expectedChatId, entry => reduceEntry(entry, event, uiTurnId))
       })
       stampCursor(expectedChatId, session)
+      if (stopped) logTurnSettled(logger, { turnId: uiTurnId, stopped: true, busy: false })
       return { chatId: expectedChatId, ok: true }
     } catch (err) {
       stampCursor(expectedChatId, session)
+      if (err instanceof ChatTurnError && err.kind === 'busy') {
+        const taken = takeBusyDraft(chatsRef.current.get(expectedChatId) ?? makeEmptyEntry(), uiTurnId)
+        if (taken) {
+          setEntry(expectedChatId, taken.entry)
+          saveDraft(draftKeyFor(expectedChatId), { html: taken.draft, text: taken.draft })
+        }
+        logTurnSettled(logger, { turnId: uiTurnId, stopped: false, busy: true })
+        return { chatId: expectedChatId, ok: false }
+      }
       updateEntry(expectedChatId, entry => applyTurnFailure(entry, err, { turnId: uiTurnId, messages: outboundMessages }))
       const resynced = await resyncOn409(err, expectedChatId, userId, getToken(), updateEntry, uiTurnId, outboundMessages)
       return { chatId: expectedChatId, ok: resynced }
     }
-  }, [getToken, stampCursor, updateEntry, user])
+  }, [getToken, saveDraft, setEntry, stampCursor, updateEntry, user])
 
   const sendMessageToChat = useCallback(async (
     chatId: string,
@@ -572,17 +594,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     updateEntry(activeChatId, entry => ({ ...entry, isStreaming: false, pendingToolUseId: null, chatEnded: true }))
   }, [activeChatId, currentUserId, updateEntry])
 
-  const saveDraft = useCallback((key: string, draft: ChatDraft | null) => {
-    draftsRef.current = putDraft(draftsRef.current, key, draft)
-    setDrafts(draftsRef.current)
-  }, [])
-
   const loadDraft = useCallback((key: string) => draftsRef.current.get(key), [])
+
+  const stopTurn = useCallback(() => {
+    const userId = currentUserId()
+    if (!activeChatId || !userId) return
+    const turnId = runningTurnIdOf(chatsRef.current.get(activeChatId) ?? makeEmptyEntry())
+    if (!turnId) return
+    chatApi.peekSession(activeChatId, userId)?.stop?.(turnId)
+  }, [activeChatId, currentUserId])
 
   const activeEntry = useMemo(
     () => (activeChatId ? chats.get(activeChatId) ?? makeEmptyEntry() : makeEmptyEntry()),
     [activeChatId, chats],
   )
+
+  const canStopActive = useMemo(() => {
+    if (!activeChatId || !userId || runningTurnIdOf(activeEntry) === null) return false
+    return canStop(activeEntry, chatApi.peekSession(activeChatId, userId))
+  }, [activeChatId, activeEntry, userId])
 
   const value = useMemo<ChatContextType>(() => ({
     chats,
@@ -599,6 +629,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     submitToolUse,
     submitMcqAnswers,
     retryLastTurn,
+    stopTurn,
+    canStopActive,
     switchConversation,
     createConversation,
     endActiveChat,
@@ -617,6 +649,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     submitToolUse,
     submitMcqAnswers,
     retryLastTurn,
+    stopTurn,
+    canStopActive,
     switchConversation,
     createConversation,
     endActiveChat,

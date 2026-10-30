@@ -204,6 +204,11 @@ export const chatApi = {
     return session
   },
 
+  peekSession: (chatId: string, userId: string): ChatTransportSession | undefined => {
+    const session = sessions.get(sessionKey(userId, chatId))
+    return session && !session.isClosed ? session : undefined
+  },
+
   closeSession: (chatId: string, userId: string): void => {
     const key = sessionKey(userId, chatId)
     const session = sessions.get(key)
