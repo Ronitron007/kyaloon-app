@@ -730,14 +730,22 @@ export class DirectChatSession implements ChatTransportSession {
   }
 
   private sendTurn(conn: Connection, turn: OpenTurn): void {
+    if (!this.sendJson(conn, turn.frame)) {
+      this.lose(conn, { kind: 'transient' })
+      return
+    }
     this.sentTurnIds.add(turn.id)
-    this.sendJson(conn, turn.frame)
   }
 
-  private sendJson(conn: Connection, value: unknown): void {
+  private sendJson(conn: Connection, value: unknown): boolean {
+    const socket = conn.socket
+    if (!socket || socket.readyState !== SOCKET_OPEN) return false
     try {
-      conn.socket?.send(JSON.stringify(value))
-    } catch {}
+      socket.send(JSON.stringify(value))
+      return true
+    } catch {
+      return false
+    }
   }
 
   private armTurnTimer(turn: OpenTurn): void {
