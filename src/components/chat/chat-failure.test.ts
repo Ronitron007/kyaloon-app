@@ -40,8 +40,8 @@ describe('shouldForgetLastChat', () => {
     expect(shouldForgetLastChat(new ChatHttpError(403, 'not_owner', false))).toBe(true)
   })
 
-  it('keeps the legacy behavior: any other error forgets it', () => {
-    expect(shouldForgetLastChat(Object.assign(new Error('Chat API error: 500'), { status: 500 }))).toBe(true)
+  it('keeps the saved chat for an error that is not a 403 or 404 ChatHttpError', () => {
+    expect(shouldForgetLastChat(Object.assign(new Error('Chat API error: 500'), { status: 500 }))).toBe(false)
   })
 })
 
