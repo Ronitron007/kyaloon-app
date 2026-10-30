@@ -249,6 +249,7 @@ export interface ChatEntry {
   needsReload: boolean
   chatEnded: boolean
   loadError: 'not_found' | 'forbidden' | 'unavailable' | null
+  isLoading?: boolean
 }
 
 export interface ChatProductContext {

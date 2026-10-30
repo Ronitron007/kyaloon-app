@@ -24,6 +24,7 @@ import { PageReturnBar } from '../agent/PageReturnBar'
 import { StartCard } from '../agent/StartCard'
 import { ChatHeader } from './ChatHeader'
 import { ChatMarkdown } from './ChatMarkdown'
+import { composerStateOf } from './composer-state'
 import { useChatContext } from './ChatProvider'
 import { ChatComposer } from './composer/ChatComposer'
 import { HistoryDrawer } from './HistoryDrawer'
@@ -145,7 +146,8 @@ export function ChatScreen() {
   useEffect(() => {
     if (agentCovers) setSheetProductId(null)
   }, [agentCovers])
-  const composerDisabled = !isInitialized || loading || activeEntry.isStreaming || activeEntry.chatEnded || Boolean(activeEntry.pendingToolUseId) || lock !== null
+  const state = composerStateOf(activeEntry, lock, { initialized: isInitialized, authLoading: loading })
+  const composerDisabled = state.send === 'disabled'
   const placeholder = activeEntry.chatEnded ? 'This chat has ended' : lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
   const lastUserFailed = [...messages].reverse().find(message => message.role === 'user')?.status === 'error'
   const lastMessage = messages[messages.length - 1]

@@ -25,6 +25,7 @@ import type { ChatStreamEvent } from '../../lib/chat/stream/events'
 import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/history-decode'
 import { entryFromHistory } from '../../lib/chat/history-entry'
 import { makeEmptyEntry, reduceEntry, reduceRunEvent } from '../../lib/chat/reduce-entry'
+import { applyIfCurrent, createLoadGenerations } from '../../lib/chat/switch-load'
 import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
 import { logger } from '../../lib/logger'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
@@ -103,6 +104,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   getTokenRef.current = getToken
   const chatsRef = useRef(chats)
   chatsRef.current = chats
+  const loadGenerations = useRef(createLoadGenerations())
   const sendGuard = useRef(false)
   const userId = user?.id ?? null
 
@@ -163,16 +165,38 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         } catch {}
 
         const lastId = await readLastActiveChat(user.id)
-        if (lastId) {
+        if (lastId && !cancelled) {
+          const gen = loadGenerations.current.begin(lastId)
+          updateEntry(lastId, entry => ({ ...entry, isLoading: true }))
+          const releaseStartupLoad = () => {
+            setChats(prev => {
+              const next = new Map(prev)
+              const current = next.get(lastId)
+              if (!current) return prev
+              const finished = { ...current, isLoading: false }
+              if (finished.messages.length === 0 && finished.version === 0 && !finished.loadError && !finished.chatEnded) next.delete(lastId)
+              else next.set(lastId, finished)
+              return next
+            })
+          }
           try {
             const envelope = await chatApi.get(lastId, user.id, 0, token) as unknown as ChatHistoryEnvelope
             const decoded = decodeChatHistory(envelope)
-            if (!cancelled) {
-              setEntry(lastId, entryFromHistory(decoded))
+            applyIfCurrent(loadGenerations.current, lastId, gen, () => {
+              if (cancelled) {
+                releaseStartupLoad()
+                return
+              }
+              setEntry(lastId, { ...entryFromHistory(decoded), isLoading: false })
               setActiveChatId(lastId)
-            }
+            })
           } catch (error: unknown) {
+            applyIfCurrent(loadGenerations.current, lastId, gen, () => {
+              releaseStartupLoad()
+            })
             if (!cancelled && shouldForgetLastChat(error)) await forgetLastActiveChat()
+          } finally {
+            loadGenerations.current.end(lastId, gen)
           }
         }
       }
@@ -182,7 +206,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     void init()
     return () => { cancelled = true }
-  }, [userId, authLoading, setEntry])
+  }, [userId, authLoading, setEntry, updateEntry])
 
   useEffect(() => {
     if (authLoading) return
@@ -243,15 +267,26 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [isInitialized, preconnectActive])
 
   const reloadEntry = useCallback(async (chatId: string, userId: string): Promise<ChatEntry | null> => {
+    const gen = loadGenerations.current.begin(chatId)
+    updateEntry(chatId, entry => ({ ...entry, isLoading: true }))
     try {
       const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
-      const next = entryFromHistory(decodeChatHistory(envelope))
-      setEntry(chatId, next)
-      return next
+      const next = { ...entryFromHistory(decodeChatHistory(envelope)), isLoading: false }
+      let applied: ChatEntry | null = null
+      applyIfCurrent(loadGenerations.current, chatId, gen, () => {
+        applied = next
+        setEntry(chatId, next)
+      })
+      return applied
     } catch {
+      applyIfCurrent(loadGenerations.current, chatId, gen, () => {
+        updateEntry(chatId, entry => ({ ...entry, isLoading: false }))
+      })
       return null
+    } finally {
+      loadGenerations.current.end(chatId, gen)
     }
-  }, [getToken, setEntry])
+  }, [getToken, setEntry, updateEntry])
 
   const stampCursor = useCallback((chatId: string, session: { confirmedSeq: number }) => {
     updateEntry(chatId, entry => ({ ...entry, version: Math.max(entry.version, session.confirmedSeq) }))
@@ -493,13 +528,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     const userId = currentUserId()
     if (!userId) return
+    const gen = loadGenerations.current.begin(chatId)
+    updateEntry(chatId, entry => ({ ...entry, isLoading: true }))
     try {
       const envelope = await chatApi.get(chatId, userId, 0, getToken()) as unknown as ChatHistoryEnvelope
-      setEntry(chatId, entryFromHistory(decodeChatHistory(envelope)))
+      const next = { ...entryFromHistory(decodeChatHistory(envelope)), isLoading: false }
+      applyIfCurrent(loadGenerations.current, chatId, gen, () => {
+        setEntry(chatId, next)
+      })
     } catch (error: unknown) {
-      setEntry(chatId, { ...makeEmptyEntry(), loadError: loadErrorFor(error) })
+      applyIfCurrent(loadGenerations.current, chatId, gen, () => {
+        setEntry(chatId, { ...makeEmptyEntry(), loadError: loadErrorFor(error), isLoading: false })
+      })
+    } finally {
+      loadGenerations.current.end(chatId, gen)
     }
-  }, [chats, currentUserId, getToken, setEntry, user])
+  }, [chats, currentUserId, getToken, setEntry, updateEntry, user])
 
   const createConversation = useCallback(() => {
     const previousDraft = draftChatIdRef.current
