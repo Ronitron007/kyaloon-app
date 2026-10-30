@@ -8,7 +8,6 @@ export function composerStateOf(
 ): { send: 'enabled' | 'disabled'; editable: boolean; action: 'send' | 'stop' } {
   const blocked = !env.initialized
     || env.authLoading
-    || entry.chatEnded
     || Boolean(entry.pendingToolUseId)
     || lock !== null
     || entry.isLoading === true

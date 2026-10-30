@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useCSSVariable } from 'uniwind'
 import { useAuth } from '../../lib/auth-context'
 import type { AgentStep } from '../../lib/chat/agent-steps'
-import { canEndChat, chatTitle, draftKeyFor, isChatDirty } from '../../lib/chat/chat-shell'
+import { chatTitle, draftKeyFor, isChatDirty } from '../../lib/chat/chat-shell'
 import type { ChatMessage, ToolUseContent, UserProfile } from '../../lib/chat-types'
 import { cssColor } from '../../lib/css-color'
 import { COMPOSER_LOCK_COPY } from '../agent/agent-ui-copy'
@@ -128,7 +128,6 @@ export function ChatScreen() {
     canStopActive,
     switchConversation,
     createConversation,
-    endActiveChat,
   } = useChatContext()
   const [sheetProductId, setSheetProductId] = useState<string | null>(null)
   const [background] = useCSSVariable(['--color-background']).map(cssColor)
@@ -152,7 +151,7 @@ export function ChatScreen() {
   const showStop = state.action === 'stop' && canStopActive
   const composerDisabled = state.send === 'disabled'
   const composerEditable = state.action === 'stop' && !canStopActive ? false : state.editable
-  const placeholder = activeEntry.chatEnded ? 'This chat has ended' : lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
+  const placeholder = lock === null ? 'Ask anything' : COMPOSER_LOCK_COPY[lock]
   const lastUserFailed = [...messages].reverse().find(message => message.role === 'user')?.status === 'error'
   const lastMessage = messages[messages.length - 1]
   const awaitingResponse = activeEntry.isStreaming && (() => {
@@ -206,10 +205,8 @@ export function ChatScreen() {
           <ChatHeader
             title={chatTitle(conversations, activeChatId)}
             showNewChat={isChatDirty(activeChatId, activeEntry)}
-            canEndChat={canEndChat(activeEntry)}
             onNewChat={createConversation}
             onOpenHistory={openHistory}
-            onEndChat={endActiveChat}
           />
 
           {!isInitialized || loading ? (
@@ -328,11 +325,6 @@ export function ChatScreen() {
                 </View>
               ) : null}
 
-              {activeEntry.chatEnded ? (
-                <Button variant="ghost" className="mx-4 mt-2" onPress={createConversation}>
-                  <Button.Label>Start a new chat</Button.Label>
-                </Button>
-              ) : null}
               <PageReturnBar activeChatId={activeChatId} />
               <ChatComposer
                 disabled={composerDisabled}
@@ -342,7 +334,6 @@ export function ChatScreen() {
                 placeholder={placeholder}
                 onSend={(text, opts) => { void sendMessage(text, opts) }}
                 draftKey={draftKeyFor(activeChatId)}
-            ended={activeEntry.chatEnded}
                 loadDraft={loadDraft}
                 saveDraft={saveDraft}
               />

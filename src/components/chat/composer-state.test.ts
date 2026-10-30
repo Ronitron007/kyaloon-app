@@ -37,13 +37,8 @@ describe('composerStateOf', () => {
     expect(composerStateOf(entry({ isStreaming: true }), 'shopping', idleEnv)).toEqual(closed)
   })
 
-  it('offers send, not stop, while streaming with a pending question or an ended chat', () => {
+  it('offers send, not stop, while streaming with a pending question', () => {
     expect(composerStateOf(entry({ isStreaming: true, pendingToolUseId: 't' }), null, idleEnv)).toEqual(closed)
-    expect(composerStateOf(entry({ isStreaming: true, chatEnded: true }), null, idleEnv)).toEqual(closed)
-  })
-
-  it('disables send and editing after the chat has ended', () => {
-    expect(composerStateOf(entry({ chatEnded: true }), null, idleEnv)).toEqual(closed)
   })
 
   it('disables send and editing while a tool use is pending', () => {
