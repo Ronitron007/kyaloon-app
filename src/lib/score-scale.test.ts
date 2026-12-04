@@ -19,4 +19,25 @@ describe('score scale', () => {
     expect(scoreTone(3.4, 'v2')).toBe('gold')
     expect(scoreTone(2.4, null)).toBe('red')
   })
+
+  it('gives a score the tone of the number that it shows, so one shown number has one tone', () => {
+    const shown = (score: number, rubricVersion: string | null) => [scoreOutOf(score, rubricVersion), scoreTone(score, rubricVersion)]
+    expect([
+      shown(6.95, 'v3'),
+      shown(7, 'v3'),
+      shown(6.94, 'v3'),
+      shown(5.95, 'v3'),
+      shown(4.95, 'v3'),
+      shown(3.45, 'v2'),
+      shown(3.44, 'v2'),
+    ]).toEqual([
+      ['7.0 out of 10', 'green'],
+      ['7.0 out of 10', 'green'],
+      ['6.9 out of 10', 'gold'],
+      ['6.0 out of 10', 'gold'],
+      ['5.0 out of 10', 'orange'],
+      ['3.5 out of 5', 'green'],
+      ['3.4 out of 5', 'gold'],
+    ])
+  })
 })
