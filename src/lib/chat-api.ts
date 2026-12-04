@@ -9,6 +9,7 @@ import { createAgentBinding, type AgentFactory } from './chat/agent-binding'
 import { createChatAuth, type AuthSource, type AuthSourceResult } from './chat/auth-coordinator'
 import { ChatHttpError } from './chat/direct-http'
 import { createChatSocket } from './chat/socket'
+import { logger } from './logger'
 import { resolveChatTransport } from './chat/transport-config'
 import { ChatSession } from './chat/stream/ChatSession'
 import type { ChatTransportSession } from './chat/stream/ChatTransportSession'
@@ -34,7 +35,7 @@ const chatTransport = resolveChatTransport({
   apiBase: apiBase(),
   isDev: typeof __DEV__ !== 'undefined' && __DEV__,
 })
-if (chatTransport.kind === 'invalid') console.error('chat_transport.invalid', { reason: chatTransport.reason })
+if (chatTransport.kind === 'invalid') logger.error('chat_transport.invalid', { reason: chatTransport.reason })
 
 function fromSupabase(session: Session | null, error: AuthError | null): AuthSourceResult {
   if (session) {
@@ -143,7 +144,7 @@ function makeSession(chatId: string, userId: string, authToken?: string | null):
       lifecycle: appLifecycle,
       onAuthFailed: () => { onChatAuthFailed?.() },
       onChatIdChange,
-      log: (event, fields) => { console.info(event, fields) },
+      log: (event, fields) => { logger.info(event, fields) },
       agent: () => agents.current(userId),
       onRunEvent: (id, event, runId) => { onChatRunEvent?.(id, event, runId) },
     })

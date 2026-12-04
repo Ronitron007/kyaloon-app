@@ -90,6 +90,27 @@ describe('the answer card (render_answer_card)', () => {
   })
 })
 
+describe('product render streaming', () => {
+  it('stops the skeleton on product_render cards of the finished turn only', () => {
+    const other = reduceEntry(makeEmptyEntry(), { type: 'render_start', tool_use_id: 'other', component: 'render_products', seq: 2 }, 'turn-other')
+    const otherCard = other.messages[0]
+    let entry = withMessages([otherCard, localUser])
+    entry = reduceEntry(entry, { type: 'render_start', tool_use_id: 'p1', component: 'render_products', seq: 5 }, T)
+    entry = reduceEntry(entry, { type: 'done', version: 9 }, T)
+    expect(entry.version).toBe(9)
+    expect(entry.messages[0]).toBe(otherCard)
+    expect(entry.messages[0]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'other', streaming: true })
+    expect(entry.messages[2]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'p1', products: [], streaming: false })
+  })
+
+  it('stops the skeleton when the turn ends with an error', () => {
+    let entry = withMessages([localUser])
+    entry = reduceEntry(entry, { type: 'render_start', tool_use_id: 'p1', component: 'render_products', seq: 5 }, T)
+    entry = reduceEntry(entry, { type: 'error', message: 'boom', recoverable: false }, T)
+    expect(entry.messages[1]?.content).toMatchObject({ tool_type: 'product_render', tool_use_id: 'p1', streaming: false })
+  })
+})
+
 describe('reduceRunEvent (N21-D53)', () => {
   it('adds the text of a run to a loaded chat under the run turn_id, and leaves a chat that is not loaded alone', () => {
     const chats = new Map([['chat-1', withMessages([history])]])

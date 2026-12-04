@@ -64,7 +64,7 @@ function ProductDetails({ product }: { product: ChatProductContext }) {
       <View className="flex-row gap-4">
         {product.image_url ? <Image source={{ uri: product.image_url }} className="w-20 h-20 rounded-lg bg-background" /> : null}
         <View className="flex-1 gap-1">
-          <Text className="text-xs text-field-placeholder">{product.brand}</Text>
+          <Text className="text-xs text-muted">{product.brand}</Text>
           <BottomSheet.Title>{product.product_name}</BottomSheet.Title>
           {price != null ? <Text className="text-foreground">₹{price}</Text> : null}
         </View>

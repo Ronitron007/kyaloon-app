@@ -1,6 +1,11 @@
 import type { ReactElement } from 'react'
-import { Redirect, useLocalSearchParams } from 'expo-router'
+import { Redirect, useLocalSearchParams, type ErrorBoundaryProps } from 'expo-router'
+import { ErrorFallback } from '../../src/components/ErrorFallback'
 import { RunScreen } from '../../src/components/agent/RunScreen'
+
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <ErrorFallback error={props.error} retry={props.retry} where="task" />
+}
 
 export default function TaskRoute(): ReactElement {
   const { id } = useLocalSearchParams<{ id: string }>()

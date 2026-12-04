@@ -1,6 +1,7 @@
 import * as Crypto from 'expo-crypto'
 import { AgentBrowserModule } from '../../../modules/agent-browser'
 import { appLifecycle } from '../../lib/app-lifecycle'
+import { logger } from '../../lib/logger'
 import { refreshAgentSessions } from '../../lib/chat-api'
 import { createAgentBrowser } from '../browser/agentBrowser'
 import { createAgentClient, type AgentClient } from './index'
@@ -21,6 +22,6 @@ export function createProductionAgent(userId: string, openChat: (chatId: string)
     now: Date.now,
     openChat,
     refresh: () => refreshAgentSessions(userId),
-    log: (event, fields) => console.info(event, fields),
+    log: (event, fields) => { logger.info(event, fields) },
   })
 }

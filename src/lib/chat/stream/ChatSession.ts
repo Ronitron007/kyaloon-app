@@ -1,5 +1,6 @@
 import type { ChatStreamEvent } from './events'
 import type { ChatTransportSession, ChatTransportSendRequest } from './ChatTransportSession'
+import { logger } from '../../logger'
 import {
   buildWorkerChatWsUrl,
   buildWorkerTurnFrame,
@@ -82,7 +83,7 @@ export class ChatSession implements ChatTransportSession {
     this.onAuthFailed = deps.onAuthFailed
     this.socketOptions = deps.socketOptions
     this.sessionOpenedAtMs = Date.now()
-    console.info('chat_ws.session_open', { chat_id: this.chatId, user_id: this.userId })
+    logger.info('chat_ws.session_open', { chat_id: this.chatId, user_id: this.userId })
   }
 
   get isOpen(): boolean { return this.socket?.readyState === 1 }
@@ -150,7 +151,7 @@ export class ChatSession implements ChatTransportSession {
     const blockType = block && typeof block === 'object' && 'type' in block
       ? (block as { type?: unknown }).type
       : undefined
-    console.info('chat_ws.frame', { type: raw.type, seq: raw.seq, turn_id: raw.turn_id, block_type: blockType })
+    logger.debug('chat_ws.frame', { type: raw.type, seq: raw.seq, turn_id: raw.turn_id, block_type: blockType })
   }
 
   private clearSentinelWatchdog(): void {
@@ -218,7 +219,7 @@ export class ChatSession implements ChatTransportSession {
           clearTimeout(this.currentTurnTimeoutId)
           this.currentTurnTimeoutId = null
         }
-        console.info('chat_ws.turn_complete', {
+        logger.info('chat_ws.turn_complete', {
           chat_id: this.chatId,
           turn_id: resolvedTurnId,
           duration_ms: this.currentTurnStartMs !== null ? Date.now() - this.currentTurnStartMs : undefined,
@@ -239,7 +240,7 @@ export class ChatSession implements ChatTransportSession {
           this.currentTurnTimeoutId = null
         }
         if (this.retryAttempt > 0) {
-          console.info('chat_ws.reconnect_exhausted', { chat_id: this.chatId, attempts: this.retryAttempt })
+          logger.info('chat_ws.reconnect_exhausted', { chat_id: this.chatId, attempts: this.retryAttempt })
         }
         this._isClosed = true
         try { this.socket?.close() } catch {}
@@ -285,7 +286,7 @@ export class ChatSession implements ChatTransportSession {
             this.armSentinelWatchdog(socket)
             renewTurnTimeout()
             if (isReconnect) {
-              console.info('chat_ws.reconnect_success', {
+              logger.info('chat_ws.reconnect_success', {
                 chat_id: this.chatId,
                 attempt: this.retryAttempt,
                 duration_ms: this.currentReconnectStartMs !== null ? Date.now() - this.currentReconnectStartMs : undefined,
@@ -428,7 +429,7 @@ export class ChatSession implements ChatTransportSession {
           this.currentReconnectStartMs = Date.now()
           setTimeout(() => {
             if (!this._inFlight) return
-            console.info('chat_ws.reconnect_attempt', {
+            logger.info('chat_ws.reconnect_attempt', {
               chat_id: this.chatId,
               attempt: this.retryAttempt,
               reason: 'transport_close',
@@ -562,7 +563,7 @@ export class ChatSession implements ChatTransportSession {
   }
 
   close(): void {
-    console.info('chat_ws.session_close', {
+    logger.info('chat_ws.session_close', {
       chat_id: this.chatId,
       reason: 'explicit',
       turns_served: this.turnsServed,

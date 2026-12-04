@@ -70,7 +70,7 @@ export default function BrowserLab() {
 
   if (!__DEV__) return <Redirect href="/" />
   const viewStore = labViewStore(productionAgent, dataStoreId)
-  if (productionAgent !== null) return <Text style={{ padding: 12, color: 'red' }}>{LAB_BLOCKED_TEXT}</Text>
+  if (productionAgent !== null) return <Text className="text-danger" style={{ padding: 12 }}>{LAB_BLOCKED_TEXT}</Text>
 
   async function run(head: string, body: () => Promise<string[]>) {
     lastReply.current = ''

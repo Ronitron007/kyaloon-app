@@ -31,7 +31,7 @@ Give the app one maintained React Native component kit with the Kyaloon palette.
 
 - New screens and features. Other nodes own them.
 - The chat composer field. Node 04b owns it.
-- Dark mode. The app is light only (`app.json`: `userInterfaceStyle: light`).
+- Dark mode. The app follows the system appearance (light and dark). Palette: Forest & Cream (owner, 2026-10-29).
 - Web code of any kind (owner, 2026-10-02: React Native only).
 
 ## 2. What exists (survey, 2026-10-02)
@@ -106,7 +106,7 @@ Setup: a scratch copy of kyaloon-app at `5018827`, outside the repo. It runs Exp
 
 - R7. `global.css` imports `tailwindcss`, `uniwind`, and `heroui-native/styles`. It sets the values of table 5.1. The app palette (`theme.ts`) is the source. RealDose web fills only the gaps, as values. Copy no web code.
 - R8. Score colors are theme colors too: `score-green` #769B37, `score-gold` #d4a843, `score-orange` #EA7A0D, `score-red` #B42625, and their `-ink` versions. Product score badges use them.
-- R9. The app stays light. `app.json` keeps `userInterfaceStyle: light`, and the root layout calls `Uniwind.setTheme('light')`.
+- R9. The app follows the system appearance. `app.json` sets `userInterfaceStyle: automatic`. `global.css` sets light and dark values per Forest & Cream (section 5.1). Do not call `Uniwind.setTheme('light')`.
 - R10. Use the system font (SF Pro) for the MVP.
 
 ### 4.3 Move the current UI to the kit
@@ -124,27 +124,33 @@ Setup: a scratch copy of kyaloon-app at `5018827`, outside the repo. It runs Exp
 
 ## 5. Interfaces and shapes
 
-### 5.1 Theme values (light)
+### 5.1 Theme values (Forest & Cream, owner 2026-10-29)
 
-| HeroUI variable | Value | Source |
+Light and dark hex values live in `global.css`. The table lists the light roles from the app palette research.
+
+| HeroUI variable | Light | Dark |
 |---|---|---|
-| `--background` | #F6F3EA | app `cream` |
-| `--foreground` | #1C1C1A | app `ink` |
-| `--surface`, `--overlay` | #FFFFFF | app `card` |
-| `--surface-foreground`, `--overlay-foreground` | #1C1C1A | app `ink` |
-| `--default` | #F3F4F6 | RealDose `--secondary` (the app has no value) |
-| `--default-foreground` | #1C1C1A | app `ink` |
-| `--muted` | #4A4A48 | app `muted` |
-| `--field-placeholder` | #8B8B85 | app `faint` |
-| `--accent` | #1B4332 | app `brand` |
-| `--accent-foreground` | #FFFFFF | app `card` |
-| `--success` | #769B37 | RealDose `--color-score-green` (the app has no value) |
-| `--warning` | #8A5A12 | app `caution` |
-| `--danger` | #9B2C2C | app `danger` |
-| `--border`, `--separator` | #E5E1D6 | app `line` |
-| `--radius` | 0.75rem | RealDose `--radius` (the app has no value) |
+| `--background` | #F6F3EA | #121411 |
+| `--foreground` | #1C1C1A | #EEEBE2 |
+| `--surface`, `--overlay` | #FFFFFF | #1B1E1A / #262A25 |
+| `--surface-foreground`, `--overlay-foreground` | #1C1C1A | #EEEBE2 |
+| `--default` | #EFEBE0 | #242823 |
+| `--default-foreground` | #1C1C1A | #EEEBE2 |
+| `--muted` | #55534D | #B2AEA3 |
+| `--field-placeholder` | #706E67 | #8F8B81 |
+| `--field-border` | #8F8A7C | #6A6F67 |
+| `--accent` | #1B4332 | #8FCFA6 |
+| `--accent-foreground` | #FFFFFF | #0B2216 |
+| `--secondary` | #DCE9DF | #22392B |
+| `--secondary-foreground` | #1B4332 | #CFE7D7 |
+| `--success` | #3F6E1F | #A3C966 |
+| `--warning` | #8A5A12 | #E7B266 |
+| `--danger` | #9B2C2C | #F2A097 |
+| `--border` | #E5E1D6 | #2F342E |
+| `--separator` | #DDD8CB | #3A4039 |
+| `--radius` | 0.75rem | 0.75rem |
 
-The foreground on `--success`, `--warning`, and `--danger` is #FFFFFF.
+The foreground on `--success`, `--warning`, and `--danger` is #FFFFFF in light mode. Dark mode uses the paired dark foreground tokens in `global.css`.
 
 ### 5.2 Provider tree
 
@@ -154,9 +160,6 @@ import '../global.css'
 import { Stack } from 'expo-router'
 import { HeroUINativeProvider } from 'heroui-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { Uniwind } from 'uniwind'
-
-Uniwind.setTheme('light')
 
 export default function RootLayout() {
   return (
@@ -179,8 +182,8 @@ Node 04b adds its `KeyboardProvider` around `HeroUINativeProvider`. The HeroUI N
 
 ## 6. Behavior
 
-- Every screen shows the Kyaloon colors.
-- A phone in dark mode still shows the light Kyaloon colors.
+- Every screen shows the Kyaloon colors for the current system appearance.
+- A phone in dark mode shows the dark Forest & Cream palette.
 - Kit components keep their own press feedback, animations, and accessibility labels.
 
 | Failure | Expected result |
@@ -199,7 +202,7 @@ Node 04b adds its `KeyboardProvider` around `HeroUINativeProvider`. The HeroUI N
 - **AC1 (R1 to R3).** Given: a clean checkout. When: `npm ci` runs. Then: it passes with no `--force` and no `--legacy-peer-deps`. The lockfile has 15 rolldown binding entries.
 - **AC2 (R6, R16).** Given: the change. When: `npm run typecheck` runs. Then: it shows 0 errors.
 - **AC3 (R7, R12).** Given: any screen. When: it shows. Then: its colors come from table 5.1. The screen code has no hex color.
-- **AC4 (R9).** Given: a phone in dark mode. When: the app opens. Then: it shows the light Kyaloon colors.
+- **AC4 (R9).** Given: a phone in dark mode. When: the app opens. Then: it shows the dark Forest & Cream colors from `global.css`.
 - **AC5 (R11).** Given: the sign-in screen. When: it shows. Then: its buttons are kit `Button` components in the accent color.
 - **AC6 (R15).** Given: an SDK 58 simulator. When: a tester opens and closes the bottom sheet 10 times and shows 3 toasts. Then: the app does not crash.
 - **AC7 (R14).** Given: sign-in, chat send, and tool cards. When: a tester uses them. Then: they work as before.
@@ -226,7 +229,7 @@ Node 04b adds its `KeyboardProvider` around `HeroUINativeProvider`. The HeroUI N
 - **D5. `react-native-ui-lib` not tested.** It adds its own native module. HeroUI Native passed with no native module outside the SDK 58 list.
 - **D6. Expo UI is not the kit.** Its SwiftUI controls have no shared theme. A later node can use it for single native controls.
 - **D7. The app palette `theme.ts` is the source of table 5.1.** The app ships it today, and all screens use it. RealDose web fills only the gaps: `--default`, `--success`, `--radius`, and the score colors. Each value maps by meaning, for example `--accent` takes `brand`. Rejected: RealDose web values for every variable (the first version of v1 and v2), because they change the look of the app.
-- **D8. Light only.** The app is light only today.
+- **D8. System appearance.** The app supports light and dark. `userInterfaceStyle` is `automatic`. Palette: Forest & Cream (owner, 2026-10-29).
 - **D9. System font for the MVP.** The RealDose web fonts need font files in the app. A later node can add them if the owner asks.
 - **D10. The spike ran on a simulator (2.3), and R15 runs again in the build.** The real app has more screens than the test screen.
 - **D11. Delete `theme.ts` after the move.** One palette source is enough. Rejected: two palettes side by side.

@@ -36,8 +36,8 @@ function parseInline(text: string): ReactNode[] {
     if (earliest.index > 0) parts.push(remaining.slice(0, earliest.index))
     if (earliest.type === 'bold') parts.push(<Text key={key++} className="font-semibold">{earliest.inner}</Text>)
     else if (earliest.type === 'italic') parts.push(<Text key={key++} className="italic text-muted">{earliest.inner}</Text>)
-    else if (earliest.type === 'code') parts.push(<Text key={key++} className="font-mono bg-code text-[13px]">{earliest.inner}</Text>)
-    else parts.push(<Text key={key++} className="text-danger text-[10px] font-bold">{earliest.inner}</Text>)
+    else if (earliest.type === 'code') parts.push(<Text key={key++} className="font-mono bg-code text-sm">{earliest.inner}</Text>)
+    else parts.push(<Text key={key++} className="text-danger text-xs font-bold">{earliest.inner}</Text>)
     remaining = remaining.slice(earliest.index + earliest.length)
   }
   return parts
@@ -168,15 +168,15 @@ const BODY = 'text-base leading-6 text-foreground'
 
 const HEADING: Record<1 | 2 | 3, string> = {
   1: 'mt-1 mb-1.5 text-[26px] font-medium text-foreground',
-  2: 'mt-3.5 mb-1.5 text-xs font-bold tracking-[1.4px] uppercase text-accent',
-  3: 'mt-3.5 mb-1.5 text-[15px] font-bold text-foreground',
+  2: 'mt-3.5 mb-1.5 text-xs font-bold tracking-widest uppercase text-accent',
+  3: 'mt-3.5 mb-1.5 text-base font-bold text-foreground',
 }
 
 function Card({ label, body, action }: { label: string; body: string; action?: { title: string; onPress: () => void } }) {
   return (
-    <View className="my-2 p-3.5 rounded-[10px] bg-background border border-border gap-2">
-      <Text className="text-[10px] tracking-[1.2px] uppercase text-field-placeholder">{label}</Text>
-      <Text className="text-[15px] leading-[22px] text-muted">{body}</Text>
+    <View className="my-2 p-3.5 rounded-lg bg-background border border-border gap-2">
+      <Text className="text-xs tracking-widest uppercase text-muted">{label}</Text>
+      <Text className="text-base leading-[22px] text-muted">{body}</Text>
       {action ? (
         <Button variant="ghost" size="sm" className="self-start" onPress={action.onPress}>
           <Button.Label>{action.title}</Button.Label>
@@ -198,7 +198,7 @@ export function ChatMarkdown({ content }: { content: string }) {
           if (block.level === 2) lastH2 = block.text
           const sources = block.level === 2 && /^sources?\b/i.test(block.text)
           return (
-            <Text key={index} className={sources ? `${HEADING[2]} text-field-placeholder` : HEADING[block.level]}>
+            <Text key={index} className={sources ? `${HEADING[2]} text-muted` : HEADING[block.level]}>
               {parseInline(block.text)}
             </Text>
           )
@@ -217,7 +217,7 @@ export function ChatMarkdown({ content }: { content: string }) {
                 key={index}
                 label="Out of scope"
                 body={block.body}
-                action={block.attrs.pivot_to ? { title: block.attrs.pivot_to, onPress: () => sendMessage(block.attrs.pivot_to) } : undefined}
+                action={block.attrs.pivot_to ? { title: block.attrs.pivot_to, onPress: () => { void sendMessage(block.attrs.pivot_to) } } : undefined}
               />
             )
           }

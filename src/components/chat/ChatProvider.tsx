@@ -26,6 +26,7 @@ import { decodeChatHistory, type ChatHistoryEnvelope } from '../../lib/chat/hist
 import { entryFromHistory } from '../../lib/chat/history-entry'
 import { makeEmptyEntry, reduceEntry, reduceRunEvent } from '../../lib/chat/reduce-entry'
 import { putDraft, type ChatDraft } from '../../lib/chat/chat-shell'
+import { logger } from '../../lib/logger'
 import { PRECONNECT_ENABLED } from '../../lib/preconnect-flag'
 import { applyTurnFailure, loadErrorFor, needsReloadBeforeSend, shouldForgetLastChat, shouldLoadOnSwitch } from './chat-failure'
 
@@ -151,8 +152,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       if (token) {
         try {
-          const { conversations: next } = await chatApi.history(user.id, token)
-          if (!cancelled) setConversations(next)
+          const loaded: { conversations: unknown } = await chatApi.history(user.id, token)
+          if (!cancelled) {
+            if (Array.isArray(loaded.conversations)) setConversations(loaded.conversations)
+            else {
+              setConversations([])
+              logger.warn('chat.history_invalid', {})
+            }
+          }
         } catch {}
 
         const lastId = await readLastActiveChat(user.id)
@@ -165,7 +172,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               setActiveChatId(lastId)
             }
           } catch (error: unknown) {
-            if (shouldForgetLastChat(error)) await forgetLastActiveChat()
+            if (!cancelled && shouldForgetLastChat(error)) await forgetLastActiveChat()
           }
         }
       }
@@ -216,6 +223,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user || !activeChatId) return
+    if (activeChatIdRef.current !== activeChatId) return
     void writeLastActiveChat(user.id, activeChatId)
   }, [user, activeChatId])
 
@@ -364,39 +372,44 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [activeChatId, sendMessageToChat, user])
 
   const submitToolUse = useCallback(async (content: ToolUseContent): Promise<{ ok: boolean }> => {
+    if (sendGuard.current) return { ok: false }
     const chatId = activeChatId
     if (!chatId) return { ok: false }
     const entry = chats.get(chatId)
     if (!entry || entry.isStreaming) return { ok: false }
-
-    if (content.tool_type === 'user_profile_form_submission') {
-      if (user) {
-        const token = getToken()
-        if (token) putProfile(token, content.data).catch(() => {})
-      }
-    }
-
-    const uiTurnId = Crypto.randomUUID()
-    const localMsg: ChatMessage = {
-      id: localId(),
-      role: 'tool_use',
-      content,
-      status: 'sending',
-      created_at: new Date().toISOString(),
-      turn_id: uiTurnId,
-    }
-    updateEntry(chatId, current => ({ ...current, isStreaming: true, retryTurn: null, messages: [...current.messages, localMsg] }))
     const userId = currentUserId()
     if (!userId) return { ok: false }
-    const { ok } = await runTurn(chatId, userId, [{ role: 'tool_use', content }], entry.version, uiTurnId, {
-      emitChatMeta: false,
-    })
-    updateEntry(chatId, current => ({
-      ...current,
-      isStreaming: false,
-      messages: current.messages.map(message => message.id === localMsg.id ? { ...message, status: ok ? 'sent' : 'error' } : message),
-    }))
-    return { ok }
+    sendGuard.current = true
+    try {
+      if (content.tool_type === 'user_profile_form_submission') {
+        if (user) {
+          const token = getToken()
+          if (token) putProfile(token, content.data).catch(() => {})
+        }
+      }
+
+      const uiTurnId = Crypto.randomUUID()
+      const localMsg: ChatMessage = {
+        id: localId(),
+        role: 'tool_use',
+        content,
+        status: 'sending',
+        created_at: new Date().toISOString(),
+        turn_id: uiTurnId,
+      }
+      updateEntry(chatId, current => ({ ...current, isStreaming: true, retryTurn: null, messages: [...current.messages, localMsg] }))
+      const { ok } = await runTurn(chatId, userId, [{ role: 'tool_use', content }], entry.version, uiTurnId, {
+        emitChatMeta: false,
+      })
+      updateEntry(chatId, current => ({
+        ...current,
+        isStreaming: false,
+        messages: current.messages.map(message => message.id === localMsg.id ? { ...message, status: ok ? 'sent' : 'error' } : message),
+      }))
+      return { ok }
+    } finally {
+      sendGuard.current = false
+    }
   }, [activeChatId, chats, currentUserId, getToken, runTurn, updateEntry, user])
 
   const submitMcqAnswers = useCallback(async (toolUseId: string, answers: MCQAnswer[]) => {
@@ -437,28 +450,34 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [activeChatId, chats, submitToolUse, updateEntry])
 
   const retryLastTurn = useCallback(async () => {
+    if (sendGuard.current) return
     const chatId = activeChatId
     const userId = currentUserId()
     if (!chatId || !userId) return
     const entry = chats.get(chatId)
     const retry = entry?.retryTurn
     if (!entry || !retry || entry.isStreaming) return
-    const isRetried = (message: ChatMessage) => message.turn_id === retry.turnId
-      && (message.role === 'user' || message.role === 'tool_use')
-    updateEntry(chatId, current => ({
-      ...current,
-      isStreaming: true,
-      retryTurn: null,
-      messages: current.messages.map(message => isRetried(message) ? { ...message, status: 'sending' } : message),
-    }))
-    const { chatId: finalChatId, ok } = await runTurn(chatId, userId, retry.messages, entry.version, retry.turnId, {
-      emitChatMeta: false,
-    })
-    updateEntry(finalChatId, current => ({
-      ...current,
-      isStreaming: false,
-      messages: current.messages.map(message => isRetried(message) ? { ...message, status: ok ? 'sent' : 'error' } : message),
-    }))
+    sendGuard.current = true
+    try {
+      const isRetried = (message: ChatMessage) => message.turn_id === retry.turnId
+        && (message.role === 'user' || message.role === 'tool_use')
+      updateEntry(chatId, current => ({
+        ...current,
+        isStreaming: true,
+        retryTurn: null,
+        messages: current.messages.map(message => isRetried(message) ? { ...message, status: 'sending' } : message),
+      }))
+      const { chatId: finalChatId, ok } = await runTurn(chatId, userId, retry.messages, entry.version, retry.turnId, {
+        emitChatMeta: false,
+      })
+      updateEntry(finalChatId, current => ({
+        ...current,
+        isStreaming: false,
+        messages: current.messages.map(message => isRetried(message) ? { ...message, status: ok ? 'sent' : 'error' } : message),
+      }))
+    } finally {
+      sendGuard.current = false
+    }
   }, [activeChatId, chats, currentUserId, runTurn, updateEntry])
 
   const switchConversation = useCallback(async (chatId: string) => {

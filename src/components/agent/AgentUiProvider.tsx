@@ -7,6 +7,7 @@ import { surfaceOf, type AgentUiState, type UiAction } from './agent-ui-model'
 import { backToChat, openRun } from './agent-routes'
 import { agentUiFor, type AgentUiDeps, type AgentUiStore } from './agent-ui-store'
 import { consentStoreOf } from './consent-notice'
+import { logger } from '../../lib/logger'
 import { sameData } from './same-data'
 
 const AgentUiContext = createContext<AgentUiStore | null>(null)
@@ -85,7 +86,7 @@ const AgentUiForChat = memo(function AgentUiForChat({ agent, chatIds, activeChat
             now: Date.now,
             openRun,
             backToChat,
-            log: (event, fields) => console.info(event, fields),
+    log: (event, fields) => { logger.info(event, fields) },
           }),
     [agent],
   )

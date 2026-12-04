@@ -143,6 +143,17 @@ function isPendingCard(message: ChatMessage, pendingToolUseId: string | null): b
   return 'tool_use_id' in message.content && message.content.tool_use_id === pendingToolUseId
 }
 
+function finishStreamingProducts(messages: ChatMessage[], turnId: string): ChatMessage[] {
+  let changed = false
+  const next = messages.map(message => {
+    if (message.turn_id !== turnId || message.role !== 'tool_use' || typeof message.content === 'string') return message
+    if (!('tool_type' in message.content) || message.content.tool_type !== 'product_render' || message.content.streaming !== true) return message
+    changed = true
+    return { ...message, content: { ...message.content, streaming: false } }
+  })
+  return changed ? next : messages
+}
+
 function rebuildTurn(entry: ChatEntry, turnId: string, afterSeq: number): ChatEntry {
   return {
     ...entry,
@@ -219,12 +230,12 @@ export function reduceEntry(entry: ChatEntry, event: ChatStreamEvent, turnId: st
       return rebuildTurn(next, turnId, event.after_seq)
     case 'done':
       next = closeOpenReasoning(next, turnId, now)
-      return { ...next, version: event.version }
+      return { ...next, version: event.version, messages: finishStreamingProducts(next.messages, turnId) }
     case 'error':
       next = closeOpenReasoning(next, turnId, now)
       return {
         ...next,
-        messages: [...next.messages, {
+        messages: [...finishStreamingProducts(next.messages, turnId), {
           id: localId(),
           role: 'assistant' as const,
           content: `⚠ ${event.message}`,

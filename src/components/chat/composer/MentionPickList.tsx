@@ -14,10 +14,17 @@ export function MentionPickList({ state, onPick }: { state: MentionSearchState; 
       </View>
     )
   }
-  if (state.status === 'error' || (state.result.products.length === 0 && state.result.categories.length === 0)) {
+  if (state.status === 'error') {
     return (
       <View className="max-h-60 border-t border-border bg-surface p-4">
-        <Text className="text-field-placeholder">{NO_MATCHING_PRODUCTS}</Text>
+        <Text className="text-muted">Couldn't search products. Try again.</Text>
+      </View>
+    )
+  }
+  if (state.result.products.length === 0 && state.result.categories.length === 0) {
+    return (
+      <View className="max-h-60 border-t border-border bg-surface p-4">
+        <Text className="text-muted">{NO_MATCHING_PRODUCTS}</Text>
       </View>
     )
   }
